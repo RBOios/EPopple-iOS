@@ -61,7 +61,7 @@ struct CombatView: View {
         let s = Combat.simulate(enemy: e.name, hp: hp, damage: dmg, attackType: move.attackType, trials: Int(trials))
         let ceil = Int((Double(hp) / Double(dmg)).rounded(.up))
         result = "\(e.name) HP \(hp), damage \(dmg)\n"
-            + (s.impossible == trials ? "cannot be killed with this damage" :
+            + (s.impossible == Int(trials) ? "cannot be killed with this damage" :
                "hits  min \(s.min)  avg \(String(format: "%.1f", s.avg))  max \(s.max)\nplain ceil(HP/dmg) = \(ceil)")
             + (s.impossible > 0 && s.impossible < Int(trials) ? "\nunkillable runs: \(s.impossible)" : "")
     }
