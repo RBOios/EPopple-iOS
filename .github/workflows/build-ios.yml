@@ -7,6 +7,10 @@ on:
         type: choice
         default: full
         options: [full, slim, tiny]
+      adhoc:
+        description: "ad-hoc sign the .app (codesign -s -) before zipping; some sideload tools need a signature slot in the binary"
+        type: boolean
+        default: true
 
 defaults:
   run:
@@ -35,6 +39,7 @@ jobs:
       - name: Package IPA
         run: |
           cd ios
+          if [ "${{ github.event.inputs.adhoc }}" != "false" ]; then codesign --force --deep -s - build/Build/Products/Release-iphoneos/EPoppleiOS.app && codesign -dv build/Build/Products/Release-iphoneos/EPoppleiOS.app; fi
           mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/EPoppleiOS.app Payload/
           zip -qr EPopple-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
