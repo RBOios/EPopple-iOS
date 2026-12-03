@@ -83,3 +83,6 @@ Chase state: vx = ±(+0x60)*4/256, vy = ±(+0x64)*2/256 px/tick (+0x60/+0x64 com
 - Stander1/Disc1/Tracer1: args[0]=+0x60, args[1]=+0x64 (Stander1 verified; Disc1/Tracer1 assumed same order, unverified). Exported as `sp` in `_spawns.json` (38 spawns).
 - Immediates: Trans1 192/128, Condens 128/64, Motor 128/64, Roach 64/32, Mouse 128/192, Monitor 200/80.
 - Event-group spawns have no args → class default table. 30 ticks/s assumption still unverified.
+
+## v4.10 – Motor boss (approximate AI)
+"Boss dummies" mix: MotorBoss now idles / shows / walks / attacks (see BOSS_MOTOR.md). Other bosses are still static dummies.

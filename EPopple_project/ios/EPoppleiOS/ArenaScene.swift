@@ -104,6 +104,8 @@ final class ArenaScene: SKScene {
         var anim = 0
         var dying = 0
         var s60 = 0, s64 = 0   // exe ctor speeds (+0x60, +0x64)
+        var bs = 0, bt = 0     // MotorBoss approximate AI: state (0 idle, 1 show, 2 walk, 3 attack) and tick
+        var fr: Int? = nil     // frame override
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -506,6 +508,7 @@ final class ArenaScene: SKScene {
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
+            if enemies[i].kind == "MotorBoss" { stepMotor(i, dx: dx, dy: dy); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
             if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
             let reach = box(enemies[i].kind).hw + 14
@@ -531,7 +534,7 @@ final class ArenaScene: SKScene {
         for e in enemies {
             e.node.position = CGPoint(x: e.x, y: e.y)
             e.node.zPosition = 2000 - e.y
-            if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
+            if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
         }
     }
 
@@ -567,6 +570,38 @@ final class ArenaScene: SKScene {
             nextID += 1
             enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: s.x, y: s.y, strong: false))
             let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        }
+    }
+
+    /// MotorBoss, APPROXIMATE (docs/BOSS_MOTOR.md): idle frame 60 for 50 ticks, then a show animation (state 20/21, frame 30+(t/2)%28)
+    /// or a walk toward the player (frame 350+t%12); attack state 17 = frame 530+t%62 with hit scans at t=20 and t=25 (7 damage).
+    /// Walk speed, the choice weights and the hit box are guesses; the exe's full branch table is not decoded yet.
+    private func stepMotor(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        enemies[i].bt += 1
+        let t = enemies[i].bt
+        enemies[i].node.facingLeft = dx < 0
+        switch enemies[i].bs {
+        case 0:
+            enemies[i].fr = 60
+            if t > 50 {
+                enemies[i].bt = 0
+                enemies[i].bs = Int.random(in: 0..<4, using: &rng) == 0 ? 1 : 2
+            }
+        case 1:
+            enemies[i].fr = 30 + (t / 2) % 28
+            if t > 110 { enemies[i].bt = 0; enemies[i].bs = 0 }
+        case 2:
+            enemies[i].fr = 350 + t % 12
+            let vx: CGFloat = 2, vy: CGFloat = 0.5   // guess (exe: +0x60/3 and +0x64 in 24.8 per tick looks too slow to be the whole story)
+            let nx = enemies[i].x + (abs(dx) > 40 ? (dx > 0 ? vx : -vx) : 0)
+            let ny = enemies[i].y + (abs(dy) > 4 ? (dy > 0 ? vy : -vy) : 0)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+            if (abs(dx) <= 60 && abs(dy) <= 6) || t > 150 { enemies[i].bt = 0; enemies[i].bs = abs(dx) <= 80 ? 3 : 0 }
+        default:
+            enemies[i].fr = 530 + t % 62
+            if (t == 20 || t == 25) && abs(dx) < 80 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(7) }
+            if t >= 62 { enemies[i].bt = 0; enemies[i].bs = 0 }
         }
     }
 
