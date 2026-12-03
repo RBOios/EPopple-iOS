@@ -165,9 +165,11 @@ final class ArenaScene: SKScene {
 
     override init(size: CGSize) {
         super.init(size: size)
+        Breadcrumb.log("ArenaScene init start cfg=\(cfg != nil)")
         scaleMode = .aspectFit
         backgroundColor = SKColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1)
         rebuildPlayer()
+        Breadcrumb.log("ArenaScene player built")
         addChild(debugLayer); debugLayer.zPosition = 5000; debugLayer.isHidden = true
         hud.fontSize = 12; hud.horizontalAlignmentMode = .left; hud.position = CGPoint(x: 8, y: size.height - 18); hud.zPosition = 6000
         addChild(hud)
@@ -178,7 +180,9 @@ final class ArenaScene: SKScene {
         hud.removeFromParent(); cam.addChild(hud)
         hud.position = CGPoint(x: -size.width / 2 + 8, y: size.height / 2 - 18)
         buildPool()
+        Breadcrumb.log("ArenaScene pool built")
         reset()
+        Breadcrumb.log("ArenaScene init done")
     }
     required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) not used") }
 
