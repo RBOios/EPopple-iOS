@@ -27,6 +27,10 @@ jobs:
           if [ "${{ github.event.inputs.variant }}" = "slim" ] || [ "${{ github.event.inputs.variant }}" = "tiny" ]; then rm -rf HD; fi
           if [ "${{ github.event.inputs.variant }}" = "tiny" ]; then rm -rf Sprites; fi
           echo "files in Resources: $(find . -type f | wc -l)"
+      - name: Rename Resources -> GameData (a root-level "Resources" folder breaks the bundle ID lookup)
+        run: |
+          cd ios
+          if [ -d Resources ]; then mv Resources GameData; fi
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project

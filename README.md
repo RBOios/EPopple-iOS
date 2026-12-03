@@ -41,3 +41,5 @@ exe 안에 Watcom 디버그 심볼이 남아 있어 애니메이션 테이블과
 
 ## 압축 파일 구성 (용량 제한 때문에 분할)
 `EPopple-iOS_1_core.zip`(코드·문서·데이터·무대·효과음)과 `EPopple-iOS_2_assets.zip`, `_3_assets.zip`, `_4_assets.zip`(스프라이트와 HD)을 **같은 폴더에 풀면** 하나의 저장소가 된다(`EPopple-iOS/` 아래로 합쳐진다).
+
+> 빌드 참고: 앱 번들 루트에 `Resources`라는 이름의 폴더가 있으면 iOS가 번들 ID를 못 읽습니다. 그래서 CI(build-ios.yml)가 빌드 직전에 `ios/Resources` 를 `ios/GameData` 로 이름을 바꿉니다. 로컬 Xcode 빌드 시에도 같은 이름 변경이 필요합니다(`mv Resources GameData`).

@@ -16,7 +16,7 @@ targets:
       - path: EPoppleiOS
         excludes:
           - Info.plist
-      - path: Resources
+      - path: GameData
         type: folder
         buildPhase: resources
     dependencies:

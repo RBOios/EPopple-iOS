@@ -25,7 +25,14 @@ struct AnimTable: Codable { var set: String; var ranges: [AnimRange] }
 // MARK: - Library
 
 enum Library {
-    static let root: URL = Bundle.main.resourceURL!.appendingPathComponent("Resources", isDirectory: true)
+    /// The data folder must NOT be called "Resources" inside the .app: CFBundle treats a root-level "Resources" directory as a
+    /// macOS-style (version 1) bundle layout and then cannot find Info.plist ("Failed to get bundle ID" at install, crash at launch).
+    /// CI renames ios/Resources -> ios/GameData before building (see build-ios.yml).
+    static let root: URL = {
+        let base = Bundle.main.resourceURL ?? Bundle.main.bundleURL
+        let g = base.appendingPathComponent("GameData", isDirectory: true)
+        return FileManager.default.fileExists(atPath: g.path) ? g : base.appendingPathComponent("Resources", isDirectory: true)
+    }()
 
     static func load<T: Decodable>(_ type: T.Type, _ relPath: String) -> T? {
         let url = root.appendingPathComponent(relPath)
