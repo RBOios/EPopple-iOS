@@ -1,0 +1,1369 @@
+{
+ "Control1Stage3": {
+  "ctor_sig": "",
+  "process": "0x89020",
+  "size": 528,
+  "calls": {
+   "$nwn(ui)pnv": 6,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 6,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 6
+  },
+  "spawns": [
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_"
+  ]
+ },
+ "ConveyerController": {
+  "ctor_sig": "iiiiiiaiii",
+  "process": "0x286e0",
+  "size": 496,
+  "calls": {
+   "$nwn(ui)pnv": 6,
+   "$ct:ConveyArrow$n(iiiii)_": 3,
+   "$ct:MovingEYE$n(iiiii)_": 2,
+   "$ct:Conveyer$n(iiiiia)_": 1,
+   "changeAttrConvey$n(iiii)v": 1
+  },
+  "spawns": [
+   "$ct:MovingEYE$n(iiiii)_",
+   "$ct:Conveyer$n(iiiiia)_",
+   "$ct:ConveyArrow$n(iiiii)_"
+  ]
+ },
+ "ControlStander1": {
+  "ctor_sig": "iiiiiiiai",
+  "process": "0x4a780",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Stander1$n(iiiiiiia)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Stander1$n(iiiiiiia)_"
+  ]
+ },
+ "ControlTracer1": {
+  "ctor_sig": "iiiiiiii",
+  "process": "0x4a960",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Tracer1$n(iiiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Tracer1$n(iiiiiii)_"
+  ]
+ },
+ "ControlTrans1": {
+  "ctor_sig": "iiiiaaiiiia",
+  "process": "0x4ab60",
+  "size": 432,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Trans1$n(iiiiaaiiiaaa)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Trans1$n(iiiiaaiiiaaa)_"
+  ]
+ },
+ "ControlDisc1": {
+  "ctor_sig": "iiiiiiii",
+  "process": "0x4ad50",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Disc1$n(iiiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Disc1$n(iiiiiii)_"
+  ]
+ },
+ "ControlCondens": {
+  "ctor_sig": "iiaiiiiii",
+  "process": "0x4af30",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Condens$n(iiaiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Condens$n(iiaiiiii)_"
+  ]
+ },
+ "ControlMotor": {
+  "ctor_sig": "iiaiiiiiia",
+  "process": "0x4b120",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Motor$n(iiaiiiiia)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Motor$n(iiaiiiiia)_"
+  ]
+ },
+ "ControlDiod": {
+  "ctor_sig": "iiiiai",
+  "process": "0x4b300",
+  "size": 656,
+  "calls": {
+   "$nwn(ui)pnv": 6,
+   "$ct:Diod$n(iiiia)_": 4,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Diod$n(iiiia)_"
+  ]
+ },
+ "ControlNut1": {
+  "ctor_sig": "iiiiiiii",
+  "process": "0x4b5d0",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Nut1$n(iiiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Nut1$n(iiiiiii)_"
+  ]
+ },
+ "ControlBolt1": {
+  "ctor_sig": "iiiiiiii",
+  "process": "0x4b7b0",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Bolt1$n(iiiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Bolt1$n(iiiiiii)_"
+  ]
+ },
+ "ControlSummonBolt": {
+  "ctor_sig": "iiiiiiii",
+  "process": "0x4b990",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:SummonBolt$n(iiiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:SummonBolt$n(iiiiiii)_"
+  ]
+ },
+ "ControlPiano": {
+  "ctor_sig": "iiiiiiii",
+  "process": "0x4bb70",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Piano$n(iiiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Piano$n(iiiiiii)_"
+  ]
+ },
+ "ControlEnter": {
+  "ctor_sig": "iiiiiiii",
+  "process": "0x4bd50",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Enter$n(iiiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Enter$n(iiiiiii)_"
+  ]
+ },
+ "ControlSnow": {
+  "ctor_sig": "iiiiiiiaai",
+  "process": "0x4bf40",
+  "size": 432,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Snow$n(iiiiiiiaa)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Snow$n(iiiiiiiaa)_"
+  ]
+ },
+ "ControlWalkBomb": {
+  "ctor_sig": "iiiiaai",
+  "process": "0x4c130",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:WalkBomb$n(iiiiaa)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:WalkBomb$n(iiiiaa)_"
+  ]
+ },
+ "ControlMonitor": {
+  "ctor_sig": "iiiii",
+  "process": "0x4c300",
+  "size": 400,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Monitor$n(iiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Monitor$n(iiii)_"
+  ]
+ },
+ "ControlMouse": {
+  "ctor_sig": "iiaiiiiii",
+  "process": "0x4c4c0",
+  "size": 416,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Mouse$n(iiaiiiii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Mouse$n(iiaiiiii)_"
+  ]
+ },
+ "ControlKey2": {
+  "ctor_sig": "iiiiai",
+  "process": "0x4c6a0",
+  "size": 400,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Key2$n(iiiia)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Key2$n(iiiia)_"
+  ]
+ },
+ "ControlJumpShoes": {
+  "ctor_sig": "iiia",
+  "process": "0x4c860",
+  "size": 80,
+  "calls": {
+   "$nwn(ui)pnv": 1,
+   "$ct:ItemJumpShoes$n(iiia)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:ItemJumpShoes$n(iiia)_"
+  ]
+ },
+ "Boss1Badak": {
+  "ctor_sig": "",
+  "process": "0x73870",
+  "size": 1264,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "$ct:EffectQuake$n(a)_": 3,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 3,
+   "playSound$n(i)v": 3
+  },
+  "spawns": [
+   "$ct:EffectQuake$n(a)_"
+  ]
+ },
+ "BossStage1Control": {
+  "ctor_sig": "",
+  "process": "0x74bd0",
+  "size": 2576,
+  "calls": {
+   "$nwn(ui)pnv": 22,
+   "$ct:TalkBox$n(iiiiiipnaa)_": 20,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 20,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 2,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 2
+  },
+  "spawns": [
+   "$ct:TalkBox$n(iiiiiipnaa)_",
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_"
+  ]
+ },
+ "BossEndControl": {
+  "ctor_sig": "",
+  "process": "0x755e0",
+  "size": 768,
+  "calls": {
+   "$nwn(ui)pnv": 1,
+   "$ct:Gem$n(iiii)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1,
+   "getPalette$n()v": 1,
+   "fadeInOutBlack$n(i)v": 1
+  },
+  "spawns": [
+   "$ct:Gem$n(iiii)_"
+  ]
+ },
+ "ControlKey1Stage1": {
+  "ctor_sig": "",
+  "process": "0x7b100",
+  "size": 48,
+  "calls": {},
+  "spawns": []
+ },
+ "ControlKey2Stage1": {
+  "ctor_sig": "ii",
+  "process": "0x7b3a0",
+  "size": 1424,
+  "calls": {
+   "$nwn(ui)pnv": 10,
+   "$ct:Diod$n(iiiia)_": 9,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 6,
+   "$ct:ItemEnergy2$n(iiipna)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:ItemEnergy2$n(iiipna)_",
+   "$ct:Diod$n(iiiia)_"
+  ]
+ },
+ "Control1Stage1": {
+  "ctor_sig": "i",
+  "process": "0x7b990",
+  "size": 160,
+  "calls": {
+   "$nwn(ui)pnv": 2,
+   "$ct:ItemEnergy1$n(iiipna)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 1,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 1
+  },
+  "spawns": [
+   "$ct:ItemEnergy1$n(iiipna)_",
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_"
+  ]
+ },
+ "Control2Stage1": {
+  "ctor_sig": "ii",
+  "process": "0x7bb40",
+  "size": 336,
+  "calls": {
+   "$nwn(ui)pnv": 4,
+   "$ct:ControlTracer1$n(iiiiiiii)_": 2,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 2,
+   "$ct:EffectItem$n(iii)_": 1,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 1,
+   "$ct:Gem$n(iiii)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectItem$n(iii)_",
+   "$ct:Gem$n(iiii)_",
+   "$ct:ControlTracer1$n(iiiiiiii)_"
+  ]
+ },
+ "Control3Stage1": {
+  "ctor_sig": "iii",
+  "process": "0x7bcf0",
+  "size": 192,
+  "calls": {
+   "$nwn(ui)pnv": 2,
+   "$ct:ControlStander1$n(iiiiiiiai)_": 2,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 2
+  },
+  "spawns": [
+   "$ct:ControlStander1$n(iiiiiiiai)_"
+  ]
+ },
+ "Control4Stage1": {
+  "ctor_sig": "iiiiii",
+  "process": "0x7be90",
+  "size": 800,
+  "calls": {
+   "$nwn(ui)pnv": 9,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 6,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 4,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 3,
+   "$ct:ControlStander1$n(iiiiiiiai)_": 2,
+   "$ct:ItemEnergy1$n(iiipna)_": 2,
+   "$ct:ItemDrink$n(iiiipna)_": 1
+  },
+  "spawns": [
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_",
+   "$ct:ControlStander1$n(iiiiiiiai)_",
+   "$ct:ItemDrink$n(iiiipna)_",
+   "$ct:ItemEnergy1$n(iiipna)_"
+  ]
+ },
+ "Control5Stage1": {
+  "ctor_sig": "iiii",
+  "process": "0x7c370",
+  "size": 1024,
+  "calls": {
+   "$nwn(ui)pnv": 9,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 4,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 4,
+   "$ct:ItemDrink$n(iiiipna)_": 2,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 1,
+   "$ct:ItemEnergy2$n(iiipna)_": 1,
+   "$ct:ControlDisc1$n(iiiiiiii)_": 1,
+   "$ct:ControlTracer1$n(iiiiiiii)_": 1,
+   "$ct:ControlStander1$n(iiiiiiiai)_": 1,
+   "$ct:ItemEnergy1$n(iiipna)_": 1,
+   "$ct:ControlEvent1_2$n()_": 1,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_",
+   "$ct:ItemEnergy2$n(iiipna)_",
+   "$ct:ControlDisc1$n(iiiiiiii)_",
+   "$ct:ItemDrink$n(iiiipna)_",
+   "$ct:ControlTracer1$n(iiiiiiii)_",
+   "$ct:ControlStander1$n(iiiiiiiai)_",
+   "$ct:ItemEnergy1$n(iiipna)_",
+   "$ct:ControlEvent1_2$n()_"
+  ]
+ },
+ "Control6Stage1": {
+  "ctor_sig": "i",
+  "process": "0x7c7c0",
+  "size": 96,
+  "calls": {
+   "$nwn(ui)pnv": 1,
+   "$ct:ControlDisc1$n(iiiiiiii)_": 1,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 1
+  },
+  "spawns": [
+   "$ct:ControlDisc1$n(iiiiiiii)_"
+  ]
+ },
+ "ControlEvent1": {
+  "ctor_sig": "",
+  "process": "0x7c8c0",
+  "size": 2080,
+  "calls": {
+   "changeBlockZHeight$n(iiia)v": 1,
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1,
+   "$nwn(ui)pnv": 1,
+   "$ct:Control5Stage1$n(iiii)_": 1,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 1
+  },
+  "spawns": [
+   "$ct:Control5Stage1$n(iiii)_"
+  ]
+ },
+ "ControlEvent1_2": {
+  "ctor_sig": "",
+  "process": "0x7d1f0",
+  "size": 3424,
+  "calls": {
+   "$nwn(ui)pnv": 7,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 7,
+   "$ct:Backobj$n(iiiia)_": 6,
+   "checkKey$n(a)a": 3,
+   "setKey$n(aa)v": 3,
+   "changeBlockZHeight$n(iiia)v": 2,
+   "$ct:EffectQuake$n(a)_": 1,
+   "playSound$n(i)v": 1,
+   "playSoundStereo$n(iiii)v": 1
+  },
+  "spawns": [
+   "$ct:EffectQuake$n(a)_",
+   "$ct:Backobj$n(iiiia)_"
+  ]
+ },
+ "ControlEvent2": {
+  "ctor_sig": "ii",
+  "process": "0x7e140",
+  "size": 2416,
+  "calls": {
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": []
+ },
+ "ControlEvent3": {
+  "ctor_sig": "ii",
+  "process": "0x7ec70",
+  "size": 2304,
+  "calls": {
+   "$nwn(ui)pnv": 6,
+   "getZHeight$n(ii)us": 2,
+   "$ct:EffectPang$n(iiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Condens$n(iiaiiiii)_": 2,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 2,
+   "$ct:ControlCondens$n(iiaiiiiii)_": 2,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 2,
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Condens$n(iiaiiiii)_",
+   "$ct:ControlCondens$n(iiaiiiiii)_"
+  ]
+ },
+ "ControlEvent4": {
+  "ctor_sig": "i",
+  "process": "0x7f750",
+  "size": 2736,
+  "calls": {
+   "$nwn(ui)pnv": 1,
+   "$ct:E1_MOTOR$n(iii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1,
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": [
+   "$ct:E1_MOTOR$n(iii)_"
+  ]
+ },
+ "ControlKey1Stage2": {
+  "ctor_sig": "ii",
+  "process": "0x80920",
+  "size": 560,
+  "calls": {
+   "$nwn(ui)pnv": 5,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 5,
+   "$ct:ControlCondens$n(iiaiiiiii)_": 3,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 2
+  },
+  "spawns": [
+   "$ct:ControlCondens$n(iiaiiiiii)_",
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_"
+  ]
+ },
+ "ControlKey2Stage2": {
+  "ctor_sig": "",
+  "process": "0x80c50",
+  "size": 320,
+  "calls": {
+   "$nwn(ui)pnv": 2,
+   "$ct:ControlCondens$n(iiaiiiiii)_": 2,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 2
+  },
+  "spawns": [
+   "$ct:ControlCondens$n(iiaiiiiii)_"
+  ]
+ },
+ "Control1Stage2": {
+  "ctor_sig": "ii",
+  "process": "0x810f0",
+  "size": 240,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "$ct:ControlCondens$n(iiaiiiiii)_": 2,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 2,
+   "$ct:ItemJumpShoes$n(iiia)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:ItemJumpShoes$n(iiia)_",
+   "$ct:ControlCondens$n(iiaiiiiii)_"
+  ]
+ },
+ "Control2Stage2": {
+  "ctor_sig": "iiii",
+  "process": "0x81510",
+  "size": 9520,
+  "calls": {
+   "$nwn(ui)pnv": 76,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 56,
+   "$ct:EffectElecWall$n(iiiii)_": 40,
+   "getZHeight$n(ii)us": 16,
+   "$ct:EffectPang$n(iiiiii)_": 16,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 16,
+   "$ct:Stander1$n(iiiiiiia)_": 6,
+   "$ct:Disc1$n(iiiiiii)_": 5,
+   "$ct:Trans1$n(iiiiaaiiiaaa)_": 5,
+   "$ct:ControlDiod$n(iiiiai)_": 4,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 4
+  },
+  "spawns": [
+   "$ct:EffectElecWall$n(iiiii)_",
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Disc1$n(iiiiiii)_",
+   "$ct:Stander1$n(iiiiiiia)_",
+   "$ct:Trans1$n(iiiiaaiiiaaa)_",
+   "$ct:ControlDiod$n(iiiiai)_"
+  ]
+ },
+ "Control3Stage2": {
+  "ctor_sig": "iii",
+  "process": "0x83a60",
+  "size": 544,
+  "calls": {
+   "$nwn(ui)pnv": 5,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 3,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 3,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 2,
+   "$ct:ItemEnergy3$n(iiipna)_": 1,
+   "$ct:ItemMine1$n(iiiipna)_": 1
+  },
+  "spawns": [
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_",
+   "$ct:ItemEnergy3$n(iiipna)_",
+   "$ct:ItemMine1$n(iiiipna)_"
+  ]
+ },
+ "ControlStage2Event1": {
+  "ctor_sig": "",
+  "process": "0x83cf0",
+  "size": 1968,
+  "calls": {
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": []
+ },
+ "ControlStage2Event2": {
+  "ctor_sig": "",
+  "process": "0x845a0",
+  "size": 2688,
+  "calls": {
+   "checkKey$n(a)a": 2,
+   "setKey$n(aa)v": 2
+  },
+  "spawns": []
+ },
+ "ControlStage2Event3": {
+  "ctor_sig": "",
+  "process": "0x852a0",
+  "size": 2352,
+  "calls": {
+   "changeBlockZHeight$n(iiia)v": 11,
+   "$nwn(ui)pnv": 1,
+   "$ct:Control2Stage2$n(iiii)_": 1,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 1,
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": [
+   "$ct:Control2Stage2$n(iiii)_"
+  ]
+ },
+ "ControlStage2Event4": {
+  "ctor_sig": "",
+  "process": "0x85f50",
+  "size": 720,
+  "calls": {
+   "getZHeight$n(ii)us": 9,
+   "changeHeight2$:ControlStage2Event4$n()v": 2,
+   "changeHeight1$:ControlStage2Event4$n(a)v": 1,
+   "playSound$n(i)v": 1
+  },
+  "spawns": []
+ },
+ "ControlStage2Event5": {
+  "ctor_sig": "",
+  "process": "0x86d30",
+  "size": 704,
+  "calls": {
+   "playSound$n(i)v": 1
+  },
+  "spawns": []
+ },
+ "ControlSummonBoltCommander": {
+  "ctor_sig": "iiiiiii",
+  "process": "0x878d0",
+  "size": 5024,
+  "calls": {
+   "SummonBolt$:ControlSummonBoltCommander$n(ii)v": 3
+  },
+  "spawns": []
+ },
+ "ControlEvent3_1": {
+  "ctor_sig": "iii",
+  "process": "0x8a4a0",
+  "size": 4816,
+  "calls": {
+   "checkKey$n(a)a": 3,
+   "setKey$n(aa)v": 3,
+   "$nwn(ui)pnv": 1,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 1
+  },
+  "spawns": []
+ },
+ "ControlEvent3_2": {
+  "ctor_sig": "iii",
+  "process": "0x8ba30",
+  "size": 5680,
+  "calls": {
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": []
+ },
+ "ControlEvent3_3": {
+  "ctor_sig": "iii",
+  "process": "0x8d2b0",
+  "size": 2736,
+  "calls": {
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1,
+   "$nwn(ui)pnv": 1,
+   "$ct:EffectRainServer$n(a)_": 1,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:EffectRainServer$n(a)_"
+  ]
+ },
+ "ControlEvent3OpenDoor": {
+  "ctor_sig": "",
+  "process": "0x8dee0",
+  "size": 560,
+  "calls": {},
+  "spawns": []
+ },
+ "Control1Boss3": {
+  "ctor_sig": "",
+  "process": "0xa6680",
+  "size": 880,
+  "calls": {
+   "$nwn(ui)pnv": 12,
+   "$ct:Roach$n(iiiaaia)_": 9,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 9,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$ct:Effect_GO_ARROW$n(ii)_": 1,
+   "$ct:Effect_GO$n(ii)_": 1,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 1
+  },
+  "spawns": [
+   "$ct:Roach$n(iiiaaia)_",
+   "$ct:Effect_GO_ARROW$n(ii)_",
+   "$ct:Effect_GO$n(ii)_"
+  ]
+ },
+ "ControlEndBoss3": {
+  "ctor_sig": "",
+  "process": "0xa72c0",
+  "size": 2512,
+  "calls": {
+   "0x1112ac": 46,
+   "$nwn(ui)pnv": 22,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 22,
+   "$ct:EffectPang$n(iiiiii)_": 21,
+   "playSound$n(i)v": 3,
+   "0x10e104": 2,
+   "setPalette$n()v": 1,
+   "fadeInOutBlack$n(i)v": 1,
+   "SBSTOP$n()v": 1,
+   "SBPLAY$n()v": 1,
+   "$ct:EffectQuake$n(a)_": 1
+  },
+  "spawns": [
+   "$ct:EffectQuake$n(a)_",
+   "$ct:EffectPang$n(iiiiii)_"
+  ]
+ },
+ "Control2Boss3": {
+  "ctor_sig": "",
+  "process": "0xa69f0",
+  "size": 2128,
+  "calls": {
+   "$nwn(ui)pnv": 10,
+   "$ct:TalkBox$n(iiiiiipnaa)_": 10,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 10,
+   "playChSound$n(ii)v": 8,
+   "SBCHISPLAYING$n(uc)s": 7,
+   "cdStopPlay$n()v": 2,
+   "cdSeek$n(us)v": 1,
+   "cdPlay$n(us)v": 1
+  },
+  "spawns": [
+   "$ct:TalkBox$n(iiiiiipnaa)_"
+  ]
+ },
+ "ControlMotorBoss": {
+  "ctor_sig": "i",
+  "process": "0xb1f10",
+  "size": 4864,
+  "calls": {
+   "checkKey$n(a)a": 2,
+   "setKey$n(aa)v": 2,
+   "fadeInOutBlack$n(i)v": 2,
+   "getPalette$n()v": 1,
+   "$nwn(ui)pnv": 1,
+   "$ct:SpecialKey$n(iiiipna)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:SpecialKey$n(iiiipna)_"
+  ]
+ },
+ "ControlDiodKiller": {
+  "ctor_sig": "",
+  "process": "0xb33b0",
+  "size": 80,
+  "calls": {},
+  "spawns": []
+ },
+ "Control2Stage4": {
+  "ctor_sig": "",
+  "process": "0xb6040",
+  "size": 256,
+  "calls": {},
+  "spawns": []
+ },
+ "Control3Stage4": {
+  "ctor_sig": "",
+  "process": "0xb6140",
+  "size": 208,
+  "calls": {
+   "$nwn(ui)pnv": 2,
+   "$ct:TelephoneCard$n(iiiiapna)_": 2,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 2,
+   "playSound$n(i)v": 2
+  },
+  "spawns": [
+   "$ct:TelephoneCard$n(iiiiapna)_"
+  ]
+ },
+ "Control1Stage4": {
+  "ctor_sig": "",
+  "process": "0xb5f30",
+  "size": 272,
+  "calls": {
+   "$nwn(ui)pnv": 2,
+   "$ct:Gcpu$n(pn$Player$$aiia)_": 2,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 2
+  },
+  "spawns": [
+   "$ct:Gcpu$n(pn$Player$$aiia)_"
+  ]
+ },
+ "Control5Stage4": {
+  "ctor_sig": "",
+  "process": "0xb6770",
+  "size": 2960,
+  "calls": {
+   "$nwn(ui)pnv": 8,
+   "$ct:Gcpu$n(pn$Player$$aiia)_": 4,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 4,
+   "isInFirst$:Control5Stage4$n()a": 2,
+   "playSound$n(i)v": 2,
+   "$ct:SunkBlock$n(iiiiiii)_": 2,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1,
+   "$ct:EffectItem$n(iii)_": 1,
+   "playSoundStereo$n(iiii)v": 1
+  },
+  "spawns": [
+   "$ct:Gcpu$n(pn$Player$$aiia)_",
+   "$ct:EffectItem$n(iii)_",
+   "$ct:SunkBlock$n(iiiiiii)_"
+  ]
+ },
+ "Control6Stage4": {
+  "ctor_sig": "ii",
+  "process": "0xb7740",
+  "size": 672,
+  "calls": {
+   "$nwn(ui)pnv": 7,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 4,
+   "$ct:Banana$n(ii)_": 3,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 3,
+   "$ct:ControlMotor$n(iiaiiiiiia)_": 2,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 1,
+   "$ct:ControlStander1$n(iiiiiiiai)_": 1
+  },
+  "spawns": [
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_",
+   "$ct:ControlMotor$n(iiaiiiiiia)_",
+   "$ct:ControlStander1$n(iiiiiiiai)_",
+   "$ct:Banana$n(ii)_"
+  ]
+ },
+ "Control7Stage4": {
+  "ctor_sig": "ii",
+  "process": "0xb7a40",
+  "size": 528,
+  "calls": {
+   "$nwn(ui)pnv": 5,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 3,
+   "$ct:ControlStander1$n(iiiiiiiai)_": 2,
+   "$ct:Banana$n(ii)_": 2,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 2,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 1
+  },
+  "spawns": [
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_",
+   "$ct:ControlStander1$n(iiiiiiiai)_",
+   "$ct:Banana$n(ii)_"
+  ]
+ },
+ "Control8Stage4": {
+  "ctor_sig": "i",
+  "process": "0xb7d50",
+  "size": 5776,
+  "calls": {
+   "$nwn(ui)pnv": 3,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "checkKey$n(a)a": 1,
+   "$ct:EffectPang$n(iiiiii)_": 1,
+   "$ct:Statue$n(iiiiaaa)_": 1,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": [
+   "$ct:EffectPang$n(iiiiii)_",
+   "$ct:Statue$n(iiiiaaa)_"
+  ]
+ },
+ "Control9Stage4": {
+  "ctor_sig": "i",
+  "process": "0xb9610",
+  "size": 400,
+  "calls": {
+   "$nwn(ui)pnv": 4,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 4,
+   "$ct:ControlMotor$n(iiaiiiiiia)_": 2,
+   "$ct:ControlStander1$n(iiiiiiiai)_": 1,
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_": 1
+  },
+  "spawns": [
+   "$ct:ControlMotor$n(iiaiiiiiia)_",
+   "$ct:ControlStander1$n(iiiiiiiai)_",
+   "$ct:ControlTrans1$n(iiiiaaiiiia)_"
+  ]
+ },
+ "Control10Stage4": {
+  "ctor_sig": "i",
+  "process": "0xb9830",
+  "size": 64,
+  "calls": {},
+  "spawns": []
+ },
+ "ControlCaveStage4": {
+  "ctor_sig": "",
+  "process": "0xb9880",
+  "size": 816,
+  "calls": {
+   "$nwn(ui)pnv": 11,
+   "$ct:EffectPang$n(iiiiii)_": 10,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 7,
+   "$ct:EffectQuake$n(a)_": 1,
+   "playSound$n(i)v": 1
+  },
+  "spawns": [
+   "$ct:EffectQuake$n(a)_",
+   "$ct:EffectPang$n(iiiiii)_"
+  ]
+ },
+ "ControlMist": {
+  "ctor_sig": "",
+  "process": "0xb9d10",
+  "size": 912,
+  "calls": {
+   "$nwn(ui)pnv": 13,
+   "$ct:Mist$n(ii)_": 13,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 12
+  },
+  "spawns": [
+   "$ct:Mist$n(ii)_"
+  ]
+ },
+ "Stage6Control6": {
+  "ctor_sig": "",
+  "process": "0xe9870",
+  "size": 48,
+  "calls": {},
+  "spawns": []
+ },
+ "Stage6Control5": {
+  "ctor_sig": "",
+  "process": "0xe9780",
+  "size": 240,
+  "calls": {
+   "$nwn(ui)pnv": 2,
+   "$ct:ItemBonus$n(iiiipna)_": 2,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 2
+  },
+  "spawns": [
+   "$ct:ItemBonus$n(iiiipna)_"
+  ]
+ },
+ "Stage6Control1": {
+  "ctor_sig": "",
+  "process": "0xe9190",
+  "size": 288,
+  "calls": {
+   "processItemCreate$n(iii)v": 2,
+   "playSoundStereo$n(iiii)v": 2
+  },
+  "spawns": []
+ },
+ "Event3control1": {
+  "ctor_sig": "iiiiiii",
+  "process": "0xbf410",
+  "size": 11392,
+  "calls": {
+   "changeBlockZHeight$n(iiia)v": 9,
+   "checkKey$n(a)a": 7,
+   "setKey$n(aa)v": 7,
+   "$nwn(ui)pnv": 2,
+   "$ct:E3_BOLT$n(iii)_": 1,
+   "addActor$:ActorProcesslist$n(pn$Realactor$$)v": 1,
+   "$ct:Control2EventStage3$n()_": 1,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 1
+  },
+  "spawns": [
+   "$ct:E3_BOLT$n(iii)_",
+   "$ct:Control2EventStage3$n()_"
+  ]
+ },
+ "Control2EventStage3": {
+  "ctor_sig": "",
+  "process": "0xc27a0",
+  "size": 288,
+  "calls": {},
+  "spawns": []
+ },
+ "Control2Stage7": {
+  "ctor_sig": "",
+  "process": "0xfc0c0",
+  "size": 400,
+  "calls": {
+   "getPalette$n()v": 2,
+   "$nwn(ui)pnv": 1,
+   "$ct:EffectQuake$n(a)_": 1,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 1,
+   "fadeInOutBlack$n(i)v": 1
+  },
+  "spawns": [
+   "$ct:EffectQuake$n(a)_"
+  ]
+ },
+ "Snow_Control": {
+  "ctor_sig": "a",
+  "process": "0xe7270",
+  "size": 880,
+  "calls": {
+   "0x1112ac": 9,
+   "$nwn(ui)pnv": 4,
+   "$ct:Snow_St6$n(iia)_": 4,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 4
+  },
+  "spawns": [
+   "$ct:Snow_St6$n(iia)_"
+  ]
+ },
+ "ControlEvent6_SnowBomb1": {
+  "ctor_sig": "",
+  "process": "0xe7ec0",
+  "size": 720,
+  "calls": {
+   "$nwn(ui)pnv": 7,
+   "$ct:EffectQuake$n(a)_": 7,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 7,
+   "playSound$n(i)v": 5,
+   "changeBlockZHeight$n(iiia)v": 4,
+   "fadeInOutWhite$n(i)v": 2
+  },
+  "spawns": [
+   "$ct:EffectQuake$n(a)_"
+  ]
+ },
+ "ControlEvent6_SnowBomb2": {
+  "ctor_sig": "",
+  "process": "0xe85c0",
+  "size": 2912,
+  "calls": {
+   "$nwn(ui)pnv": 32,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 32,
+   "changeBlockZHeight$n(iiia)v": 27,
+   "$ct:EffectPang$n(iiiiii)_": 26,
+   "playSound$n(i)v": 12,
+   "$ct:EffectQuake$n(a)_": 6
+  },
+  "spawns": [
+   "$ct:EffectQuake$n(a)_",
+   "$ct:EffectPang$n(iiiiii)_"
+  ]
+ },
+ "Stage6Control3": {
+  "ctor_sig": "",
+  "process": "0xe9550",
+  "size": 48,
+  "calls": {},
+  "spawns": []
+ },
+ "Stage6Control4": {
+  "ctor_sig": "ii",
+  "process": "0xe9590",
+  "size": 496,
+  "calls": {
+   "$nwn(ui)pnv": 8,
+   "$ct:ControlWalkBomb$n(iiiiaai)_": 5,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 5,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 3,
+   "$ct:ItemDrink$n(iiiipna)_": 2,
+   "$ct:ItemEnergy1$n(iiipna)_": 1
+  },
+  "spawns": [
+   "$ct:ControlWalkBomb$n(iiiiaai)_",
+   "$ct:ItemEnergy1$n(iiipna)_",
+   "$ct:ItemDrink$n(iiiipna)_"
+  ]
+ },
+ "Snow_StepPrints_Control": {
+  "ctor_sig": "pn$Realactor$$",
+  "process": "0xe99b0",
+  "size": 1184,
+  "calls": {
+   "$nwn(ui)pnv": 12,
+   "$ct:Snow_StepPrints$n(iiai)_": 12,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 3
+  },
+  "spawns": [
+   "$ct:Snow_StepPrints$n(iiai)_"
+  ]
+ },
+ "ControlSpecialOpenDoor": {
+  "ctor_sig": "",
+  "process": "0xe9ed0",
+  "size": 496,
+  "calls": {
+   "playSound$n(i)v": 2
+  },
+  "spawns": []
+ },
+ "ControlWarp_Megatron": {
+  "ctor_sig": "",
+  "process": "0xea130",
+  "size": 816,
+  "calls": {},
+  "spawns": []
+ },
+ "ControlBoss4Event1": {
+  "ctor_sig": "",
+  "process": "0xf1b90",
+  "size": 1760,
+  "calls": {
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1
+  },
+  "spawns": []
+ },
+ "ControlBoss4Event2": {
+  "ctor_sig": "",
+  "process": "0xf2380",
+  "size": 5360,
+  "calls": {
+   "checkKey$n(a)a": 1,
+   "setKey$n(aa)v": 1,
+   "$nwn(ui)pnv": 1,
+   "$ct:SpecialKey$n(iiiipna)_": 1,
+   "addActor$:ItemProcesslist$n(pn$Itemactor$$)v": 1,
+   "ControlItemRemain$n()a": 1
+  },
+  "spawns": [
+   "$ct:SpecialKey$n(iiiipna)_"
+  ]
+ },
+ "Control1Stage7": {
+  "ctor_sig": "",
+  "process": "0xfbce0",
+  "size": 992,
+  "calls": {
+   "$nwn(ui)pnv": 4,
+   "$ct:TalkBox$n(iiiiiipnaa)_": 4,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2
+  },
+  "spawns": [
+   "$ct:TalkBox$n(iiiiiipnaa)_"
+  ]
+ },
+ "ControlPianoKeyboard": {
+  "ctor_sig": "a",
+  "process": "0xfc790",
+  "size": 976,
+  "calls": {
+   "$nwn(ui)pnv": 6,
+   "process$:PianoKeyboard$n()a": 3,
+   "$ct:ControlPiano$n(iiiiiiii)_": 3,
+   "addControl$:ControlProcesslist$n(pn$Enemycontrol$$)v": 3,
+   "playSound$n(i)v": 2,
+   "$ct:Elevator$n(iiiiiii)_": 2,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 2,
+   "$dln(pnv)v": 1,
+   "makeblock$:ControlPianoKeyboard$n(a)v": 1
+  },
+  "spawns": [
+   "$ct:ControlPiano$n(iiiiiiii)_",
+   "$ct:Elevator$n(iiiiiii)_"
+  ]
+ },
+ "ControlKeyScreen": {
+  "ctor_sig": "a",
+  "process": "0xfe0c0",
+  "size": 352,
+  "calls": {
+   "playSound$n(i)v": 2,
+   "$nwn(ui)pnv": 1,
+   "$ct:Elevator$n(iiiiiii)_": 1,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 1
+  },
+  "spawns": [
+   "$ct:Elevator$n(iiiiiii)_"
+  ]
+ },
+ "ControlSpeaker_ST7": {
+  "ctor_sig": "iiiiiiiiiiiapna",
+  "process": "0xfe4e0",
+  "size": 1936,
+  "calls": {
+   "0x1112ac": 9,
+   "who_On$:PlayButton$n()a": 4
+  },
+  "spawns": []
+ },
+ "OckStageControl": {
+  "ctor_sig": "",
+  "process": "0x103380",
+  "size": 1376,
+  "calls": {
+   "$nwn(ui)pnv": 10,
+   "$ct:TalkBox$n(iiiiiipnaa)_": 10,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 10,
+   "bltBuffer2Buffer$n(iiiiiipnucipnuci)v": 1
+  },
+  "spawns": [
+   "$ct:TalkBox$n(iiiiiipnaa)_"
+  ]
+ },
+ "OckStageEndControl": {
+  "ctor_sig": "",
+  "process": "0x1039d0",
+  "size": 640,
+  "calls": {
+   "$nwn(ui)pnv": 5,
+   "$ct:TalkBox$n(iiiiiipnaa)_": 5,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 5,
+   "fadeInOutBlack$n(i)v": 2
+  },
+  "spawns": [
+   "$ct:TalkBox$n(iiiiiipnaa)_"
+  ]
+ },
+ "Ocking": {
+  "ctor_sig": "iii",
+  "process": "0x104120",
+  "size": 5472,
+  "calls": {
+   "0x1112ac": 14,
+   "$nwn(ui)pnv": 11,
+   "prepareFly$:Ocking$n()v": 9,
+   "$ct:Miss$n(iiiiiia)_": 8,
+   "addActor$:EffectProcesslist$n(pn$Effectactor$$)v": 6,
+   "playSoundStereo$n(iiii)v": 5,
+   "prepareLand$:Ocking$n()v": 3,
+   "canStandGround$:Enemy$n()a": 2,
+   "$ct:Popple$n(iiiiiii)_": 2,
+   "setTargetY$:Ocking$n()v": 2,
+   "playSound$n(i)v": 1,
+   "$ct:EffectQuake$n(a)_": 1,
+   "getPalette$n()v": 1,
+   "fadeInOutBlack$n(i)v": 1
+  },
+  "spawns": [
+   "$ct:Popple$n(iiiiiii)_",
+   "$ct:Miss$n(iiiiiia)_",
+   "$ct:EffectQuake$n(a)_"
+  ]
+ },
+ "BadakControl": {
+  "ctor_sig": "",
+  "process": "0x1063a0",
+  "size": 560,
+  "calls": {},
+  "spawns": []
+ },
+ "ControlSpecialRoomEvent": {
+  "ctor_sig": "",
+  "process": "0x106ed0",
+  "size": 5216,
+  "calls": {
+   "checkKey$n(a)a": 6,
+   "setKey$n(aa)v": 6,
+   "setSpecialRoomPalette$n(i)v": 2,
+   "getPalette$n()v": 1,
+   "fadeInOutBlack$n(i)v": 1
+  },
+  "spawns": []
+ }
+}

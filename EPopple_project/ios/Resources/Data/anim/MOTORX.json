@@ -1,0 +1,149 @@
+{
+ "set": "MOTORX",
+ "ranges": [
+  {
+   "name": "Motor_cycle_25",
+   "start": 25,
+   "end": 57,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_59",
+   "start": 59,
+   "end": 128,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_130",
+   "start": 130,
+   "end": 264,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_266",
+   "start": 266,
+   "end": 370,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_372",
+   "start": 372,
+   "end": 394,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_396",
+   "start": 396,
+   "end": 503,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_611",
+   "start": 611,
+   "end": 649,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_start_651",
+   "start": 651,
+   "end": 651,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_651",
+   "start": 651,
+   "end": 768,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_770",
+   "start": 770,
+   "end": 851,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_854",
+   "start": 854,
+   "end": 876,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_877",
+   "start": 877,
+   "end": 958,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_960",
+   "start": 960,
+   "end": 976,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_978",
+   "start": 978,
+   "end": 1057,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_1059",
+   "start": 1059,
+   "end": 1137,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_1139",
+   "start": 1139,
+   "end": 1279,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_1281",
+   "start": 1281,
+   "end": 1373,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  },
+  {
+   "name": "Motor_cycle_1281",
+   "start": 1281,
+   "end": 1333,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Motor, fn process)"
+  }
+ ]
+}

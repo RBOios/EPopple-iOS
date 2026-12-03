@@ -1,0 +1,5323 @@
+{
+ "Control1Stage3": {
+  "process": "0x89020",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2122,
+    "ebx": 872,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     0,
+     14975,
+     2
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2173,
+    "ebx": 872,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     0,
+     14975,
+     2
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2283,
+    "ebx": 872,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     0,
+     14975,
+     2
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2122,
+    "ebx": 872,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     0,
+     14975,
+     2
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2173,
+    "ebx": 872,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     0,
+     14975,
+     2
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2283,
+    "ebx": 872,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     0,
+     14975,
+     2
+    ]
+   }
+  ]
+ },
+ "ConveyerController": {
+  "process": "0x286e0",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "MovingEYE",
+    "sig": "iiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "MovingEYE",
+    "sig": "iiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "Conveyer",
+    "sig": "iiiiia",
+    "edx": 0,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "edx",
+     "edx"
+    ]
+   },
+   {
+    "cls": "ConveyArrow",
+    "sig": "iiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     306,
+     "ebx"
+    ]
+   },
+   {
+    "cls": "ConveyArrow",
+    "sig": "iiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     156,
+     "ecx"
+    ]
+   },
+   {
+    "cls": "ConveyArrow",
+    "sig": "iiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": "edx",
+    "stack": [
+     6,
+     "edi"
+    ]
+   }
+  ]
+ },
+ "ControlStander1": {
+  "process": "0x4a780",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Stander1",
+    "sig": "iiiiiiia",
+    "edx": 0,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx",
+     "edx"
+    ]
+   }
+  ]
+ },
+ "ControlTracer1": {
+  "process": "0x4a960",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Tracer1",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlTrans1": {
+  "process": "0x4ab60",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Trans1",
+    "sig": "iiiiaaiiiaaa",
+    "edx": 0,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "ebx",
+     "edx",
+     "edx",
+     "edx",
+     "edi",
+     "ecx",
+     "edx",
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "ControlDisc1": {
+  "process": "0x4ad50",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Disc1",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlCondens": {
+  "process": "0x4af30",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Condens",
+    "sig": "iiaiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebx",
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlMotor": {
+  "process": "0x4b120",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Motor",
+    "sig": "iiaiiiiia",
+    "edx": 0,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebx",
+     "edx",
+     "ebp",
+     "edi",
+     "ecx",
+     "edx"
+    ]
+   }
+  ]
+ },
+ "ControlDiod": {
+  "process": "0x4b300",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "esi",
+     0
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "esi",
+     2
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "esi",
+     3
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "esi",
+     1
+    ]
+   }
+  ]
+ },
+ "ControlNut1": {
+  "process": "0x4b5d0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Nut1",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlBolt1": {
+  "process": "0x4b7b0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Bolt1",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlSummonBolt": {
+  "process": "0x4b990",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "SummonBolt",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlPiano": {
+  "process": "0x4bb70",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Piano",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlEnter": {
+  "process": "0x4bd50",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Enter",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlSnow": {
+  "process": "0x4bf40",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Snow",
+    "sig": "iiiiiiiaa",
+    "edx": 0,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "edx",
+     "ebp",
+     "edi",
+     "ecx",
+     "edx",
+     "edx"
+    ]
+   }
+  ]
+ },
+ "ControlWalkBomb": {
+  "process": "0x4c130",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "WalkBomb",
+    "sig": "iiiiaa",
+    "edx": 0,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "ecx",
+     "edx",
+     "edx"
+    ]
+   }
+  ]
+ },
+ "ControlMonitor": {
+  "process": "0x4c300",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Monitor",
+    "sig": "iiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlMouse": {
+  "process": "0x4c4c0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Mouse",
+    "sig": "iiaiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebp",
+     "edi",
+     0,
+     0,
+     "ecx"
+    ]
+   }
+  ]
+ },
+ "ControlKey2": {
+  "process": "0x4c6a0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Key2",
+    "sig": "iiiia",
+    "edx": 0,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "ecx",
+     "edx"
+    ]
+   }
+  ]
+ },
+ "ControlJumpShoes": {
+  "process": "0x4c860",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "ItemJumpShoes",
+    "sig": "iiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     1
+    ]
+   }
+  ]
+ },
+ "Boss1Badak": {
+  "process": "0x73870",
+  "triggers": [],
+  "spawns": []
+ },
+ "BossStage1Control": {
+  "process": "0x74bd0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 123,
+    "stack": [
+     0,
+     12,
+     5,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 116,
+    "ebx": 1000,
+    "ecx": 126,
+    "stack": [
+     15,
+     27,
+     5,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 100,
+    "ebx": 1000,
+    "ecx": 138,
+    "stack": [
+     29,
+     41,
+     5,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 100,
+    "ebx": 1000,
+    "ecx": 138,
+    "stack": [
+     43,
+     59,
+     5,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 134,
+    "stack": [
+     62,
+     79,
+     5,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 168,
+    "ebx": 1000,
+    "ecx": 160,
+    "stack": [
+     81,
+     105,
+     7,
+     "edx",
+     "edx"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 60,
+    "ebx": 1000,
+    "ecx": 124,
+    "stack": [
+     107,
+     121,
+     5,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 60,
+    "ebx": 1000,
+    "ecx": 124,
+    "stack": [
+     123,
+     136,
+     5,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 168,
+    "ebx": 1000,
+    "ecx": 166,
+    "stack": [
+     138,
+     158,
+     7,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 173,
+    "ebx": 1000,
+    "ecx": 168,
+    "stack": [
+     160,
+     178,
+     7,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 172,
+    "ebx": 1000,
+    "ecx": 167,
+    "stack": [
+     181,
+     200,
+     7,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 172,
+    "ebx": 1000,
+    "ecx": 167,
+    "stack": [
+     202,
+     220,
+     7,
+     "eax",
+     "eax"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 60,
+    "ebx": 1000,
+    "ecx": 118,
+    "stack": [
+     222,
+     239,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 60,
+    "ebx": 1000,
+    "ecx": 126,
+    "stack": [
+     241,
+     249,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 59,
+    "ebx": 1000,
+    "ecx": 127,
+    "stack": [
+     251,
+     264,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 172,
+    "ebx": 1000,
+    "ecx": 168,
+    "stack": [
+     266,
+     286,
+     7,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 172,
+    "ebx": 1000,
+    "ecx": 168,
+    "stack": [
+     288,
+     307,
+     7,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 174,
+    "ebx": 1000,
+    "ecx": 169,
+    "stack": [
+     309,
+     322,
+     4,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 174,
+    "ebx": 1000,
+    "ecx": 169,
+    "stack": [
+     324,
+     336,
+     4,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 182,
+    "ebx": 1000,
+    "ecx": 134,
+    "stack": [
+     338,
+     352,
+     5,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 240,
+    "ebx": 310,
+    "ecx": 100,
+    "stack": [
+     500,
+     2,
+     0,
+     40,
+     3,
+     1,
+     14975,
+     2
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 260,
+    "ebx": 360,
+    "ecx": 100,
+    "stack": [
+     500,
+     0,
+     1,
+     40,
+     3,
+     2,
+     14975,
+     2
+    ]
+   }
+  ]
+ },
+ "BossEndControl": {
+  "process": "0x755e0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Gem",
+    "sig": "iiii",
+    "edx": 208,
+    "ebx": 320,
+    "ecx": 510,
+    "stack": [
+     10
+    ]
+   }
+  ]
+ },
+ "ControlKey1Stage1": {
+  "process": "0x7b100",
+  "triggers": [
+   [
+    "0x5d72",
+    150
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlKey2Stage1": {
+  "process": "0x7b3a0",
+  "triggers": [
+   [
+    "0x5d76",
+    280
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ItemEnergy2",
+    "sig": "iiipna",
+    "edx": 911,
+    "ebx": 663,
+    "ecx": 0,
+    "stack": [
+     "ebx"
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 960,
+    "ebx": 679,
+    "ecx": null,
+    "stack": [
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 1062,
+    "ebx": 725,
+    "ecx": null,
+    "stack": [
+     "ebx",
+     1
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 998,
+    "ebx": 732,
+    "ecx": null,
+    "stack": [
+     "ebx",
+     1
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 1020,
+    "ebx": 667,
+    "ecx": null,
+    "stack": [
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 940,
+    "ebx": 694,
+    "ecx": null,
+    "stack": [
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 910,
+    "ebx": 746,
+    "ecx": null,
+    "stack": [
+     "ebx",
+     1
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 1080,
+    "ebx": 696,
+    "ecx": null,
+    "stack": [
+     "edx",
+     2
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 1127,
+    "ebx": 716,
+    "ecx": null,
+    "stack": [
+     "ebx",
+     2
+    ]
+   },
+   {
+    "cls": "Diod",
+    "sig": "iiiia",
+    "edx": 972,
+    "ebx": 731,
+    "ecx": null,
+    "stack": [
+     "ebx",
+     2
+    ]
+   }
+  ]
+ },
+ "Control1Stage1": {
+  "process": "0x7b990",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "ItemEnergy1",
+    "sig": "iiipna",
+    "edx": 768,
+    "ebx": 1092,
+    "ecx": 0,
+    "stack": [
+     0
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 765,
+    "ebx": 1124,
+    "ecx": 1050,
+    "stack": [
+     1180,
+     1,
+     1,
+     40,
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "Control2Stage1": {
+  "process": "0x7bb40",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "Gem",
+    "sig": "iiii",
+    "edx": 874,
+    "ebx": 1004,
+    "ecx": 540,
+    "stack": [
+     10
+    ]
+   },
+   {
+    "cls": "ControlTracer1",
+    "sig": "iiiiiiii",
+    "edx": 917,
+    "ebx": 988,
+    "ecx": 128,
+    "stack": [
+     128,
+     40,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "ControlTracer1",
+    "sig": "iiiiiiii",
+    "edx": 776,
+    "ebx": 1004,
+    "ecx": 150,
+    "stack": [
+     64,
+     40,
+     0,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "Control3Stage1": {
+  "process": "0x7bcf0",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 1711,
+    "ebx": 1146,
+    "ecx": 128,
+    "stack": [
+     128,
+     40,
+     1,
+     "edx",
+     0,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 1919,
+    "ebx": 1158,
+    "ecx": 150,
+    "stack": [
+     64,
+     40,
+     1,
+     "ebx",
+     0,
+     14975
+    ]
+   }
+  ]
+ },
+ "Control4Stage1": {
+  "process": "0x7be90",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2164,
+    "ebx": "ecx",
+    "ecx": 1100,
+    "stack": [
+     1170,
+     1,
+     1,
+     40,
+     2,
+     "edx",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2198,
+    "ebx": 1135,
+    "ecx": 1100,
+    "stack": [
+     1170,
+     2,
+     1,
+     40,
+     2,
+     "ebx",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2192,
+    "ebx": 1170,
+    "ecx": 1100,
+    "stack": [
+     1170,
+     1,
+     2,
+     40,
+     2,
+     "ecx",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 2508,
+    "ebx": 1116,
+    "ecx": 128,
+    "stack": [
+     128,
+     40,
+     1,
+     0,
+     0,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 2325,
+    "ebx": 1180,
+    "ecx": 100,
+    "stack": [
+     64,
+     40,
+     1,
+     0,
+     0,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2420,
+    "ebx": 1160,
+    "ecx": 1050,
+    "stack": [
+     1170,
+     1,
+     2,
+     40,
+     2,
+     0,
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ItemDrink",
+    "sig": "iiiipna",
+    "edx": 2420,
+    "ebx": 1160,
+    "ecx": 0,
+    "stack": [
+     -80,
+     0
+    ]
+   },
+   {
+    "cls": "ItemEnergy1",
+    "sig": "iiipna",
+    "edx": 2325,
+    "ebx": 1120,
+    "ecx": 0,
+    "stack": [
+     0
+    ]
+   },
+   {
+    "cls": "ItemEnergy1",
+    "sig": "iiipna",
+    "edx": 2305,
+    "ebx": 1180,
+    "ecx": 0,
+    "stack": [
+     0
+    ]
+   }
+  ]
+ },
+ "Control5Stage1": {
+  "process": "0x7c370",
+  "triggers": [
+   [
+    "0x5d72",
+    2607
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 2780,
+    "ebx": 1108,
+    "ecx": 1100,
+    "stack": [
+     1175,
+     2,
+     1,
+     40,
+     2,
+     "edx",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ItemEnergy2",
+    "sig": "iiipna",
+    "edx": 2780,
+    "ebx": 1108,
+    "ecx": null,
+    "stack": [
+     0
+    ]
+   },
+   {
+    "cls": "ControlDisc1",
+    "sig": "iiiiiiii",
+    "edx": 2818,
+    "ebx": 1164,
+    "ecx": 128,
+    "stack": [
+     32,
+     25,
+     1,
+     "ecx",
+     14975
+    ]
+   },
+   {
+    "cls": "ItemDrink",
+    "sig": "iiiipna",
+    "edx": 2818,
+    "ebx": 1164,
+    "ecx": 0,
+    "stack": [
+     -80,
+     0
+    ]
+   },
+   {
+    "cls": "ControlTracer1",
+    "sig": "iiiiiiii",
+    "edx": 2715,
+    "ebx": 1124,
+    "ecx": 192,
+    "stack": [
+     128,
+     35,
+     1,
+     "ebp",
+     14975
+    ]
+   },
+   {
+    "cls": "ItemDrink",
+    "sig": "iiiipna",
+    "edx": 2715,
+    "ebx": 1124,
+    "ecx": 0,
+    "stack": [
+     -80,
+     0
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 2840,
+    "ebx": 1116,
+    "ecx": 160,
+    "stack": [
+     100,
+     35,
+     1,
+     "edx",
+     0,
+     14975
+    ]
+   },
+   {
+    "cls": "ItemEnergy1",
+    "sig": "iiipna",
+    "edx": 2840,
+    "ebx": 1116,
+    "ecx": null,
+    "stack": [
+     0
+    ]
+   },
+   {
+    "cls": "ControlEvent1_2",
+    "sig": "",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   }
+  ]
+ },
+ "Control6Stage1": {
+  "process": "0x7c7c0",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "ControlDisc1",
+    "sig": "iiiiiiii",
+    "edx": 916,
+    "ebx": 1127,
+    "ecx": 128,
+    "stack": [
+     64,
+     40,
+     1,
+     0,
+     14975
+    ]
+   }
+  ]
+ },
+ "ControlEvent1": {
+  "process": "0x7c8c0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Control5Stage1",
+    "sig": "iiii",
+    "edx": 50,
+    "ebx": 51,
+    "ecx": 52,
+    "stack": [
+     53
+    ]
+   }
+  ]
+ },
+ "ControlEvent1_2": {
+  "process": "0x7d1f0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Backobj",
+    "sig": "iiiia",
+    "edx": 2767,
+    "ebx": 1,
+    "ecx": 1049,
+    "stack": [
+     39,
+     0
+    ]
+   },
+   {
+    "cls": "Backobj",
+    "sig": "iiiia",
+    "edx": 2788,
+    "ebx": 1,
+    "ecx": 1048,
+    "stack": [
+     41,
+     0
+    ]
+   },
+   {
+    "cls": "Backobj",
+    "sig": "iiiia",
+    "edx": 2809,
+    "ebx": 1,
+    "ecx": 1048,
+    "stack": [
+     43,
+     0
+    ]
+   },
+   {
+    "cls": "Backobj",
+    "sig": "iiiia",
+    "edx": 2768,
+    "ebx": 1,
+    "ecx": 1077,
+    "stack": [
+     40,
+     0
+    ]
+   },
+   {
+    "cls": "Backobj",
+    "sig": "iiiia",
+    "edx": 2788,
+    "ebx": 1,
+    "ecx": 1077,
+    "stack": [
+     42,
+     0
+    ]
+   },
+   {
+    "cls": "Backobj",
+    "sig": "iiiia",
+    "edx": 2809,
+    "ebx": 1,
+    "ecx": 1077,
+    "stack": [
+     44,
+     0
+    ]
+   }
+  ]
+ },
+ "ControlEvent2": {
+  "process": "0x7e140",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlEvent3": {
+  "process": "0x7ec70",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Condens",
+    "sig": "iiaiiiii",
+    "edx": 2984,
+    "ebx": 950,
+    "ecx": 0,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     "ecx"
+    ]
+   },
+   {
+    "cls": "Condens",
+    "sig": "iiaiiiii",
+    "edx": 3096,
+    "ebx": 950,
+    "ecx": 1,
+    "stack": [
+     3,
+     2,
+     40,
+     3,
+     "edi"
+    ]
+   },
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 2984,
+    "ebx": 950,
+    "ecx": 0,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 3096,
+    "ebx": 950,
+    "ecx": 1,
+    "stack": [
+     3,
+     2,
+     40,
+     3,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "ControlEvent4": {
+  "process": "0x7f750",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "E1_MOTOR",
+    "sig": "iii",
+    "edx": 1445,
+    "ebx": 1098,
+    "ecx": 0,
+    "stack": []
+   }
+  ]
+ },
+ "ControlKey1Stage2": {
+  "process": "0x80920",
+  "triggers": [
+   [
+    "0x5d72",
+    1906
+   ],
+   [
+    "0x5d76",
+    58
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 2022,
+    "ebx": 898,
+    "ecx": 1,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     "edi",
+     14975
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 1907,
+    "ebx": 898,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     "ebp",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 1907,
+    "ebx": 898,
+    "ecx": 0,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 2022,
+    "ebx": 898,
+    "ecx": 1,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 1907,
+    "ebx": 898,
+    "ecx": 800,
+    "stack": [
+     950,
+     2,
+     1,
+     40,
+     2,
+     "edx",
+     14975,
+     0
+    ]
+   }
+  ]
+ },
+ "ControlKey2Stage2": {
+  "process": "0x80c50",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 987,
+    "ebx": 961,
+    "ecx": 0,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 987,
+    "ebx": 961,
+    "ecx": 0,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     0,
+     14975
+    ]
+   }
+  ]
+ },
+ "Control1Stage2": {
+  "process": "0x810f0",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "ItemJumpShoes",
+    "sig": "iiia",
+    "edx": 320,
+    "ebx": 1181,
+    "ecx": 0,
+    "stack": [
+     0
+    ]
+   },
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 195,
+    "ebx": 1209,
+    "ecx": 0,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "ControlCondens",
+    "sig": "iiaiiiiii",
+    "edx": 310,
+    "ebx": 1209,
+    "ecx": 1,
+    "stack": [
+     4,
+     2,
+     40,
+     3,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "Control2Stage2": {
+  "process": "0x81510",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Disc1",
+    "sig": "iiiiiii",
+    "edx": 638,
+    "ebx": 938,
+    "ecx": 100,
+    "stack": [
+     40,
+     40,
+     1,
+     "edi"
+    ]
+   },
+   {
+    "cls": "Disc1",
+    "sig": "iiiiiii",
+    "edx": 699,
+    "ebx": 938,
+    "ecx": 140,
+    "stack": [
+     35,
+     40,
+     1,
+     "edx"
+    ]
+   },
+   {
+    "cls": "Disc1",
+    "sig": "iiiiiii",
+    "edx": 623,
+    "ebx": 977,
+    "ecx": 160,
+    "stack": [
+     60,
+     40,
+     1,
+     "ebx"
+    ]
+   },
+   {
+    "cls": "Disc1",
+    "sig": "iiiiiii",
+    "edx": 716,
+    "ebx": 977,
+    "ecx": 120,
+    "stack": [
+     45,
+     40,
+     1,
+     "ecx"
+    ]
+   },
+   {
+    "cls": "Stander1",
+    "sig": "iiiiiiia",
+    "edx": 638,
+    "ebx": 938,
+    "ecx": 180,
+    "stack": [
+     60,
+     40,
+     1,
+     "edi",
+     0
+    ]
+   },
+   {
+    "cls": "Stander1",
+    "sig": "iiiiiiia",
+    "edx": 699,
+    "ebx": 938,
+    "ecx": 140,
+    "stack": [
+     35,
+     40,
+     1,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "Stander1",
+    "sig": "iiiiiiia",
+    "edx": 623,
+    "ebx": 977,
+    "ecx": 160,
+    "stack": [
+     70,
+     40,
+     1,
+     "ebx",
+     0
+    ]
+   },
+   {
+    "cls": "Stander1",
+    "sig": "iiiiiiia",
+    "edx": 716,
+    "ebx": 977,
+    "ecx": 200,
+    "stack": [
+     50,
+     40,
+     1,
+     "ecx",
+     0
+    ]
+   },
+   {
+    "cls": "Trans1",
+    "sig": "iiiiaaiiiaaa",
+    "edx": 638,
+    "ebx": 938,
+    "ecx": 900,
+    "stack": [
+     1200,
+     1,
+     1,
+     40,
+     2,
+     "edi",
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "Trans1",
+    "sig": "iiiiaaiiiaaa",
+    "edx": 699,
+    "ebx": 938,
+    "ecx": 900,
+    "stack": [
+     1200,
+     2,
+     3,
+     40,
+     2,
+     "edx",
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "Trans1",
+    "sig": "iiiiaaiiiaaa",
+    "edx": 623,
+    "ebx": 977,
+    "ecx": 900,
+    "stack": [
+     1200,
+     1,
+     2,
+     40,
+     2,
+     "ebx",
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "Trans1",
+    "sig": "iiiiaaiiiaaa",
+    "edx": 716,
+    "ebx": 977,
+    "ecx": 900,
+    "stack": [
+     1200,
+     2,
+     1,
+     40,
+     2,
+     "ecx",
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "Disc1",
+    "sig": "iiiiiii",
+    "edx": 638,
+    "ebx": 938,
+    "ecx": 180,
+    "stack": [
+     60,
+     40,
+     1,
+     "ecx"
+    ]
+   },
+   {
+    "cls": "Stander1",
+    "sig": "iiiiiiia",
+    "edx": 699,
+    "ebx": 938,
+    "ecx": 140,
+    "stack": [
+     35,
+     40,
+     1,
+     "edi",
+     0
+    ]
+   },
+   {
+    "cls": "Stander1",
+    "sig": "iiiiiiia",
+    "edx": 623,
+    "ebx": 977,
+    "ecx": 160,
+    "stack": [
+     60,
+     40,
+     1,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "Trans1",
+    "sig": "iiiiaaiiiaaa",
+    "edx": 716,
+    "ebx": 977,
+    "ecx": 900,
+    "stack": [
+     1200,
+     2,
+     1,
+     40,
+     2,
+     "ebx",
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "cls": "ControlDiod",
+    "sig": "iiiiai",
+    "edx": 638,
+    "ebx": 938,
+    "ecx": 0,
+    "stack": [
+     0,
+     0,
+     14475
+    ]
+   },
+   {
+    "cls": "ControlDiod",
+    "sig": "iiiiai",
+    "edx": 699,
+    "ebx": 938,
+    "ecx": 0,
+    "stack": [
+     0,
+     1,
+     14485
+    ]
+   },
+   {
+    "cls": "ControlDiod",
+    "sig": "iiiiai",
+    "edx": 623,
+    "ebx": 977,
+    "ecx": 0,
+    "stack": [
+     0,
+     2,
+     14495
+    ]
+   },
+   {
+    "cls": "ControlDiod",
+    "sig": "iiiiai",
+    "edx": 716,
+    "ebx": 977,
+    "ecx": 0,
+    "stack": [
+     0,
+     3,
+     14505
+    ]
+   }
+  ]
+ },
+ "Control3Stage2": {
+  "process": "0x83a60",
+  "triggers": [
+   [
+    "0x5d72",
+    430
+   ],
+   [
+    "0x5d76",
+    1160
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 704,
+    "ebx": 1330,
+    "ecx": 1200,
+    "stack": [
+     1500,
+     1,
+     1,
+     40,
+     2,
+     "ecx",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 734,
+    "ebx": 1350,
+    "ecx": 1200,
+    "stack": [
+     1500,
+     2,
+     1,
+     40,
+     2,
+     "edi",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 722,
+    "ebx": 1378,
+    "ecx": 1200,
+    "stack": [
+     1500,
+     1,
+     2,
+     40,
+     2,
+     "ebp",
+     14975,
+     0
+    ]
+   },
+   {
+    "cls": "ItemEnergy3",
+    "sig": "iiipna",
+    "edx": 670,
+    "ebx": 1350,
+    "ecx": 0,
+    "stack": [
+     0
+    ]
+   },
+   {
+    "cls": "ItemMine1",
+    "sig": "iiiipna",
+    "edx": 700,
+    "ebx": 1360,
+    "ecx": 0,
+    "stack": [
+     1,
+     0
+    ]
+   }
+  ]
+ },
+ "ControlStage2Event1": {
+  "process": "0x83cf0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlStage2Event2": {
+  "process": "0x845a0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlStage2Event3": {
+  "process": "0x852a0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Control2Stage2",
+    "sig": "iiii",
+    "edx": 11,
+    "ebx": 12,
+    "ecx": 13,
+    "stack": [
+     14
+    ]
+   }
+  ]
+ },
+ "ControlStage2Event4": {
+  "process": "0x85f50",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlStage2Event5": {
+  "process": "0x86d30",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlSummonBoltCommander": {
+  "process": "0x878d0",
+  "triggers": [
+   [
+    "0x7a88",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlEvent3_1": {
+  "process": "0x8a4a0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlEvent3_2": {
+  "process": "0x8ba30",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlEvent3_3": {
+  "process": "0x8d2b0",
+  "triggers": [],
+  "spawns": []
+ },
+ "ControlEvent3OpenDoor": {
+  "process": "0x8dee0",
+  "triggers": [],
+  "spawns": []
+ },
+ "Control1Boss3": {
+  "process": "0xa6680",
+  "triggers": [
+   [
+    "0x5d72",
+    100
+   ],
+   [
+    "0x5d72",
+    420
+   ],
+   [
+    "0x5d72",
+    860
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 279,
+    "ebx": 267,
+    "ecx": 400,
+    "stack": [
+     1,
+     1,
+     1,
+     0
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 381,
+    "ebx": 239,
+    "ecx": 400,
+    "stack": [
+     2,
+     2,
+     2,
+     1
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 578,
+    "ebx": 282,
+    "ecx": 400,
+    "stack": [
+     2,
+     1,
+     3,
+     0
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 760,
+    "ebx": 245,
+    "ecx": 400,
+    "stack": [
+     2,
+     3,
+     4,
+     0
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 658,
+    "ebx": 240,
+    "ecx": 400,
+    "stack": [
+     3,
+     2,
+     5,
+     0
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 979,
+    "ebx": 218,
+    "ecx": 400,
+    "stack": [
+     3,
+     1,
+     6,
+     1
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 1072,
+    "ebx": 244,
+    "ecx": 400,
+    "stack": [
+     2,
+     2,
+     7,
+     1
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 1184,
+    "ebx": 180,
+    "ecx": 400,
+    "stack": [
+     3,
+     3,
+     8,
+     1
+    ]
+   },
+   {
+    "cls": "Roach",
+    "sig": "iiiaaia",
+    "edx": 1144,
+    "ebx": 190,
+    "ecx": 400,
+    "stack": [
+     1,
+     2,
+     9,
+     1
+    ]
+   }
+  ]
+ },
+ "ControlEndBoss3": {
+  "process": "0xa72c0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x6bed",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x6bed",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "Control2Boss3": {
+  "process": "0xa69f0",
+  "triggers": [
+   [
+    "0x5d72",
+    1200
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x6be0",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x5d72",
+    1416
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 106,
+    "ebx": 1000,
+    "ecx": 140,
+    "stack": [
+     0,
+     13,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 104,
+    "ebx": 1000,
+    "ecx": 143,
+    "stack": [
+     15,
+     27,
+     5,
+     "edx",
+     "edx"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 123,
+    "stack": [
+     29,
+     30,
+     50,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 123,
+    "stack": [
+     31,
+     32,
+     50,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 123,
+    "stack": [
+     33,
+     34,
+     50,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 106,
+    "ebx": 1000,
+    "ecx": 143,
+    "stack": [
+     35,
+     41,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 104,
+    "ebx": 1000,
+    "ecx": 144,
+    "stack": [
+     43,
+     57,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 123,
+    "stack": [
+     59,
+     60,
+     50,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 123,
+    "stack": [
+     61,
+     62,
+     50,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 106,
+    "ebx": 1000,
+    "ecx": 143,
+    "stack": [
+     63,
+     70,
+     10,
+     "edx",
+     0
+    ]
+   }
+  ]
+ },
+ "ControlMotorBoss": {
+  "process": "0xb1f10",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "SpecialKey",
+    "sig": "iiiipna",
+    "edx": 250,
+    "ebx": 357,
+    "ecx": 0,
+    "stack": [
+     0,
+     31540
+    ]
+   }
+  ]
+ },
+ "ControlDiodKiller": {
+  "process": "0xb33b0",
+  "triggers": [],
+  "spawns": []
+ },
+ "Control2Stage4": {
+  "process": "0xb6040",
+  "triggers": [
+   [
+    "0x5d72",
+    400
+   ],
+   [
+    "0x5d76",
+    1850
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "Control3Stage4": {
+  "process": "0xb6140",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "TelephoneCard",
+    "sig": "iiiiapna",
+    "edx": 1164,
+    "ebx": 2226,
+    "ecx": 0,
+    "stack": [
+     1,
+     52,
+     31566
+    ]
+   },
+   {
+    "cls": "TelephoneCard",
+    "sig": "iiiiapna",
+    "edx": 1164,
+    "ebx": 2226,
+    "ecx": 0,
+    "stack": [
+     1,
+     52,
+     31566
+    ]
+   }
+  ]
+ },
+ "Control1Stage4": {
+  "process": "0xb5f30",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Gcpu",
+    "sig": "pn$Player$$aiia",
+    "edx": null,
+    "ebx": 1,
+    "ecx": 250,
+    "stack": [
+     240,
+     "edx"
+    ]
+   },
+   {
+    "cls": "Gcpu",
+    "sig": "pn$Player$$aiia",
+    "edx": null,
+    "ebx": 2,
+    "ecx": 260,
+    "stack": [
+     255,
+     "ebx"
+    ]
+   }
+  ]
+ },
+ "Control5Stage4": {
+  "process": "0xb6770",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Gcpu",
+    "sig": "pn$Player$$aiia",
+    "edx": null,
+    "ebx": 1,
+    "ecx": "ebp",
+    "stack": [
+     "ebp",
+     1
+    ]
+   },
+   {
+    "cls": "Gcpu",
+    "sig": "pn$Player$$aiia",
+    "edx": null,
+    "ebx": 2,
+    "ecx": "edi",
+    "stack": [
+     "edi",
+     1
+    ]
+   },
+   {
+    "cls": "Gcpu",
+    "sig": "pn$Player$$aiia",
+    "edx": null,
+    "ebx": 2,
+    "ecx": "ebp",
+    "stack": [
+     "ebp",
+     1
+    ]
+   },
+   {
+    "cls": "Gcpu",
+    "sig": "pn$Player$$aiia",
+    "edx": null,
+    "ebx": 1,
+    "ecx": "edi",
+    "stack": [
+     "edi",
+     1
+    ]
+   },
+   {
+    "cls": "SunkBlock",
+    "sig": "iiiiiii",
+    "edx": 368,
+    "ebx": 1656,
+    "ecx": null,
+    "stack": [
+     690,
+     747,
+     13,
+     690
+    ]
+   },
+   {
+    "cls": "SunkBlock",
+    "sig": "iiiiiii",
+    "edx": 440,
+    "ebx": 1656,
+    "ecx": null,
+    "stack": [
+     690,
+     747,
+     13,
+     690
+    ]
+   }
+  ]
+ },
+ "Control6Stage4": {
+  "process": "0xb7740",
+  "triggers": [
+   [
+    "0x5d72",
+    550
+   ],
+   [
+    "0x5d76",
+    400
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 730,
+    "ebx": 1100,
+    "ecx": 900,
+    "stack": [
+     1500,
+     1,
+     1,
+     40,
+     2,
+     "ecx",
+     14965,
+     1
+    ]
+   },
+   {
+    "cls": "ControlMotor",
+    "sig": "iiaiiiiiia",
+    "edx": 657,
+    "ebx": 1064,
+    "ecx": 1,
+    "stack": [
+     1,
+     1,
+     60,
+     3,
+     "edx",
+     14945,
+     1
+    ]
+   },
+   {
+    "cls": "ControlMotor",
+    "sig": "iiaiiiiiia",
+    "edx": 793,
+    "ebx": 1084,
+    "ecx": 1,
+    "stack": [
+     1,
+     2,
+     60,
+     3,
+     "edx",
+     14925,
+     1
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 703,
+    "ebx": 1166,
+    "ecx": 54,
+    "stack": [
+     32,
+     40,
+     1,
+     "edx",
+     1,
+     14905
+    ]
+   },
+   {
+    "cls": "Banana",
+    "sig": "ii",
+    "edx": 617,
+    "ebx": 1064,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Banana",
+    "sig": "ii",
+    "edx": 793,
+    "ebx": 1084,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Banana",
+    "sig": "ii",
+    "edx": 703,
+    "ebx": 1166,
+    "ecx": null,
+    "stack": []
+   }
+  ]
+ },
+ "Control7Stage4": {
+  "process": "0xb7a40",
+  "triggers": [
+   [
+    "0x5d72",
+    394
+   ],
+   [
+    "0x5d76",
+    400
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 386,
+    "ebx": 1171,
+    "ecx": 900,
+    "stack": [
+     1500,
+     1,
+     1,
+     40,
+     2,
+     "ecx",
+     14965,
+     1
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 449,
+    "ebx": 1097,
+    "ecx": 54,
+    "stack": [
+     32,
+     40,
+     1,
+     "edx",
+     1,
+     14955
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 366,
+    "ebx": 1082,
+    "ecx": 84,
+    "stack": [
+     62,
+     40,
+     1,
+     "edx",
+     1,
+     14945
+    ]
+   },
+   {
+    "cls": "Banana",
+    "sig": "ii",
+    "edx": 449,
+    "ebx": 1097,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Banana",
+    "sig": "ii",
+    "edx": 366,
+    "ebx": 1082,
+    "ecx": null,
+    "stack": []
+   }
+  ]
+ },
+ "Control8Stage4": {
+  "process": "0xb7d50",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Statue",
+    "sig": "iiiiaaa",
+    "edx": 768,
+    "ebx": 872,
+    "ecx": 136,
+    "stack": [
+     13,
+     0,
+     0,
+     1
+    ]
+   }
+  ]
+ },
+ "Control9Stage4": {
+  "process": "0xb9610",
+  "triggers": [
+   [
+    "0x5d72",
+    350
+   ],
+   [
+    "0x5d76",
+    180
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlMotor",
+    "sig": "iiaiiiiiia",
+    "edx": 779,
+    "ebx": 964,
+    "ecx": 1,
+    "stack": [
+     1,
+     1,
+     60,
+     3,
+     0,
+     14940,
+     1
+    ]
+   },
+   {
+    "cls": "ControlStander1",
+    "sig": "iiiiiiiai",
+    "edx": 825,
+    "ebx": 897,
+    "ecx": 70,
+    "stack": [
+     32,
+     40,
+     3,
+     "ecx",
+     1,
+     14940
+    ]
+   },
+   {
+    "cls": "ControlTrans1",
+    "sig": "iiiiaaiiiia",
+    "edx": 708,
+    "ebx": 1010,
+    "ecx": 1100,
+    "stack": [
+     1175,
+     2,
+     1,
+     40,
+     2,
+     0,
+     14940,
+     0
+    ]
+   },
+   {
+    "cls": "ControlMotor",
+    "sig": "iiaiiiiiia",
+    "edx": 520,
+    "ebx": 998,
+    "ecx": 1,
+    "stack": [
+     1,
+     1,
+     60,
+     3,
+     0,
+     14940,
+     1
+    ]
+   }
+  ]
+ },
+ "Control10Stage4": {
+  "process": "0xb9830",
+  "triggers": [],
+  "spawns": []
+ },
+ "ControlCaveStage4": {
+  "process": "0xb9880",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlMist": {
+  "process": "0xb9d10",
+  "triggers": [
+   [
+    "0x8c3c",
+    9
+   ],
+   [
+    "0x8c3c",
+    5
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Mist",
+    "sig": "ii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   }
+  ]
+ },
+ "Stage6Control6": {
+  "process": "0xe9870",
+  "triggers": [],
+  "spawns": []
+ },
+ "Stage6Control5": {
+  "process": "0xe9780",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ItemBonus",
+    "sig": "iiiipna",
+    "edx": 1098,
+    "ebx": 1453,
+    "ecx": 0,
+    "stack": [
+     1,
+     31660
+    ]
+   },
+   {
+    "cls": "ItemBonus",
+    "sig": "iiiipna",
+    "edx": 1098,
+    "ebx": 1453,
+    "ecx": 0,
+    "stack": [
+     1,
+     31660
+    ]
+   }
+  ]
+ },
+ "Stage6Control1": {
+  "process": "0xe9190",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "Event3control1": {
+  "process": "0xbf410",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "E3_BOLT",
+    "sig": "iii",
+    "edx": 1428,
+    "ebx": 380,
+    "ecx": null,
+    "stack": []
+   },
+   {
+    "cls": "Control2EventStage3",
+    "sig": "",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": []
+   }
+  ]
+ },
+ "Control2EventStage3": {
+  "process": "0xc27a0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "Control2Stage7": {
+  "process": "0xfc0c0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x5d76",
+    858
+   ],
+   [
+    "0x5d76",
+    858
+   ]
+  ],
+  "spawns": []
+ },
+ "Snow_Control": {
+  "process": "0xe7270",
+  "triggers": [
+   [
+    "0x8d14",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Snow_St6",
+    "sig": "iia",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": []
+   },
+   {
+    "cls": "Snow_St6",
+    "sig": "iia",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": []
+   },
+   {
+    "cls": "Snow_St6",
+    "sig": "iia",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": []
+   },
+   {
+    "cls": "Snow_St6",
+    "sig": "iia",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": []
+   }
+  ]
+ },
+ "ControlEvent6_SnowBomb1": {
+  "process": "0xe7ec0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlEvent6_SnowBomb2": {
+  "process": "0xe85c0",
+  "triggers": [],
+  "spawns": []
+ },
+ "Stage6Control3": {
+  "process": "0xe9550",
+  "triggers": [],
+  "spawns": []
+ },
+ "Stage6Control4": {
+  "process": "0xe9590",
+  "triggers": [
+   [
+    "0x5d76",
+    1150
+   ],
+   [
+    "0x5d72",
+    1040
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlWalkBomb",
+    "sig": "iiiiaai",
+    "edx": 1227,
+    "ebx": 1500,
+    "ecx": 0,
+    "stack": [
+     "ecx",
+     0,
+     1,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlWalkBomb",
+    "sig": "iiiiaai",
+    "edx": 1096,
+    "ebx": 1517,
+    "ecx": 0,
+    "stack": [
+     "edx",
+     1,
+     1,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlWalkBomb",
+    "sig": "iiiiaai",
+    "edx": 1312,
+    "ebx": 1608,
+    "ecx": 0,
+    "stack": [
+     "edx",
+     2,
+     1,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlWalkBomb",
+    "sig": "iiiiaai",
+    "edx": 1141,
+    "ebx": 1574,
+    "ecx": 0,
+    "stack": [
+     "edx",
+     3,
+     1,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlWalkBomb",
+    "sig": "iiiiaai",
+    "edx": 902,
+    "ebx": 1550,
+    "ecx": 0,
+    "stack": [
+     "edx",
+     4,
+     1,
+     14975
+    ]
+   },
+   {
+    "cls": "ItemEnergy1",
+    "sig": "iiipna",
+    "edx": 1535,
+    "ebx": 1498,
+    "ecx": 0,
+    "stack": [
+     0
+    ]
+   },
+   {
+    "cls": "ItemDrink",
+    "sig": "iiiipna",
+    "edx": 1474,
+    "ebx": 1593,
+    "ecx": 0,
+    "stack": [
+     -80,
+     0
+    ]
+   },
+   {
+    "cls": "ItemDrink",
+    "sig": "iiiipna",
+    "edx": 1141,
+    "ebx": 1451,
+    "ecx": 0,
+    "stack": [
+     -80,
+     0
+    ]
+   }
+  ]
+ },
+ "Snow_StepPrints_Control": {
+  "process": "0xe99b0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ecx"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": "eax",
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": "eax",
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": "esi",
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": "eax",
+    "ecx": null,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebp"
+    ]
+   },
+   {
+    "cls": "Snow_StepPrints",
+    "sig": "iiai",
+    "edx": null,
+    "ebx": null,
+    "ecx": 0,
+    "stack": [
+     "ebx"
+    ]
+   }
+  ]
+ },
+ "ControlSpecialOpenDoor": {
+  "process": "0xe9ed0",
+  "triggers": [],
+  "spawns": []
+ },
+ "ControlWarp_Megatron": {
+  "process": "0xea130",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "ControlBoss4Event1": {
+  "process": "0xf1b90",
+  "triggers": [],
+  "spawns": []
+ },
+ "ControlBoss4Event2": {
+  "process": "0xf2380",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "SpecialKey",
+    "sig": "iiiipna",
+    "edx": 340,
+    "ebx": 321,
+    "ecx": 0,
+    "stack": [
+     0,
+     31443
+    ]
+   }
+  ]
+ },
+ "Control1Stage7": {
+  "process": "0xfbce0",
+  "triggers": [
+   [
+    "0x5d76",
+    400
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x5d72",
+    1517
+   ],
+   [
+    "0x5d76",
+    358
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 95,
+    "ebx": 1000,
+    "ecx": 112,
+    "stack": [
+     770,
+     781,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 110,
+    "ebx": 1000,
+    "ecx": 130,
+    "stack": [
+     770,
+     781,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 113,
+    "ebx": 1000,
+    "ecx": 128,
+    "stack": [
+     783,
+     790,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 93,
+    "ebx": 1000,
+    "ecx": 110,
+    "stack": [
+     783,
+     790,
+     5,
+     "edx",
+     1
+    ]
+   }
+  ]
+ },
+ "ControlPianoKeyboard": {
+  "process": "0xfc790",
+  "triggers": [
+   [
+    "0x5d72",
+    868
+   ],
+   [
+    "0x5d72",
+    868
+   ],
+   [
+    "0x5d76",
+    508
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "ControlPiano",
+    "sig": "iiiiiiii",
+    "edx": 874,
+    "ebx": 916,
+    "ecx": 60,
+    "stack": [
+     40,
+     0,
+     0,
+     0,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlPiano",
+    "sig": "iiiiiiii",
+    "edx": 1182,
+    "ebx": 916,
+    "ecx": 80,
+    "stack": [
+     30,
+     0,
+     0,
+     0,
+     14975
+    ]
+   },
+   {
+    "cls": "ControlPiano",
+    "sig": "iiiiiiii",
+    "edx": 1010,
+    "ebx": 960,
+    "ecx": 70,
+    "stack": [
+     30,
+     0,
+     0,
+     0,
+     14975
+    ]
+   },
+   {
+    "cls": "Elevator",
+    "sig": "iiiiiii",
+    "edx": 856,
+    "ebx": "ecx",
+    "ecx": 912,
+    "stack": [
+     648,
+     682,
+     44,
+     2
+    ]
+   },
+   {
+    "cls": "Elevator",
+    "sig": "iiiiiii",
+    "edx": 1160,
+    "ebx": "ecx",
+    "ecx": 912,
+    "stack": [
+     660,
+     690,
+     44,
+     1
+    ]
+   }
+  ]
+ },
+ "ControlKeyScreen": {
+  "process": "0xfe0c0",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "Elevator",
+    "sig": "iiiiiii",
+    "edx": 424,
+    "ebx": 968,
+    "ecx": 1036,
+    "stack": [
+     446,
+     582,
+     57,
+     1
+    ]
+   }
+  ]
+ },
+ "ControlSpeaker_ST7": {
+  "process": "0xfe4e0",
+  "triggers": [
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": []
+ },
+ "OckStageControl": {
+  "process": "0x103380",
+  "triggers": [
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 142,
+    "ebx": 1000,
+    "ecx": 109,
+    "stack": [
+     0,
+     24,
+     5,
+     "edi",
+     "edx"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 145,
+    "ebx": 1000,
+    "ecx": 110,
+    "stack": [
+     26,
+     34,
+     5,
+     "edi",
+     "edx"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 145,
+    "ebx": 1000,
+    "ecx": 150,
+    "stack": [
+     36,
+     53,
+     5,
+     "edi",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 142,
+    "ebx": 1000,
+    "ecx": 109,
+    "stack": [
+     55,
+     66,
+     5,
+     "edi",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 142,
+    "ebx": 1000,
+    "ecx": 109,
+    "stack": [
+     68,
+     84,
+     5,
+     "edi",
+     "edx"
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 145,
+    "ebx": 1000,
+    "ecx": 106,
+    "stack": [
+     86,
+     107,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 145,
+    "ebx": 1000,
+    "ecx": 150,
+    "stack": [
+     109,
+     130,
+     4,
+     "edi",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 144,
+    "ebx": 1000,
+    "ecx": 149,
+    "stack": [
+     132,
+     141,
+     4,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 142,
+    "ebx": 1000,
+    "ecx": 109,
+    "stack": [
+     143,
+     151,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 146,
+    "ebx": 1000,
+    "ecx": 107,
+    "stack": [
+     153,
+     177,
+     6,
+     "edx",
+     0
+    ]
+   }
+  ]
+ },
+ "OckStageEndControl": {
+  "process": "0x1039d0",
+  "triggers": [],
+  "spawns": [
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 86,
+    "ebx": 1000,
+    "ecx": 155,
+    "stack": [
+     192,
+     203,
+     5,
+     "edx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 100,
+    "ebx": 1000,
+    "ecx": 160,
+    "stack": [
+     205,
+     224,
+     5,
+     "ebx",
+     1
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 85,
+    "ebx": 1000,
+    "ecx": 154,
+    "stack": [
+     226,
+     248,
+     8,
+     "ebx",
+     0
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 87,
+    "ebx": 1000,
+    "ecx": 152,
+    "stack": [
+     250,
+     261,
+     8,
+     "edx",
+     0
+    ]
+   },
+   {
+    "cls": "TalkBox",
+    "sig": "iiiiiipnaa",
+    "edx": 86,
+    "ebx": 1000,
+    "ecx": 156,
+    "stack": [
+     263,
+     283,
+     8,
+     "edx",
+     0
+    ]
+   }
+  ]
+ },
+ "Ocking": {
+  "process": "0x104120",
+  "triggers": [
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ]
+  ],
+  "spawns": [
+   {
+    "cls": "Popple",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     4294965248,
+     0,
+     0,
+     493
+    ]
+   },
+   {
+    "cls": "Popple",
+    "sig": "iiiiiii",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     2048,
+     0,
+     0,
+     493
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": 1,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     40,
+     39,
+     40,
+     "edx"
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": 2,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     40,
+     39,
+     40,
+     "edx"
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     38,
+     39,
+     40,
+     2
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     38,
+     39,
+     40,
+     1
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     40,
+     39,
+     39,
+     1
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     40,
+     39,
+     39,
+     2
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     31,
+     40,
+     39,
+     2
+    ]
+   },
+   {
+    "cls": "Miss",
+    "sig": "iiiiiia",
+    "edx": null,
+    "ebx": null,
+    "ecx": null,
+    "stack": [
+     31,
+     40,
+     39,
+     1
+    ]
+   }
+  ]
+ },
+ "BadakControl": {
+  "process": "0x1063a0",
+  "triggers": [],
+  "spawns": []
+ },
+ "ControlSpecialRoomEvent": {
+  "process": "0x106ed0",
+  "triggers": [
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ],
+   [
+    "0x7a8a",
+    0
+   ],
+   [
+    "0x7a89",
+    0
+   ]
+  ],
+  "spawns": []
+ }
+}

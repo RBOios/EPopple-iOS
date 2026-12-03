@@ -1,0 +1,558 @@
+{
+ "PlayerCPU": [
+  {
+   "name": "PowerAttack",
+   "start": 2459,
+   "end": 2491,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Attack1",
+   "start": 1558,
+   "end": 1564,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Attack2",
+   "start": 1566,
+   "end": 1581,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Powering",
+   "start": 1531,
+   "end": 1536,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Run",
+   "start": 124,
+   "end": 146,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "RunJumpAttack",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "RunJumpAttack_2",
+   "start": 1538,
+   "end": 1556,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPURUNJUMPATTACK"
+  },
+  {
+   "name": "ShortRunJump",
+   "start": 266,
+   "end": 270,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUSHORTRUNJUMP"
+  },
+  {
+   "name": "Stand",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "Walk",
+   "start": 62,
+   "end": 91,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "WalkUp",
+   "start": 93,
+   "end": 122,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Catch",
+   "start": 453,
+   "end": 453,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "JumpMoveAttack",
+   "start": 339,
+   "end": 346,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUJUMPMOVEATTACK"
+  },
+  {
+   "name": "Fall",
+   "start": 82,
+   "end": 82,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "Fall_2",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "FallZ",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "ShortRunJumpFall",
+   "start": 304,
+   "end": 304,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "ShortRunJumpFall_2",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "LongRunJumpFall",
+   "start": 304,
+   "end": 304,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "LongRunJumpFall_2",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "JumpFall",
+   "start": 82,
+   "end": 82,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "JumpFall_2",
+   "start": 337,
+   "end": 337,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "JumpFall_3",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "JumpFall_4",
+   "start": 339,
+   "end": 346,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUJUMPMOVEATTACK"
+  },
+  {
+   "name": "Attacked2Front",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "Attacked2Front_2",
+   "start": 488,
+   "end": 507,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUHITLARGE"
+  },
+  {
+   "name": "Attacked2Back",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "StandUp1",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "StandUp1_2",
+   "start": 508,
+   "end": 558,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUSTANDUP1"
+  },
+  {
+   "name": "Attacked3Front",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "Attacked3Front_2",
+   "start": 695,
+   "end": 729,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUSPARKSHOCK"
+  },
+  {
+   "name": "Attacked3Back",
+   "start": 61,
+   "end": 61,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "Attacked3Back_2",
+   "start": 695,
+   "end": 729,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUSPARKSHOCK"
+  },
+  {
+   "name": "DeadBound",
+   "start": 371,
+   "end": 372,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUDEADBOUND"
+  },
+  {
+   "name": "Tired",
+   "start": 348,
+   "end": 369,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "WalkFast",
+   "start": 62,
+   "end": 91,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "WalkUpFast",
+   "start": 93,
+   "end": 122,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "RunFast",
+   "start": 124,
+   "end": 146,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Warp",
+   "start": 1981,
+   "end": 1983,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Warp_2",
+   "start": 2039,
+   "end": 2039,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "WalkEvent",
+   "start": 62,
+   "end": 91,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Dead",
+   "start": 373,
+   "end": 385,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActCPUDEAD"
+  },
+  {
+   "name": "Lift",
+   "start": 2213,
+   "end": 2236,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "EntranceSpecial",
+   "start": 1741,
+   "end": 1749,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Talk",
+   "start": 2296,
+   "end": 2450,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  }
+ ],
+ "PlayerFAN": [
+  {
+   "name": "Powering",
+   "start": 1519,
+   "end": 1524,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "RunJumpAttack",
+   "start": 1526,
+   "end": 1544,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActFANRUNJUMPATTACK"
+  },
+  {
+   "name": "ShortRunJump",
+   "start": 271,
+   "end": 279,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActFANSHORTRUNJUMP"
+  },
+  {
+   "name": "Walk",
+   "start": 30,
+   "end": 73,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "WalkUp",
+   "start": 75,
+   "end": 118,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "JumpMoveAttack",
+   "start": 344,
+   "end": 351,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActFANJUMPMOVEATTACK"
+  },
+  {
+   "name": "ShortRunJumpFall",
+   "start": 273,
+   "end": 273,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "LongRunJumpFall",
+   "start": 273,
+   "end": 273,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "JumpFall",
+   "start": 342,
+   "end": 342,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "Run",
+   "start": 120,
+   "end": 151,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Attacked3Front",
+   "start": 694,
+   "end": 728,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActFANSPARKSHOCK"
+  },
+  {
+   "name": "Attacked3Back",
+   "start": 694,
+   "end": 728,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActFANSPARKSHOCK"
+  },
+  {
+   "name": "DeadBound",
+   "start": 376,
+   "end": 377,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActFANDEADBOUND"
+  },
+  {
+   "name": "Tired",
+   "start": 353,
+   "end": 374,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "WalkFast",
+   "start": 30,
+   "end": 73,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "WalkUpFast",
+   "start": 75,
+   "end": 118,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "RunFast",
+   "start": 120,
+   "end": 151,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Warp",
+   "start": 2001,
+   "end": 2003,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Warp_2",
+   "start": 2060,
+   "end": 2060,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start"
+  },
+  {
+   "name": "WalkEvent",
+   "start": 30,
+   "end": 73,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Dead",
+   "start": 378,
+   "end": 390,
+   "fps": 30.0,
+   "loop": false,
+   "note": "table:ActFANDEAD"
+  },
+  {
+   "name": "Lift",
+   "start": 2200,
+   "end": 2223,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "EntranceSpecial",
+   "start": 1756,
+   "end": 1764,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  },
+  {
+   "name": "Talk",
+   "start": 2270,
+   "end": 2413,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle"
+  }
+ ]
+}

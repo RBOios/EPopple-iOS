@@ -1,0 +1,125 @@
+{
+ "set": "CONDENSX",
+ "ranges": [
+  {
+   "name": "Condens_start_0",
+   "start": 0,
+   "end": 0,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_start_79",
+   "start": 79,
+   "end": 79,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_80",
+   "start": 80,
+   "end": 106,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_108",
+   "start": 108,
+   "end": 119,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_121",
+   "start": 121,
+   "end": 168,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_170",
+   "start": 170,
+   "end": 194,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_196",
+   "start": 196,
+   "end": 294,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_296",
+   "start": 296,
+   "end": 379,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_381",
+   "start": 381,
+   "end": 400,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_402",
+   "start": 402,
+   "end": 442,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_444",
+   "start": 444,
+   "end": 574,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_576",
+   "start": 576,
+   "end": 585,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_587",
+   "start": 587,
+   "end": 666,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_668",
+   "start": 668,
+   "end": 718,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  },
+  {
+   "name": "Condens_cycle_720",
+   "start": 720,
+   "end": 808,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Condens, fn process)"
+  }
+ ]
+}

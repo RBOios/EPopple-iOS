@@ -1,0 +1,53 @@
+{
+ "set": "OLDMAN2X",
+ "ranges": [
+  {
+   "name": "OldMan_cycle_140",
+   "start": 140,
+   "end": 379,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class OldMan, fn process)"
+  },
+  {
+   "name": "OldMan_start_140",
+   "start": 140,
+   "end": 140,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class OldMan, fn process)"
+  },
+  {
+   "name": "OldMan_cycle_390",
+   "start": 390,
+   "end": 496,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class OldMan, fn process)"
+  },
+  {
+   "name": "OldMan_cycle_500",
+   "start": 500,
+   "end": 599,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class OldMan, fn process)"
+  },
+  {
+   "name": "OldMan_cycle_610",
+   "start": 610,
+   "end": 727,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class OldMan, fn process)"
+  },
+  {
+   "name": "OldMan_cycle_730",
+   "start": 730,
+   "end": 759,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class OldMan, fn process)"
+  }
+ ]
+}

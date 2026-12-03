@@ -1,0 +1,2655 @@
+{
+ "PlayerCPU": {
+  "A_Attack4": {
+   "addr": 245376,
+   "frame": [],
+   "tables": []
+  },
+  "A_AttackFinal": {
+   "addr": 245360,
+   "frame": [],
+   "tables": []
+  },
+  "A_AttackLastFinal": {
+   "addr": 245344,
+   "frame": [],
+   "tables": []
+  },
+  "A_LevelUpStart": {
+   "addr": 245328,
+   "frame": [],
+   "tables": []
+  },
+  "A_LevelUpEnd": {
+   "addr": 245312,
+   "frame": [],
+   "tables": []
+  },
+  "A_PowerAttack": {
+   "addr": 345248,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2459,
+     "mod": 33,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18984,
+     "name": "AtrPOWERATTACK"
+    }
+   ]
+  },
+  "A_ThunderAttack": {
+   "addr": 345792,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2238,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attack1": {
+   "addr": 346288,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1566,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 61,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1558,
+     "mod": 7,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18928,
+     "name": "Atr1ATTACK1"
+    },
+    {
+     "addr": 18936,
+     "name": "Atr1ATTACK2"
+    }
+   ]
+  },
+  "A_Attack2": {
+   "addr": 347264,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1566,
+     "mod": 16,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18936,
+     "name": "Atr1ATTACK2"
+    }
+   ]
+  },
+  "A_Attack3": {
+   "addr": 347856,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1583,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18952,
+     "name": "Atr1ATTACK3"
+    }
+   ]
+  },
+  "A_RunAttack": {
+   "addr": 348736,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2041,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Powering": {
+   "addr": 349136,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1417,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1531,
+     "mod": 6,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1531,
+     "mod": 6,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Run": {
+   "addr": 349616,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 124,
+     "mod": 23,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_RunJumpAttack": {
+   "addr": 350832,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18516,
+     "name": "ActCPURUNJUMPATTACK"
+    },
+    {
+     "addr": 18676,
+     "name": "AtrCPURUNJUMPATTACK"
+    },
+    {
+     "addr": 18756,
+     "name": "ActCPUSHORTRUNJUMPZ"
+    },
+    {
+     "addr": 18788,
+     "name": "ActCPULONGRUNJUMPZ"
+    }
+   ]
+  },
+  "A_LongRunJump": {
+   "addr": 351712,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 266,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_ShortRunJump": {
+   "addr": 352416,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18454,
+     "name": "ActCPUSHORTRUNJUMP"
+    },
+    {
+     "addr": 18756,
+     "name": "ActCPUSHORTRUNJUMPZ"
+    }
+   ]
+  },
+  "A_Event1": {
+   "addr": 353120,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2623,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Event2": {
+   "addr": 353264,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2981,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Stand": {
+   "addr": 353408,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 61,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": []
+  },
+  "A_Walk": {
+   "addr": 354816,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkUp": {
+   "addr": 356560,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 93,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 93,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 93,
+     "mod": 30,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_StandItem": {
+   "addr": 357984,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 61,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkItem": {
+   "addr": 358704,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Catch": {
+   "addr": 360800,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 453
+    }
+   ],
+   "tables": []
+  },
+  "A_CatchMiddleAttack": {
+   "addr": 361616,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 453,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_CatchBackAttack": {
+   "addr": 361936,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 387,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_CatchFrontAttack": {
+   "addr": 362352,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 418,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Jump": {
+   "addr": 362736,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": 17384
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17384,
+     "name": "ActCPUJUMP"
+    },
+    {
+     "addr": 17416,
+     "name": "ActCPUJUMPZ"
+    }
+   ]
+  },
+  "A_JumpAttack": {
+   "addr": 364464,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 324,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17448,
+     "name": "ActCPUJUMPHIGHZ"
+    },
+    {
+     "addr": 17576,
+     "name": "AtrCPUJUMPATTACK"
+    }
+   ]
+  },
+  "A_JumpMoveAttack": {
+   "addr": 364928,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17416,
+     "name": "ActCPUJUMPZ"
+    },
+    {
+     "addr": 17480,
+     "name": "ActCPUJUMPMOVEATTACK"
+    },
+    {
+     "addr": 17544,
+     "name": "AtrCPUJUMPMOVEATTACK"
+    }
+   ]
+  },
+  "A_RightFall": {
+   "addr": 365408,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 160,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_LeftFall": {
+   "addr": 365632,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 213,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Fall": {
+   "addr": 365856,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 82
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17592,
+     "name": "ActCPUFALLZ"
+    }
+   ]
+  },
+  "A_FallZ": {
+   "addr": 366640,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17592,
+     "name": "ActCPUFALLZ"
+    }
+   ]
+  },
+  "A_ShortRunJumpFall": {
+   "addr": 366848,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 304
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18876,
+     "name": "ActCPUSHORTRUNJUMPFALLZ"
+    }
+   ]
+  },
+  "A_LongRunJumpFall": {
+   "addr": 367408,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 304
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18828,
+     "name": "ActCPULONGRUNJUMPFALLZ"
+    }
+   ]
+  },
+  "A_JumpFall": {
+   "addr": 367968,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 82
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 337
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17480,
+     "name": "ActCPUJUMPMOVEATTACK"
+    },
+    {
+     "addr": 17544,
+     "name": "AtrCPUJUMPMOVEATTACK"
+    },
+    {
+     "addr": 17576,
+     "name": "AtrCPUJUMPATTACK"
+    },
+    {
+     "addr": 17628,
+     "name": "ActCPUJUMPFALLZ"
+    }
+   ]
+  },
+  "A_LongRunJumpEnd": {
+   "addr": 369280,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 306,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_ShortRunJumpEnd": {
+   "addr": 369552,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 306,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17656,
+     "name": "MovCPUSHORTRUNJUMPEND"
+    }
+   ]
+  },
+  "A_Attacked1Front": {
+   "addr": 369808,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 476,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked1Back": {
+   "addr": 370208,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 560,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked2Front": {
+   "addr": 370624,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 40,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17674,
+     "name": "ActCPUHITLARGE"
+    },
+    {
+     "addr": 17756,
+     "name": "MovCPUHITLARGE"
+    },
+    {
+     "addr": 17796,
+     "name": "MovCPUHITLARGEZ"
+    }
+   ]
+  },
+  "A_Attacked2Back": {
+   "addr": 371168,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 579,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": []
+  },
+  "A_StandUp1": {
+   "addr": 371728,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 70,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17836,
+     "name": "ActCPUSTANDUP1"
+    },
+    {
+     "addr": 17976,
+     "name": "MovCPUSTANDUP1"
+    },
+    {
+     "addr": 18048,
+     "name": "MovCPUSTANDUP1Z"
+    }
+   ]
+  },
+  "A_Attacked3Front": {
+   "addr": 372096,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18118,
+     "name": "ActCPUSPARKSHOCK"
+    },
+    {
+     "addr": 18260,
+     "name": "MovCPUSPARKSHOCKZ"
+    },
+    {
+     "addr": 18332,
+     "name": "MovCPUSPARKSHOCK"
+    }
+   ]
+  },
+  "A_Attacked3Back": {
+   "addr": 372480,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 61
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18118,
+     "name": "ActCPUSPARKSHOCK"
+    },
+    {
+     "addr": 18260,
+     "name": "MovCPUSPARKSHOCKZ"
+    },
+    {
+     "addr": 18332,
+     "name": "MovCPUSPARKSHOCK"
+    }
+   ]
+  },
+  "A_Attacked3Stand": {
+   "addr": 372880,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 730,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked4_1": {
+   "addr": 373200,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 664,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked4_2": {
+   "addr": 373536,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 664,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked4_3": {
+   "addr": 373872,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 664,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked5": {
+   "addr": 374208,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1021,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked6": {
+   "addr": 374480,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1814,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked7": {
+   "addr": 375200,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1052,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_DeadBound": {
+   "addr": 375472,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 4,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18402,
+     "name": "ActCPUDEADBOUND"
+    }
+   ]
+  },
+  "A_Tired": {
+   "addr": 375856,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 348,
+     "mod": 22,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_PickUpGem": {
+   "addr": 376000,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 827,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_PickUpItem": {
+   "addr": 376096,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 846,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_CountlessAttack1": {
+   "addr": 376192,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1614,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18928,
+     "name": "Atr1ATTACK1"
+    }
+   ]
+  },
+  "A_CountlessAttackStand": {
+   "addr": 376544,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 61,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkFast": {
+   "addr": 377648,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkUpFast": {
+   "addr": 379520,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 93,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 93,
+     "mod": 30,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 93,
+     "mod": 30,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_RunFast": {
+   "addr": 381072,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 124,
+     "mod": 23,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_ThrowBomb": {
+   "addr": 382416,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1622,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_DropMine": {
+   "addr": 382704,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1709,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_RocketPunch": {
+   "addr": 383200,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1657,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_JumpHigh": {
+   "addr": 383552,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": 17384
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17384,
+     "name": "ActCPUJUMP"
+    },
+    {
+     "addr": 17448,
+     "name": "ActCPUJUMPHIGHZ"
+    }
+   ]
+  },
+  "A_UseKey": {
+   "addr": 385248,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1288,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_UseCard": {
+   "addr": 385360,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1366,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Warp": {
+   "addr": 385424,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1981,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 2039
+    }
+   ],
+   "tables": []
+  },
+  "A_WarpEnd": {
+   "addr": 385744,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 3,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkEvent": {
+   "addr": 385872,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": 30,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_StandEvent": {
+   "addr": 386272,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 61,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_StandEvent2": {
+   "addr": 386416,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 61,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Dead": {
+   "addr": 386496,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 18410,
+     "name": "ActCPUDEAD"
+    }
+   ]
+  },
+  "A_DeadFall": {
+   "addr": 386640,
+   "frame": [],
+   "tables": []
+  },
+  "A_Lift": {
+   "addr": 386912,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2213,
+     "mod": 24,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_DecideDead": {
+   "addr": 387040,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "A_Entrance": {
+   "addr": 387408,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17592,
+     "name": "ActCPUFALLZ"
+    }
+   ]
+  },
+  "A_EntranceSpecial": {
+   "addr": 387520,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1750,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1741,
+     "mod": 9,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 17592,
+     "name": "ActCPUFALLZ"
+    }
+   ]
+  },
+  "A_Victory": {
+   "addr": 387776,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2104,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Talk": {
+   "addr": 387856,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2282,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2296,
+     "mod": 155,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_TalkEnd": {
+   "addr": 387952,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2451,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Slip": {
+   "addr": 388032,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1127,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  }
+ },
+ "PlayerCPULevel1": {
+  "A_LevelUpEnd": {
+   "addr": 245296,
+   "frame": [],
+   "tables": []
+  },
+  "A_LevelUpStart": {
+   "addr": 242000,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "PlayerFAN": {
+  "A_Attack3": {
+   "addr": 250800,
+   "frame": [],
+   "tables": []
+  },
+  "A_AttackFinal": {
+   "addr": 250784,
+   "frame": [],
+   "tables": []
+  },
+  "A_Catch": {
+   "addr": 250768,
+   "frame": [],
+   "tables": []
+  },
+  "A_CatchSpecialBackAttack": {
+   "addr": 250752,
+   "frame": [],
+   "tables": []
+  },
+  "A_CatchSpecialFrontAttack": {
+   "addr": 250736,
+   "frame": [],
+   "tables": []
+  },
+  "A_LevelUpStart": {
+   "addr": 250720,
+   "frame": [],
+   "tables": []
+  },
+  "A_LevelUpEnd": {
+   "addr": 250704,
+   "frame": [],
+   "tables": []
+  },
+  "A_PowerAttack": {
+   "addr": 388624,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2448,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 20228,
+     "name": "FANAtrPOWERATTACK"
+    }
+   ]
+  },
+  "A_ThunderAttack": {
+   "addr": 389136,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2225,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attack1": {
+   "addr": 389568,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1546,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 0
+    },
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19020,
+     "name": "FANAtr1ATTACK1"
+    }
+   ]
+  },
+  "A_Attack2": {
+   "addr": 390336,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1569,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19044,
+     "name": "FANAtr1ATTACK2"
+    }
+   ]
+  },
+  "A_RunAttack": {
+   "addr": 391840,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2062,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19092,
+     "name": "AtrFANRUNATTACK"
+    }
+   ]
+  },
+  "A_Powering": {
+   "addr": 392240,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1405,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1519,
+     "mod": 6,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1519,
+     "mod": 6,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_RunJumpAttack": {
+   "addr": 392720,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19916,
+     "name": "ActFANSHORTRUNJUMPZ"
+    },
+    {
+     "addr": 19948,
+     "name": "ActFANRUNJUMPATTACK"
+    },
+    {
+     "addr": 20108,
+     "name": "AtrFANRUNJUMPATTACK"
+    },
+    {
+     "addr": 20188,
+     "name": "ActFANLONGRUNJUMPZ"
+    }
+   ]
+  },
+  "A_LongRunJump": {
+   "addr": 393600,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 271,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_ShortRunJump": {
+   "addr": 394304,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19854,
+     "name": "ActFANSHORTRUNJUMP"
+    },
+    {
+     "addr": 19916,
+     "name": "ActFANSHORTRUNJUMPZ"
+    }
+   ]
+  },
+  "A_Event1": {
+   "addr": 395008,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2738,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Event2": {
+   "addr": 395152,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2814,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Stand": {
+   "addr": 395296,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 29,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": []
+  },
+  "A_StandItem": {
+   "addr": 396736,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 29,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Walk": {
+   "addr": 397472,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkItem": {
+   "addr": 399216,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkUp": {
+   "addr": 401280,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 75,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 75,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 75,
+     "mod": 44,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_CatchMiddleAttack": {
+   "addr": 402720,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 458,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_CatchBackAttack": {
+   "addr": 403040,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 392,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_CatchFrontAttack": {
+   "addr": 403456,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 423,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Jump": {
+   "addr": 403872,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": 19128
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19128,
+     "name": "ActFANJUMP"
+    },
+    {
+     "addr": 19160,
+     "name": "ActFANJUMPZ"
+    }
+   ]
+  },
+  "A_JumpAttack": {
+   "addr": 405600,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 329,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19160,
+     "name": "ActFANJUMPZ"
+    },
+    {
+     "addr": 19320,
+     "name": "AtrFANJUMPATTACK"
+    }
+   ]
+  },
+  "A_JumpMoveAttack": {
+   "addr": 406064,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19160,
+     "name": "ActFANJUMPZ"
+    },
+    {
+     "addr": 19224,
+     "name": "ActFANJUMPMOVEATTACK"
+    },
+    {
+     "addr": 19288,
+     "name": "AtrFANJUMPMOVEATTACK"
+    }
+   ]
+  },
+  "A_RightFall": {
+   "addr": 406544,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 165,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_LeftFall": {
+   "addr": 406768,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 218,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Fall": {
+   "addr": 406992,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 20
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19336,
+     "name": "ActFANFALLZ"
+    }
+   ]
+  },
+  "A_FallZ": {
+   "addr": 407776,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19336,
+     "name": "ActFANFALLZ"
+    }
+   ]
+  },
+  "A_ShortRunJumpFall": {
+   "addr": 407936,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 273
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19420,
+     "name": "ActFANSHORTRUNJUMPFALLZ"
+    }
+   ]
+  },
+  "A_LongRunJumpFall": {
+   "addr": 408432,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 273
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19372,
+     "name": "ActFANLONGRUNJUMPFALLZ"
+    }
+   ]
+  },
+  "A_JumpFall": {
+   "addr": 408928,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 20
+    },
+    {
+     "kind": "const",
+     "value": 342
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19320,
+     "name": "AtrFANJUMPATTACK"
+    },
+    {
+     "addr": 19472,
+     "name": "ActFANJUMPFALLZ"
+    }
+   ]
+  },
+  "A_Run": {
+   "addr": 410160,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 120,
+     "mod": 32,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_LongRunJumpEnd": {
+   "addr": 411440,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 311,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_ShortRunJumpEnd": {
+   "addr": 411712,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 311,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19500,
+     "name": "MovFANSHORTRUNJUMPEND"
+    }
+   ]
+  },
+  "A_Attacked1Front": {
+   "addr": 411968,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 481,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked1Back": {
+   "addr": 412368,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 577,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked2Front": {
+   "addr": 412784,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 494,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked2Back": {
+   "addr": 413472,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 596,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked3Front": {
+   "addr": 413968,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19518,
+     "name": "ActFANSPARKSHOCK"
+    },
+    {
+     "addr": 19660,
+     "name": "MovFANSPARKSHOCKZ"
+    },
+    {
+     "addr": 19732,
+     "name": "MovFANSPARKSHOCK"
+    }
+   ]
+  },
+  "A_Attacked3Back": {
+   "addr": 414352,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 29
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19518,
+     "name": "ActFANSPARKSHOCK"
+    },
+    {
+     "addr": 19660,
+     "name": "MovFANSPARKSHOCKZ"
+    },
+    {
+     "addr": 19732,
+     "name": "MovFANSPARKSHOCK"
+    }
+   ]
+  },
+  "A_Attacked3Stand": {
+   "addr": 414752,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 729,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked4_1": {
+   "addr": 415072,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 663,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked4_2": {
+   "addr": 415408,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 663,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked4_3": {
+   "addr": 415744,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 663,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked5": {
+   "addr": 416080,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1031,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked6": {
+   "addr": 416352,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1829,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Attacked7": {
+   "addr": 417056,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1062,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_DeadBound": {
+   "addr": 417328,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 4,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19802,
+     "name": "ActFANDEADBOUND"
+    }
+   ]
+  },
+  "A_Tired": {
+   "addr": 417712,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 353,
+     "mod": 22,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_PickUpGem": {
+   "addr": 417856,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 826,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_PickUpItem": {
+   "addr": 417952,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 846,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_CountlessAttack1": {
+   "addr": 418048,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1598,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 0
+    },
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19072,
+     "name": "FANAtr1COUNTLESSATTACK1"
+    }
+   ]
+  },
+  "A_CountlessAttackStand": {
+   "addr": 418400,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 29,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkFast": {
+   "addr": 419520,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkUpFast": {
+   "addr": 421408,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 75,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 75,
+     "mod": 44,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 75,
+     "mod": 44,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_RunFast": {
+   "addr": 422960,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 120,
+     "mod": 32,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_ThrowBomb": {
+   "addr": 424304,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1618,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_RocketPunch": {
+   "addr": 424592,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1667,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_DropMine": {
+   "addr": 424944,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1720,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_JumpHigh": {
+   "addr": 425440,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": 19128
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19128,
+     "name": "ActFANJUMP"
+    },
+    {
+     "addr": 19192,
+     "name": "ActFANJUMPHIGHZ"
+    }
+   ]
+  },
+  "A_UseKey": {
+   "addr": 427136,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1274,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_UseCard": {
+   "addr": 427248,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1354,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Warp": {
+   "addr": 427312,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2001,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 2060
+    }
+   ],
+   "tables": []
+  },
+  "A_WarpEnd": {
+   "addr": 427632,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 3,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_WalkEvent": {
+   "addr": 427760,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 44,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_StandEvent": {
+   "addr": 428160,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 29,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_StandEvent2": {
+   "addr": 428320,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 29,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Dead": {
+   "addr": 428416,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19810,
+     "name": "ActFANDEAD"
+    }
+   ]
+  },
+  "A_DeadFall": {
+   "addr": 428560,
+   "frame": [],
+   "tables": []
+  },
+  "A_Lift": {
+   "addr": 428832,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2200,
+     "mod": 24,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_DecideDead": {
+   "addr": 428960,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "A_Entrance": {
+   "addr": 429328,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 53
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19336,
+     "name": "ActFANFALLZ"
+    }
+   ]
+  },
+  "A_EntranceSpecial": {
+   "addr": 429440,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1765,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1756,
+     "mod": 9,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 19336,
+     "name": "ActFANFALLZ"
+    }
+   ]
+  },
+  "A_Victory": {
+   "addr": 429696,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2097,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_Talk": {
+   "addr": 429776,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 2270,
+     "mod": 144,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "A_TalkEnd": {
+   "addr": 429840,
+   "frame": [],
+   "tables": []
+  },
+  "A_Slip": {
+   "addr": 429888,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1117,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  }
+ },
+ "PlayerFANLevel1": {
+  "A_LevelUpEnd": {
+   "addr": 250688,
+   "frame": [],
+   "tables": []
+  },
+  "A_LevelUpStart": {
+   "addr": 246976,
+   "frame": [],
+   "tables": []
+  }
+ }
+}

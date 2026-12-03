@@ -1,0 +1,30 @@
+name: EPoppleiOS
+options:
+  bundleIdPrefix: com.example.epopple
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    SWIFT_VERSION: "5.0"
+targets:
+  EPoppleiOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: EPoppleiOS
+        excludes:
+          - Info.plist
+      - path: Resources
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - sdk: SpriteKit.framework
+      - sdk: AVFoundation.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.epopple.ios
+        INFOPLIST_FILE: EPoppleiOS/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        TARGETED_DEVICE_FAMILY: "1,2"

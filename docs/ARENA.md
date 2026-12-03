@@ -1,0 +1,85 @@
+# Arena 프로토타입 (앱 Arena 탭)
+
+설정은 `Resources/Data/_arena.json`(캐릭터·적 종류), `_atr_tables.json`, `_hitboxes.json`, `_player_damage.json`에서 읽는다.
+
+해독한 규칙을 실제로 움직여 보는 최소 전투 장면. **Swift 코드는 컴파일하지 못했다**(이 환경에 Swift/Xcode 없음, 괄호 짝만 점검) → GitHub Actions 빌드에서 오류가 나면 고쳐야 한다.
+
+## exe에서 복원해 쓰는 것
+| 항목 | 출처 |
+|---|---|
+| 공격 활성 창 `Atr==3` 틱 (Attack1/2/3) | `A_Attack*` + `Atr1ATTACK1/2/3` 테이블 (`Data/_atr_tables.json`) |
+| 판정점 = 프레임 마지막 파트 (x,y) | `scanAttack` 분석 (docs/HITBOX.md) |
+| 플레이어 피해량(레벨별), 최대 HP | `initLevel`의 `0x161~0x163`, `0x160` (`Data/_player_damage.json`) |
+| 파워글러브 ×2 (공격1/2) | `Powerglovetime` |
+| 적 HP 16 / 60(강화형), 접촉 피해 3 / 6 | `Stander1` 생성자·`scanAttack` |
+| 몸통 상자 halfW/h/depth | 생성자 (`Data/_hitboxes.json`) |
+| 적 걷기 프레임 REGISTX 314~339, 플레이어 프레임 범위 | 애니 범위 분석 |
+
+## 추정/임의값 (원본에서 복원하지 못함)
+- 이동 속도, 적 AI(접근 후 접촉 피해), 스폰 간격(90틱), 강화형 출현 규칙(4번째마다).
+- 틱 속도 30/s, 콤보 입력 타이밍, 피격 경직 길이, 넉백 6px.
+- 판정 가로 허용치(몸통 halfW + 12px), 세로 허용 ±24px, depth 판정.
+- 모든 레벨에서 CPULV1X 프레임을 사용(레벨별 세트 프레임 번호는 검증 안 함). 레벨은 피해량·최대 HP만 바꾼다.
+- Attack3 프레임 길이는 Atr 테이블(30틱)을 24틱으로 잘랐다.
+
+## 조작
+왼쪽 가상 스틱 이동, ATTACK 탭: Attack1 → (진행 중 다시 탭) Attack2 → Attack3. "Debug boxes"로 몸통 상자(초록=플레이어, 빨강=적)와 판정점(활성 시 빨강)을 본다.
+
+## v2 변경 (FAN + 적 5종 + 스테이지 구성)
+- 캐릭터: CPU(공격 3단) / FAN(공격 2단, `FANAtr1ATTACK1/2`, 활성 틱 3~6 / 11~18, 기본 프레임 30, 걷기 30~73). FAN 피격 프레임은 `Attacked3Front`(694~)의 앞 20프레임 사용.
+- 적: Stander1(HP 16/60, 접촉 3/6), Tracer1(HP 32, 접촉 6) = 복원값. Trans1(HP 90), Condens(32), HighQuality(40)의 HP는 복원값, **접촉 피해 4는 추정**, HighQuality 걷기 길이(24프레임)도 추정. Tracer1은 REGISTX 걷기를 Stander1과 공유(실제 색/세트 차이 미확인).
+- "Enemy mix": 스테이지 스폰 목록에 들어 있는 적 종류(위 5종)를 그 개수만큼 가중해 뽑는다. 해당 종류가 없으면 Stander1.
+- 판정 세로 허용은 몸통 `depth`+8로 완화했다(`depth`가 5~8로 작아 원본 의미가 z 두께인지 미확정).
+
+## v3: DOS 전용 세트 통합 (적 14종)
+- 추가 적: Disc1(접촉 2 복원), Motor(HP 100/147 — 어느 값이 일반형인지 미확정), Nut1, Roach, Piano, Mouse, Snow, WalkBomb(접촉 13 복원, 폭발 피해로 보임), Monitor. 걷기 프레임은 각 클래스 `process`의 첫 프레임 식(base,mod)을 사용했고 시각 검증은 `analysis/new_enemies_walk.png`로 했다.
+- 접촉 피해 4는 Disc1/WalkBomb 외 모두 추정. Enemy mix는 스폰 데이터에 있는 종류만 후보로 쓴다.
+- CPULVSPX/FANLVSPX(스페셜 레벨 세트)는 저장소에 들어 있으나 Arena는 아직 LV1 프레임만 사용.
+
+## v3.1
+- 레벨 선택이 스프라이트 세트도 바꾼다(`CPULV1X`~`5X`, `CPULVSPX`, FAN 동일). 확인: 같은 캐릭터의 레벨 세트는 프레임 수(CPU 3229, FAN 3036)와 공격 프레임의 마지막 파트(판정점) 위치가 같고 장식 파트 수만 다르다.
+- 성능: 프레임 세트 JSON, 스폰/트리거/피해 표를 정적 캐시로 읽는다(이전에는 호출마다 파싱).
+
+## v4 — Stage mode
+Arena → Mode picker selects MAP000–MAP007: scrolling map background, camera follows the player,
+walkability from FLOOR*.DAT (`FloorMap.walkable`: not 0/1/999/1999/3333/9999), enemies placed at the exe spawn
+positions and activated when the player is within 300×200 px. Spawn positions validated: 163/165 ground-enemy spawns lie on walkable cells.
+Player start = first StageGate +40 px (guess). Elevation (z), events/triggers, items and gates are not yet used.
+
+### v4.1 — Event waves
+`Resources/Data/_event_groups.json`: per stage, hard-coded spawn groups from the exe's event classes (names filtered by their StageN suffix; groups whose spawns are not on walkable floor — ControlEvent3, BossStage1Control — dropped). A group fires once when the player gets within 300×220 px of one of its spawn points; each enemy appears after its own delay (15000 − ctor arg ticks). The extracted camera-origin conditions are kept in the JSON but unused: for MAP004 they contradict the spawn coordinates (direction of the compare is unreliable).
+
+### v4.2 — Energy pickups
+From the exe (`process$:ItemEnergy1/2/3`, VA 0x50100/0x50380/0x50530): on touch HP += maxHP(+0x103)·pct/100 with pct = 25 / 100 / 50. (The exe adds without a visible cap here; the port clamps to max.) ItemDrink instead adds a value to player field +0x9a (not HP; unresolved). Item sprites live in ITEM*.NFS (not extracted yet) so the stage mode shows coloured "+" markers. Other items (Mine, Bomb, Glove, Jump shoes, ...) not implemented.
+
+### v4.3 — Item sprites (ITEM17)
+ITEM17.NFS uses 5-byte frame records (a, start u16, 2 extra) and 6-byte parts (sprite,x,y i16) — different from the MFM layout. Set `ITEM17` (1566 frames, 622 sprites from the Android textures; HD via scale2x) added. Frame bases from the item ctors/process: Energy1 14+t%14, Energy2 5+t%8, Energy3 29+t%14; Drink 44/78 base ([+0x34] = 0x2c or 0x4e); other ranges seen in the sheet: 0-3 glove frames, 44-111 Drink/pink gear, 112-119 roller skates, 120-132 jump shoes, 134-178 time watch, 179-191 gloves, 193-223 mines/switches, 224-227 bomb, 229+ cards.
+
+### v4.4 — Equipment items (partly)
+Inventory = linked list of (type u8, count u8, cap 99) on the player (+0xa0): add via 0x88b50 (increments existing entry or appends). Types: 0x20 Bomb, 0x21 Mine, 0x22 PowerGlove, 0x23 SpeedGlove, 0x25 Roller (counts from the ctor, [+0x30]/[+0x34]/[+0x4d]); TimeWatch/God/JumpShoes instead create 0x14-byte status objects (0x86a90/0x86b40 + 0x86c60). ItemGod also stores 0x4b0 (1200) at player+0x13e. Item frame bases (ITEM17): Roller 112, JumpShoes 121, TimeWatch 134, Mine 193, Bomb 224, God 229, PowerGlove 245 (+(t/3)%25), SpeedGlove 271.
+Implemented in the stage mode: PowerGlove (sets the glove damage doubling, permanent in the port) and God (1200 ticks invulnerable, tick rate assumed 30/s). Not implemented: Bomb/Mine usage, SpeedGlove, Roller, JumpShoes, TimeWatch (effects need their consumer code; the glove count/duration consumption is unread).
+
+### v4.5 — Bomb / Mine
+From the exe: player +0xa0 = inventory list, +0xa4 = selected type (0x1f none); using an item decrements its count (`add(type,-1)`) and removes the entry at 0.
+- A_ThrowBomb (type 0x20): CPU frames 1622+t, object (ItemBomb ctor 0x51c90) created at t=23, ends t>32; FAN 1618+t, release 27, ends 46.
+- A_DropMine (0x21): CPU 1709+t, release t=20 (object ctor 0x511d0 at x±20), ends t>29; FAN 1720+t, release 20, ends 33.
+- ItemBomb.scanAttack: enemies with |dx|<40, |depth|<20, |z|<20 -> setAttacked(dmg 0x10=16, dir, type 0x4c). ItemMine1.scanStepOn: |dx|<20, |depth|<10, |z|<6 -> dmg 0xc=12, type 0x4d.
+- setAttacked(dmg=edx, dir=ebx, type=ecx) signature confirmed on Stander1 (HP -= dmg).
+- Pickup counts come from the spawn ctor args (Bomb: 3rd int; Mine/Glove/God: first arg), exported as `n` in _spawns.json (51 entries).
+Port: bomb thrown 80 px, explodes after 15 ticks (flight time guessed), mine placed 20 px ahead and triggers on step-on. Buttons BOMB/MINE in Arena.
+
+### v4.6 — Thrown bomb flight
+ItemBomb ctor (0x51c90): +0x35 = ±1 (facing), +0x39 = 0x300 (3 px/tick), +0x3d = 9 (bounce counter), state 0x15, z = player z; process (0x51db0) animates frame 0xe1 + (t/8)%3 (225..227), moves with bouncing off the floor (getZHeight), and every tick scans the enemy list in the box dx<40, depth<20, z<20 applying dmg 16 (type 0x4c), also toggles other object lists (+0x41 = 0x4c) and the player gate flags. The port: 3 px/tick horizontal, explodes on the first enemy in the box, at a non-walkable cell, or after 40 ticks (the last two guessed). Vertical bounce and the exact end-of-life condition (the 500-tick limit when bounces ≥2) are not modelled.
+
+### v4.7 — Gate travel between stages
+`_gates.json` (from StageGate ctor args; see docs/GATES.md). Walking onto a gate switches to the stage given by its NextStage code (codes 2/3/4/6/7/10/12 -> MAP000/001/002/003/004/006/007); boss/event/warp codes (5, 8, 9, 11, 13, 14, 15, 18, 1) are not in the port and only print a status line. You arrive at the gate of the new stage whose codes lead back to the stage you came from (falls back to the first gate); HP, bombs, mines, God timer and glove carry over; gates are ignored for 90 ticks after arrival. The exe also passes a StartPoint (a4) that probably selects the arrival position; not modelled. The type 0/1/6 variants of a gate sometimes carry different codes (MAP002 (726,904): 6 vs 5, MAP003 (1094,904): 12 vs 9) — likely mode/difficulty-dependent; the port takes the first code with an available map.
+
+### v4.8 — Boss dummies
+Arena enemy mix "Boss dummies (static)": Enter (HP 200, set ENTERKEX), MegatronBoss (600, MEGABOSS), MotorBoss (360, MOTORBS), Ocking (300, OCKING). They stand still (no AI, no contact damage — their real AI/attack patterns are NOT reversed) and take damage through the verified rules in Combat.swift (Enter guard 1/3, Megatron phases, Motor plain). Idle frames: Megatron 10, Motor 10 (ctor +0x15), Ocking 0x63c; Enter has none in the ctor (frame 0 used). Boss stage entry codes: 5 Boss1Stage, 9 Boss2Stage, 8 Boss3Stage, 13 Boss4Stage, 15 BossOckStage (maps MAPBOSS1..4, MAPOCK); only MAPBOSS3 has a spawn list (9 Roach + TalkBox); the boss objects themselves are created in the play*/init code.
+
+## v4.9 – real enemy speeds
+Common process tail (0x1b855/0x1b8d0) adds velocity (+0x47/+0x4b) to the 24.8 fixed-point position each tick.
+Chase state: vx = ±(+0x60)*4/256, vy = ±(+0x64)*2/256 px/tick (+0x60/+0x64 come from ctor args or immediates).
+- Stander1/Disc1/Tracer1: args[0]=+0x60, args[1]=+0x64 (Stander1 verified; Disc1/Tracer1 assumed same order, unverified). Exported as `sp` in `_spawns.json` (38 spawns).
+- Immediates: Trans1 192/128, Condens 128/64, Motor 128/64, Roach 64/32, Mouse 128/192, Monitor 200/80.
+- Event-group spawns have no args → class default table. 30 ticks/s assumption still unverified.

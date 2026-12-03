@@ -1,0 +1,85 @@
+{
+ "set": "SNOWX",
+ "ranges": [
+  {
+   "name": "Snow_cycle_69",
+   "start": 69,
+   "end": 261,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_cycle_263",
+   "start": 263,
+   "end": 324,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_cycle_326",
+   "start": 326,
+   "end": 527,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_cycle_529",
+   "start": 529,
+   "end": 562,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_cycle_991",
+   "start": 991,
+   "end": 1017,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_start_1048",
+   "start": 1048,
+   "end": 1048,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_start_1151",
+   "start": 1151,
+   "end": 1151,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_start_1571",
+   "start": 1571,
+   "end": 1571,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Snow, fn process)"
+  },
+  {
+   "name": "Snow_cycle_1573",
+   "start": 1573,
+   "end": 1583,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Snow, fn process)"
+  },
+  {
+   "name": "SnowBall_start_1585",
+   "start": 1585,
+   "end": 1585,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class SnowBall, fn )"
+  }
+ ]
+}

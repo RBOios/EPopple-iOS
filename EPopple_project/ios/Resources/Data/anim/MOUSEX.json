@@ -1,0 +1,173 @@
+{
+ "set": "MOUSEX",
+ "ranges": [
+  {
+   "name": "Mouse_cycle_60",
+   "start": 60,
+   "end": 127,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_170",
+   "start": 170,
+   "end": 428,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_430",
+   "start": 430,
+   "end": 439,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_441",
+   "start": 441,
+   "end": 494,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_496",
+   "start": 496,
+   "end": 509,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_520",
+   "start": 520,
+   "end": 575,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_580",
+   "start": 580,
+   "end": 631,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_640",
+   "start": 640,
+   "end": 728,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_731",
+   "start": 731,
+   "end": 739,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_750",
+   "start": 750,
+   "end": 781,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_790",
+   "start": 790,
+   "end": 817,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_791",
+   "start": 791,
+   "end": 875,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_880",
+   "start": 880,
+   "end": 929,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_start_941",
+   "start": 941,
+   "end": 941,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_941",
+   "start": 941,
+   "end": 1032,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_952",
+   "start": 952,
+   "end": 1025,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_1041",
+   "start": 1041,
+   "end": 1131,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_1141",
+   "start": 1141,
+   "end": 1162,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_1170",
+   "start": 1170,
+   "end": 1185,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_1190",
+   "start": 1190,
+   "end": 1249,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  },
+  {
+   "name": "Mouse_cycle_1260",
+   "start": 1260,
+   "end": 1345,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Mouse, fn process)"
+  }
+ ]
+}

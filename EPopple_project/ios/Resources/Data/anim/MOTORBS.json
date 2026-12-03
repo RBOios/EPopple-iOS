@@ -1,0 +1,173 @@
+{
+ "set": "MOTORBS",
+ "ranges": [
+  {
+   "name": "MotorBoss_start_10",
+   "start": 10,
+   "end": 10,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class MotorBoss, fn )"
+  },
+  {
+   "name": "MotorBoss_cycle_30",
+   "start": 30,
+   "end": 57,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_start_60",
+   "start": 60,
+   "end": 60,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_70",
+   "start": 70,
+   "end": 136,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_140",
+   "start": 140,
+   "end": 203,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_350",
+   "start": 350,
+   "end": 361,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_400",
+   "start": 400,
+   "end": 411,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_400",
+   "start": 400,
+   "end": 412,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_420",
+   "start": 420,
+   "end": 468,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_470",
+   "start": 470,
+   "end": 526,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_530",
+   "start": 530,
+   "end": 591,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_1090",
+   "start": 1090,
+   "end": 1153,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_start_1090",
+   "start": 1090,
+   "end": 1090,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_1160",
+   "start": 1160,
+   "end": 1246,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_1250",
+   "start": 1250,
+   "end": 1278,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_1280",
+   "start": 1280,
+   "end": 1307,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_1323",
+   "start": 1323,
+   "end": 1387,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_start_1333",
+   "start": 1333,
+   "end": 1333,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_1390",
+   "start": 1390,
+   "end": 1425,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_start_1425",
+   "start": 1425,
+   "end": 1425,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class MotorBoss, fn process)"
+  },
+  {
+   "name": "MotorBoss_cycle_1431",
+   "start": 1431,
+   "end": 1466,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MotorBoss, fn process)"
+  }
+ ]
+}

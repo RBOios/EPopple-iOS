@@ -1,0 +1,13 @@
+{
+ "set": "DIODX",
+ "ranges": [
+  {
+   "name": "Diod_start_0",
+   "start": 0,
+   "end": 0,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Diod, fn )"
+  }
+ ]
+}

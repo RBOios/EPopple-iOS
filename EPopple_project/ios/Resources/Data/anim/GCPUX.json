@@ -1,0 +1,37 @@
+{
+ "set": "GCPUX",
+ "ranges": [
+  {
+   "name": "Gcpu_start_23",
+   "start": 23,
+   "end": 23,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Gcpu, fn )"
+  },
+  {
+   "name": "Gcpu_start_24",
+   "start": 24,
+   "end": 24,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Gcpu, fn process)"
+  },
+  {
+   "name": "Gcpu_start_37",
+   "start": 37,
+   "end": 37,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Gcpu, fn process)"
+  },
+  {
+   "name": "Gcpu_cycle_100",
+   "start": 100,
+   "end": 135,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Gcpu, fn process)"
+  }
+ ]
+}

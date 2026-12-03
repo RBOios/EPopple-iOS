@@ -1,0 +1,4849 @@
+{
+ "Stander1": {
+  "": {
+   "addr": 66672,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 34240,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 314,
+     "mod": 26,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 314,
+     "mod": 26,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 16,
+     "mod": 38,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 806,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 65
+    },
+    {
+     "kind": "expr",
+     "base": 314,
+     "mod": 26,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 26,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 193,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 372,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 650,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 673,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1040,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1077,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 193,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 521
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5304,
+     "name": "AtrEnemyPUNCH"
+    },
+    {
+     "addr": 5320,
+     "name": "ActEnemyFALLZ"
+    },
+    {
+     "addr": 5360,
+     "name": "ActEnemyJUMP"
+    },
+    {
+     "addr": 5424,
+     "name": "ActEnemyJUMPZ"
+    },
+    {
+     "addr": 5488,
+     "name": "ActEnemyHITSMALL"
+    },
+    {
+     "addr": 5548,
+     "name": "MovEnemyBACKDASH"
+    },
+    {
+     "addr": 5580,
+     "name": "MovxEnemyATTACKED3LV2"
+    },
+    {
+     "addr": 5640,
+     "name": "MovxEnemyATTACKED3LV2STANDUP"
+    },
+    {
+     "addr": 5882,
+     "name": "MovyEnemyATTACKED3LV2"
+    },
+    {
+     "addr": 5942,
+     "name": "MovxEnemyATTACKED5"
+    },
+    {
+     "addr": 5986,
+     "name": "MovyEnemyATTACKED5"
+    },
+    {
+     "addr": 6030,
+     "name": "MovxEnemyATTACKED5STANDUP"
+    },
+    {
+     "addr": 6196,
+     "name": "ActEnemyCATCHMIDDLEATTACK"
+    },
+    {
+     "addr": 6262,
+     "name": "MovxEnemyATTACKED6"
+    },
+    {
+     "addr": 6526,
+     "name": "MovxEnemyATTACKED9"
+    },
+    {
+     "addr": 6572,
+     "name": "MovyEnemyATTACKED9"
+    },
+    {
+     "addr": 6618,
+     "name": "MovxEnemyATTACKED9STANDUP"
+    },
+    {
+     "addr": 6836,
+     "name": "MovxEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 6876,
+     "name": "MovyEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 6916,
+     "name": "ActEnemyATTACKED3LV1STANDUP"
+    },
+    {
+     "addr": 7056,
+     "name": "MovxEnemyATTACKED3LV1STANDUP"
+    }
+   ]
+  },
+  "show": {
+   "addr": 47568,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 48448,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 49184,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 49648,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Tracer1": {
+  "": {
+   "addr": 50128,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 1
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 50608,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 314,
+     "mod": 26,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 16,
+     "mod": 38,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 314,
+     "mod": 26,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 806,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 65
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 193,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 372,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 459,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 673,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1040,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1077,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 193,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 521
+    },
+    {
+     "kind": "expr",
+     "base": 650,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": 24,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5304,
+     "name": "AtrEnemyPUNCH"
+    },
+    {
+     "addr": 5320,
+     "name": "ActEnemyFALLZ"
+    },
+    {
+     "addr": 5360,
+     "name": "ActEnemyJUMP"
+    },
+    {
+     "addr": 5424,
+     "name": "ActEnemyJUMPZ"
+    },
+    {
+     "addr": 5488,
+     "name": "ActEnemyHITSMALL"
+    },
+    {
+     "addr": 5548,
+     "name": "MovEnemyBACKDASH"
+    },
+    {
+     "addr": 5580,
+     "name": "MovxEnemyATTACKED3LV2"
+    },
+    {
+     "addr": 5640,
+     "name": "MovxEnemyATTACKED3LV2STANDUP"
+    },
+    {
+     "addr": 5882,
+     "name": "MovyEnemyATTACKED3LV2"
+    },
+    {
+     "addr": 5942,
+     "name": "MovxEnemyATTACKED5"
+    },
+    {
+     "addr": 5986,
+     "name": "MovyEnemyATTACKED5"
+    },
+    {
+     "addr": 6030,
+     "name": "MovxEnemyATTACKED5STANDUP"
+    },
+    {
+     "addr": 6196,
+     "name": "ActEnemyCATCHMIDDLEATTACK"
+    },
+    {
+     "addr": 6262,
+     "name": "MovxEnemyATTACKED6"
+    },
+    {
+     "addr": 6526,
+     "name": "MovxEnemyATTACKED9"
+    },
+    {
+     "addr": 6572,
+     "name": "MovyEnemyATTACKED9"
+    },
+    {
+     "addr": 6618,
+     "name": "MovxEnemyATTACKED9STANDUP"
+    },
+    {
+     "addr": 6836,
+     "name": "MovxEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 6876,
+     "name": "MovyEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 6916,
+     "name": "ActEnemyATTACKED3LV1STANDUP"
+    },
+    {
+     "addr": 7056,
+     "name": "MovxEnemyATTACKED3LV1STANDUP"
+    }
+   ]
+  },
+  "show": {
+   "addr": 63968,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 64896,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 65552,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 66016,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Trans1": {
+  "": {
+   "addr": 66720,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 67616,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 539,
+     "mod": 63,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 64,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 730,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 730,
+     "mod": 217,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 3,
+     "table": 7348
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": 7196
+    },
+    {
+     "kind": "expr",
+     "base": 141,
+     "mod": 25,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": 7368
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": 7392
+    },
+    {
+     "kind": "expr",
+     "base": 398,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 416,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 166,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 186,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 262,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 288,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 506,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 613,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 166
+    },
+    {
+     "kind": "expr",
+     "base": 359,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 3,
+     "table": 7328
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5264,
+     "name": "MovZEnemyFALL"
+    },
+    {
+     "addr": 7196,
+     "name": "ActEnemyPUNCH"
+    },
+    {
+     "addr": 7240,
+     "name": "AtrEnemyPUNCH"
+    },
+    {
+     "addr": 7284,
+     "name": "MovEnemyPUNCH"
+    },
+    {
+     "addr": 7328,
+     "name": "ActEnemyROTATEFRONT"
+    },
+    {
+     "addr": 7348,
+     "name": "ActEnemyROTATEBACK"
+    },
+    {
+     "addr": 7368,
+     "name": "ActEnemyATTACKED1"
+    },
+    {
+     "addr": 7392,
+     "name": "ActEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 7436,
+     "name": "MovXEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 7480,
+     "name": "AtrEnemyDASHATTACK"
+    }
+   ]
+  },
+  "show": {
+   "addr": 76016,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 76560,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 77232,
+   "frame": [],
+   "tables": []
+  },
+  "scanBodyAttack": {
+   "addr": 77792,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 78128,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Chip1": {
+  "": {
+   "addr": 78672,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 470
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 78992,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 550
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 470,
+     "mod": 4,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 475,
+     "mod": 4,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 480,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 310,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 7576,
+     "name": "MovxEnemyJUMP1"
+    },
+    {
+     "addr": 7658,
+     "name": "MovyEnemyJUMP1"
+    }
+   ]
+  },
+  "show": {
+   "addr": 83408,
+   "frame": [],
+   "tables": []
+  },
+  "setThunderAttacked": {
+   "addr": 84080,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 84128,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Chip2": {
+  "": {
+   "addr": 85200,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 470
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 85536,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 550
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 470,
+     "mod": 4,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 475,
+     "mod": 4,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 480,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 310,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 7520,
+     "name": "ActEnemyWALKUP"
+    },
+    {
+     "addr": 7576,
+     "name": "MovxEnemyJUMP1"
+    },
+    {
+     "addr": 7658,
+     "name": "MovyEnemyJUMP1"
+    }
+   ]
+  },
+  "show": {
+   "addr": 90320,
+   "frame": [],
+   "tables": []
+  },
+  "setThunderAttacked": {
+   "addr": 91024,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 91072,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Disc1": {
+  "": {
+   "addr": 92400,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 92816,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 550,
+     "mod": 161,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 550,
+     "mod": 161,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 38,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 38,
+     "mod": 26,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 504,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 870,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1094,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 110,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 375,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1200,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1217,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1340,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 123,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 300
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 38,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 38,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 7740,
+     "name": "ActEnemyJUMP"
+    },
+    {
+     "addr": 7820,
+     "name": "ActEnemyJUMPZ"
+    },
+    {
+     "addr": 7900,
+     "name": "ActEnemyJUMPZ2"
+    },
+    {
+     "addr": 7980,
+     "name": "MovxEnemyJUMPSTAND"
+    },
+    {
+     "addr": 8000,
+     "name": "MovxEnemyATTACKED5"
+    },
+    {
+     "addr": 8040,
+     "name": "MovxEnemyATTACKED5STANDUP"
+    },
+    {
+     "addr": 8224,
+     "name": "MovyEnemyATTACKED5"
+    },
+    {
+     "addr": 8264,
+     "name": "MovxEnemyATTACK1"
+    },
+    {
+     "addr": 8348,
+     "name": "AtrEnemyATTACK1"
+    },
+    {
+     "addr": 8432,
+     "name": "ActEnemyATTACKED7"
+    },
+    {
+     "addr": 8496,
+     "name": "MovxEnemyATTACKED6"
+    },
+    {
+     "addr": 8546,
+     "name": "MovxEnemyATTACKED6STANDUP"
+    },
+    {
+     "addr": 8742,
+     "name": "MovyEnemyATTACKED6"
+    },
+    {
+     "addr": 8792,
+     "name": "MovxEnemyATTACKED1"
+    },
+    {
+     "addr": 8822,
+     "name": "MovxEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 8894,
+     "name": "MovxEnemyATTACKED3LV1STANDUP"
+    },
+    {
+     "addr": 9146,
+     "name": "MovyEnemyATTACKED3LV1"
+    },
+    {
+     "addr": 9218,
+     "name": "MovxEnemyATTACKED3LV2"
+    },
+    {
+     "addr": 9260,
+     "name": "MovxEnemyATTACKED3LV2STANDUP"
+    },
+    {
+     "addr": 9452,
+     "name": "MovyEnemyATTACKED3LV2"
+    },
+    {
+     "addr": 9494,
+     "name": "MovxEnemyATTACKED9"
+    },
+    {
+     "addr": 9548,
+     "name": "MovxEnemyATTACKED9STANDUP"
+    },
+    {
+     "addr": 9692,
+     "name": "MovyEnemyATTACKED9"
+    }
+   ]
+  },
+  "show": {
+   "addr": 103888,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 104768,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 105488,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 105968,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "HighQuality": {
+  "": {
+   "addr": 106544,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 30
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 106864,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 30
+    },
+    {
+     "kind": "const",
+     "value": 30
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 132,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 561,
+     "mod": 98,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 471,
+     "mod": 82,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 98,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 9748,
+     "name": "ActEnemySTAND"
+    },
+    {
+     "addr": 9944,
+     "name": "ActEnemyATTACK1"
+    },
+    {
+     "addr": 10020,
+     "name": "ActEnemySHIELD1"
+    },
+    {
+     "addr": 10214,
+     "name": "ActEnemySTAND2"
+    },
+    {
+     "addr": 10294,
+     "name": "ActEnemyRUNAWAY"
+    },
+    {
+     "addr": 10558,
+     "name": "ActEnemyFALLZ"
+    }
+   ]
+  },
+  "show": {
+   "addr": 109312,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 110016,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Diod": {
+  "": {
+   "addr": 495568,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "createObjects0": {
+   "addr": 110256,
+   "frame": [],
+   "tables": []
+  },
+  "createObjects1": {
+   "addr": 114656,
+   "frame": [],
+   "tables": []
+  },
+  "createObjects2": {
+   "addr": 121744,
+   "frame": [],
+   "tables": []
+  },
+  "createObjects3": {
+   "addr": 128096,
+   "frame": [],
+   "tables": []
+  },
+  "show": {
+   "addr": 495968,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 496144,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Boss1Badak": {
+  "": {
+   "addr": 471904,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 90
+    },
+    {
+     "kind": "const",
+     "value": 93
+    },
+    {
+     "kind": "const",
+     "value": 93
+    },
+    {
+     "kind": "const",
+     "value": 90
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 473200,
+   "frame": [],
+   "tables": []
+  },
+  "show": {
+   "addr": 474464,
+   "frame": [],
+   "tables": [
+    {
+     "addr": 20496,
+     "name": "Space"
+    }
+   ]
+  }
+ },
+ "Boss1": {
+  "": {
+   "addr": 458416,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 458496,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 779,
+     "mod": 184,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 661,
+     "mod": 117,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 964,
+     "mod": 117,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 34,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 72,
+     "mod": 34,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 37,
+     "mod": 34,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 412,
+     "mod": 35,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 448,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 257,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 288,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1761,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1813
+    },
+    {
+     "kind": "expr",
+     "base": 264,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 207,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5264,
+     "name": "MovZEnemyFALL"
+    }
+   ]
+  },
+  "show": {
+   "addr": 467344,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 468496,
+   "frame": [],
+   "tables": []
+  },
+  "scanFallBodyAttack": {
+   "addr": 470304,
+   "frame": [],
+   "tables": []
+  },
+  "scanFallDownAttack": {
+   "addr": 470736,
+   "frame": [],
+   "tables": []
+  },
+  "scanQuakeAttack": {
+   "addr": 471312,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 471440,
+   "frame": [],
+   "tables": []
+  },
+  "setThrowAttacked": {
+   "addr": 471888,
+   "frame": [],
+   "tables": []
+  },
+  "setBodyAttacked": {
+   "addr": 471888,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Condens": {
+  "": {
+   "addr": 597536,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 585024,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    },
+    {
+     "kind": "const",
+     "value": 0
+    },
+    {
+     "kind": "const",
+     "value": 0
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 79,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 576,
+     "mod": 10,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 576,
+     "mod": 10,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 80,
+     "mod": 27,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 668,
+     "mod": 51,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 121,
+     "mod": 48,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 170,
+     "mod": 25,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 296,
+     "mod": 84,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 381,
+     "mod": 20,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 402,
+     "mod": 41,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 720,
+     "mod": 89,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 296,
+     "mod": 84,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 587,
+     "mod": 80,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 79
+    },
+    {
+     "kind": "expr",
+     "base": 444,
+     "mod": 131,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 196,
+     "mod": 99,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 108,
+     "mod": 12,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "WalkProcess": {
+   "addr": 593152,
+   "frame": [],
+   "tables": []
+  },
+  "CheckLimitArea": {
+   "addr": 593728,
+   "frame": [],
+   "tables": []
+  },
+  "CheckLimitAreaOnly": {
+   "addr": 593856,
+   "frame": [],
+   "tables": []
+  },
+  "CheckPlayerIsInThisArea": {
+   "addr": 593888,
+   "frame": [],
+   "tables": []
+  },
+  "CheckPlayerAttackingArea": {
+   "addr": 594000,
+   "frame": [],
+   "tables": []
+  },
+  "show": {
+   "addr": 594208,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 594576,
+   "frame": [],
+   "tables": []
+  },
+  "setBodyAttacked": {
+   "addr": 595040,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 595328,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttackExt": {
+   "addr": 596720,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttackExt2": {
+   "addr": 596992,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "LittleKid": {
+  "": {
+   "addr": 599376,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 599440,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 15,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 74,
+     "mod": 16,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 55,
+     "mod": 18,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 16,
+     "mod": 38,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 599776,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "OldMan": {
+  "": {
+   "addr": 602192,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 597712,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 16,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 134,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 140,
+     "mod": 240,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 140
+    },
+    {
+     "kind": "expr",
+     "base": 390,
+     "mod": 107,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 500,
+     "mod": 100,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 610,
+     "mod": 118,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 730,
+     "mod": 30,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 598784,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Nut1": {
+  "": {
+   "addr": 617424,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 617888,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 20,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 505,
+     "mod": 32,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 770,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 780,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 981,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1140,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1190,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1470,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 981,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1450,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 21032,
+     "name": "AtrATTACK1"
+    },
+    {
+     "addr": 21116,
+     "name": "AtrATTACK2"
+    }
+   ]
+  },
+  "show": {
+   "addr": 625312,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 626016,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 626464,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Bolt1": {
+  "": {
+   "addr": 628032,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 628512,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 30
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 23,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 503,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 730,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 660,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 844,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1130,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1485,
+     "mod": 65,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1555
+    },
+    {
+     "kind": "expr",
+     "base": 1565,
+     "mod": 43,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1695
+    },
+    {
+     "kind": "expr",
+     "base": 1705,
+     "mod": 57,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1615,
+     "mod": 75,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 780
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 21220,
+     "name": "AtrATTACK1"
+    }
+   ]
+  },
+  "show": {
+   "addr": 638656,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 639376,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 639824,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 640480,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "SummonBolt": {
+  "": {
+   "addr": 640944,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 10
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 641408,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 30
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 23,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 503,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 730,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 660,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 844,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 780
+    },
+    {
+     "kind": "expr",
+     "base": 1130,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 21220,
+     "name": "AtrATTACK1"
+    }
+   ]
+  },
+  "show": {
+   "addr": 651104,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 651808,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 652256,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 652912,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Motor": {
+  "": {
+   "addr": 671680,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 658496,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 25,
+     "mod": 33,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1139,
+     "mod": 141,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 130,
+     "mod": 135,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 266,
+     "mod": 105,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 877,
+     "mod": 82,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 372,
+     "mod": 23,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 396,
+     "mod": 108,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1281,
+     "mod": 93,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1059,
+     "mod": 79,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1281,
+     "mod": 93,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 611,
+     "mod": 39,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 651
+    },
+    {
+     "kind": "expr",
+     "base": 651,
+     "mod": 118,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 770,
+     "mod": 82,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 978,
+     "mod": 80,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 854,
+     "mod": 23,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1281,
+     "mod": 53,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 960,
+     "mod": 17,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 59,
+     "mod": 70,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 667136,
+   "frame": [],
+   "tables": []
+  },
+  "WalkProcess": {
+   "addr": 667504,
+   "frame": [],
+   "tables": []
+  },
+  "CheckPlayerAttackingArea": {
+   "addr": 668016,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 668224,
+   "frame": [],
+   "tables": []
+  },
+  "setBodyAttacked": {
+   "addr": 668688,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 668976,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttackBody": {
+   "addr": 670400,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 670688,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Laser": {
+  "": {
+   "addr": 692032,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 692224,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 62,
+     "mod": null,
+     "table": 21336
+    },
+    {
+     "kind": "const",
+     "value": 68
+    },
+    {
+     "kind": "const",
+     "value": 59
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 65,
+     "mod": null,
+     "table": 21336
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 693552,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 693664,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Cooler": {
+  "": {
+   "addr": 701328,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 71
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 701584,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 71
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 701680,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 71
+    },
+    {
+     "kind": "const",
+     "value": 77
+    },
+    {
+     "kind": "const",
+     "value": 71
+    },
+    {
+     "kind": "expr",
+     "base": 71,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 74
+    },
+    {
+     "kind": "expr",
+     "base": 74,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 702816,
+   "frame": [],
+   "tables": []
+  },
+  "scanBlow": {
+   "addr": 702880,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Boss3": {
+  "": {
+   "addr": 703392,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 703696,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "MotorBoss": {
+  "": {
+   "addr": 710544,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 10
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 711440,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 60
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 70,
+     "mod": 67,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 70,
+     "mod": 67,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 30,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 140,
+     "mod": 64,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1090,
+     "mod": 64,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1323,
+     "mod": 65,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1090
+    },
+    {
+     "kind": "expr",
+     "base": 1160,
+     "mod": 87,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1250,
+     "mod": 29,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1333
+    },
+    {
+     "kind": "expr",
+     "base": 1280,
+     "mod": 28,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 350,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 400,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 350,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 350,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 400,
+     "mod": 13,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 420,
+     "mod": 49,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 470,
+     "mod": 57,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 530,
+     "mod": 62,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1390,
+     "mod": 36,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1585
+    },
+    {
+     "kind": "const",
+     "value": 1425
+    },
+    {
+     "kind": "expr",
+     "base": 1431,
+     "mod": 36,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 350,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 660,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 710,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 740,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 760,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 600,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 724624,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 725664,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 726512,
+   "frame": [],
+   "tables": []
+  },
+  "IsInArea": {
+   "addr": 726688,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Gcpu": {
+  "": {
+   "addr": 740912,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 23
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 741088,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 23
+    },
+    {
+     "kind": "expr",
+     "base": 39,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 37
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 23,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 137,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 100,
+     "mod": 36,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 24
+    }
+   ],
+   "tables": [
+    {
+     "addr": 21900,
+     "name": "ActGCPUJUMPZ"
+    }
+   ]
+  },
+  "show": {
+   "addr": 742320,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 742400,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 743792,
+   "frame": [],
+   "tables": []
+  },
+  "setThunderAttacked": {
+   "addr": 743808,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Banana": {
+  "": {
+   "addr": 816896,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 817248,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 4,
+     "mod": 7,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 12,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 4
+    },
+    {
+     "kind": "expr",
+     "base": 16,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5264,
+     "name": "MovZEnemyFALL"
+    }
+   ]
+  },
+  "show": {
+   "addr": 819104,
+   "frame": [],
+   "tables": []
+  },
+  "changeTarget": {
+   "addr": 819312,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 819568,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Roach": {
+  "": {
+   "addr": 819968,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "setWalkState": {
+   "addr": 820480,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 821104,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 271,
+     "mod": 10,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 18,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 18,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 18,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 18,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 827
+    },
+    {
+     "kind": "expr",
+     "base": 827,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1132,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 838,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 291,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 483,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 647,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1048,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 850,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 483
+    },
+    {
+     "kind": "expr",
+     "base": 804,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 18,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 18,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5264,
+     "name": "MovZEnemyFALL"
+    }
+   ]
+  },
+  "show": {
+   "addr": 826112,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 826992,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 827664,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 828048,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Piano": {
+  "": {
+   "addr": 837056,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 10
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 837488,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 272,
+     "mod": 48,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 25,
+     "mod": 246,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 321,
+     "mod": 22,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 664,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 940,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 826,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1043,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 782,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1215,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1066,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1097,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1043
+    },
+    {
+     "kind": "expr",
+     "base": 663,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 689
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 847168,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 848048,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 848784,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 849232,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "MonHead": {
+  "": {
+   "addr": 861648,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 1196
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 861792,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 1196,
+     "mod": 11,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 862608,
+   "frame": [],
+   "tables": []
+  },
+  "show": {
+   "addr": 862912,
+   "frame": [],
+   "tables": []
+  },
+  "loadStage7": {
+   "addr": 863232,
+   "frame": [],
+   "tables": []
+  },
+  "deleteStage7": {
+   "addr": 863904,
+   "frame": [],
+   "tables": []
+  },
+  "initStage7": {
+   "addr": 864000,
+   "frame": [],
+   "tables": []
+  },
+  "playStage7": {
+   "addr": 864160,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Monitor": {
+  "": {
+   "addr": 849824,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "nextDir": {
+   "addr": 850272,
+   "frame": [],
+   "tables": [
+    {
+     "addr": 22132,
+     "name": "DirX"
+    },
+    {
+     "addr": 22164,
+     "name": "DirY"
+    }
+   ]
+  },
+  "canJump": {
+   "addr": 850352,
+   "frame": [],
+   "tables": []
+  },
+  "canGoDown": {
+   "addr": 850416,
+   "frame": [],
+   "tables": []
+  },
+  "selectCurEnemy": {
+   "addr": 850480,
+   "frame": [],
+   "tables": []
+  },
+  "chaseCurEnemy": {
+   "addr": 850624,
+   "frame": [],
+   "tables": [
+    {
+     "addr": 22132,
+     "name": "DirX"
+    },
+    {
+     "addr": 22164,
+     "name": "DirY"
+    }
+   ]
+  },
+  "process": {
+   "addr": 850832,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 283,
+     "mod": 25,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 49,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1196
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 574,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 854,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 956,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 729,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 980,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1039,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 957
+    },
+    {
+     "kind": "expr",
+     "base": 756,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 591,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5264,
+     "name": "MovZEnemyFALL"
+    }
+   ]
+  },
+  "show": {
+   "addr": 858480,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 859360,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack2": {
+   "addr": 860032,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 860704,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 861104,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "SnowBall": {
+  "": {
+   "addr": 918896,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 1585
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 919040,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 1585
+    },
+    {
+     "kind": "expr",
+     "base": 1585,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1597,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 920352,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 920480,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Snow": {
+  "": {
+   "addr": 921552,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 904560,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 68,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 263,
+     "mod": 62,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 69,
+     "mod": 193,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 326,
+     "mod": 202,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 68,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 529,
+     "mod": 34,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 991,
+     "mod": 27,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1018,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1280,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1442,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1469,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1151
+    },
+    {
+     "kind": "expr",
+     "base": 1018,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1048
+    },
+    {
+     "kind": "const",
+     "value": 1571
+    },
+    {
+     "kind": "expr",
+     "base": 1573,
+     "mod": 11,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1571
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 916368,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 917248,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 917984,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 918432,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "WalkBomb": {
+  "": {
+   "addr": 921648,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 0
+    }
+   ],
+   "tables": []
+  },
+  "calcAccel": {
+   "addr": 922208,
+   "frame": [],
+   "tables": [
+    {
+     "addr": 22280,
+     "name": "XDir"
+    },
+    {
+     "addr": 22340,
+     "name": "YDir"
+    }
+   ]
+  },
+  "canJump": {
+   "addr": 922560,
+   "frame": [],
+   "tables": []
+  },
+  "canGoDown": {
+   "addr": 922624,
+   "frame": [],
+   "tables": []
+  },
+  "selectCurEnemy": {
+   "addr": 922704,
+   "frame": [],
+   "tables": []
+  },
+  "canChase": {
+   "addr": 922848,
+   "frame": [],
+   "tables": []
+  },
+  "scanTouch": {
+   "addr": 922896,
+   "frame": [],
+   "tables": []
+  },
+  "show": {
+   "addr": 923344,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 923792,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 41,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 815,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 41,
+     "mod": 33,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 200,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 75,
+     "mod": 20,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 137,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 802,
+     "mod": 12,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 893,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 96,
+     "mod": null,
+     "table": null
+    }
+   ],
+   "tables": [
+    {
+     "addr": 5264,
+     "name": "MovZEnemyFALL"
+    }
+   ]
+  },
+  "setAttacked": {
+   "addr": 927104,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 927232,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "Mouse": {
+  "": {
+   "addr": 943184,
+   "frame": [],
+   "tables": []
+  },
+  "process": {
+   "addr": 928592,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 60,
+     "mod": 68,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 170,
+     "mod": 259,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 53,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 430,
+     "mod": 10,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 441,
+     "mod": 54,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 496,
+     "mod": 14,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 520,
+     "mod": 56,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 580,
+     "mod": 52,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 640,
+     "mod": 89,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 731,
+     "mod": 9,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 750,
+     "mod": 32,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 791,
+     "mod": 85,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1170,
+     "mod": 16,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1190,
+     "mod": 60,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 952,
+     "mod": 74,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 880,
+     "mod": 50,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 941
+    },
+    {
+     "kind": "expr",
+     "base": 941,
+     "mod": 92,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1041,
+     "mod": 91,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1260,
+     "mod": 86,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1141,
+     "mod": 22,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 790,
+     "mod": 28,
+     "table": null
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 938560,
+   "frame": [],
+   "tables": []
+  },
+  "WalkProcess": {
+   "addr": 938928,
+   "frame": [],
+   "tables": []
+  },
+  "CheckPlayerAttackingArea": {
+   "addr": 939456,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 939664,
+   "frame": [],
+   "tables": []
+  },
+  "setBodyAttacked": {
+   "addr": 940128,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 940416,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttackBody": {
+   "addr": 941856,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 942144,
+   "frame": [],
+   "tables": []
+  }
+ },
+ "MegatronBoss": {
+  "": {
+   "addr": 963696,
+   "frame": [
+    {
+     "kind": "const",
+     "value": 10
+    }
+   ],
+   "tables": []
+  },
+  "process": {
+   "addr": 964656,
+   "frame": [
+    {
+     "kind": "expr",
+     "base": 400,
+     "mod": 98,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 499,
+     "mod": 41,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 541,
+     "mod": 46,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 588,
+     "mod": 46,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 817,
+     "mod": 27,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": 24,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 25,
+     "mod": 18,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2739,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1272,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1291,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1316,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2800,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1130,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 323,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1604,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1913,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1941,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 15,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 1663
+    },
+    {
+     "kind": "const",
+     "value": 2943
+    },
+    {
+     "kind": "const",
+     "value": 1664
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": null,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1682,
+     "mod": 98,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1781,
+     "mod": 98,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2640,
+     "mod": 98,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2414,
+     "mod": 94,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2518,
+     "mod": 94,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2509,
+     "mod": 94,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2404,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2973,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2083,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1646,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 1664,
+     "mod": null,
+     "table": null
+    },
+    {
+     "kind": "expr",
+     "base": 2613,
+     "mod": 3,
+     "table": null
+    },
+    {
+     "kind": "const",
+     "value": 2638
+    }
+   ],
+   "tables": []
+  },
+  "show": {
+   "addr": 982528,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack": {
+   "addr": 983600,
+   "frame": [],
+   "tables": []
+  },
+  "scanAttack2": {
+   "addr": 984432,
+   "frame": [],
+   "tables": []
+  },
+  "scanDashAttack": {
+   "addr": 985232,
+   "frame": [],
+   "tables": []
+  },
+  "scanThrowAttacked": {
+   "addr": 985856,
+   "frame": [],
+   "tables": []
+  },
+  "setAttacked": {
+   "addr": 986320,
+   "frame": [],
+   "tables": []
+  },
+  "scanThunderAttack": {
+   "addr": 987152,
+   "frame": [],
+   "tables": []
+  }
+ }
+}

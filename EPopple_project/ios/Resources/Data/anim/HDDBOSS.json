@@ -1,0 +1,61 @@
+{
+ "set": "HDDBOSS",
+ "ranges": [
+  {
+   "name": "Boss1_cycle_37",
+   "start": 37,
+   "end": 70,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Boss1, fn process)"
+  },
+  {
+   "name": "Boss1_cycle_72",
+   "start": 72,
+   "end": 105,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Boss1, fn process)"
+  },
+  {
+   "name": "Boss1_cycle_412",
+   "start": 412,
+   "end": 446,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Boss1, fn process)"
+  },
+  {
+   "name": "Boss1_cycle_661",
+   "start": 661,
+   "end": 777,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Boss1, fn process)"
+  },
+  {
+   "name": "Boss1_cycle_779",
+   "start": 779,
+   "end": 962,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Boss1, fn process)"
+  },
+  {
+   "name": "Boss1_cycle_964",
+   "start": 964,
+   "end": 1080,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Boss1, fn process)"
+  },
+  {
+   "name": "Boss1_start_1813",
+   "start": 1813,
+   "end": 1813,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Boss1, fn process)"
+  }
+ ]
+}

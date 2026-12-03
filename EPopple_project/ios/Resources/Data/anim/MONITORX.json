@@ -1,0 +1,45 @@
+{
+ "set": "MONITORX",
+ "ranges": [
+  {
+   "name": "Monitor_start_0",
+   "start": 0,
+   "end": 0,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Monitor, fn )"
+  },
+  {
+   "name": "Monitor_cycle_283",
+   "start": 283,
+   "end": 307,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Monitor, fn process)"
+  },
+  {
+   "name": "Monitor_start_957",
+   "start": 957,
+   "end": 957,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Monitor, fn process)"
+  },
+  {
+   "name": "Monitor_start_1196",
+   "start": 1196,
+   "end": 1196,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Monitor, fn process)"
+  },
+  {
+   "name": "MonHead_cycle_1196",
+   "start": 1196,
+   "end": 1206,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class MonHead, fn process)"
+  }
+ ]
+}

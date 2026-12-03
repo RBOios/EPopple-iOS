@@ -1,0 +1,29 @@
+{
+ "set": "HQE1X",
+ "ranges": [
+  {
+   "name": "HighQuality_start_30",
+   "start": 30,
+   "end": 30,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class HighQuality, fn )"
+  },
+  {
+   "name": "HighQuality_cycle_471",
+   "start": 471,
+   "end": 552,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class HighQuality, fn process)"
+  },
+  {
+   "name": "HighQuality_cycle_561",
+   "start": 561,
+   "end": 658,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class HighQuality, fn process)"
+  }
+ ]
+}

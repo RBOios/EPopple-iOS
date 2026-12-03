@@ -1,0 +1,29 @@
+{
+ "set": "DISCX",
+ "ranges": [
+  {
+   "name": "Disc1_cycle_38",
+   "start": 38,
+   "end": 63,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Disc1, fn process)"
+  },
+  {
+   "name": "Disc1_start_300",
+   "start": 300,
+   "end": 300,
+   "fps": 30.0,
+   "loop": false,
+   "note": "start (class Disc1, fn process)"
+  },
+  {
+   "name": "Disc1_cycle_550",
+   "start": 550,
+   "end": 710,
+   "fps": 30.0,
+   "loop": true,
+   "note": "cycle (class Disc1, fn process)"
+  }
+ ]
+}
