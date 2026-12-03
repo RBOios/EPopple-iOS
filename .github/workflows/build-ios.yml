@@ -1,6 +1,12 @@
 name: Build unsigned IPA
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: "full = everything, slim = without HD (Scale2x) sprites, tiny = without any sprites (bisecting install/launch problems)"
+        type: choice
+        default: full
+        options: [full, slim, tiny]
 
 defaults:
   run:
@@ -11,6 +17,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Trim resources (variant)
+        run: |
+          cd ios/Resources
+          if [ "${{ github.event.inputs.variant }}" = "slim" ] || [ "${{ github.event.inputs.variant }}" = "tiny" ]; then rm -rf HD; fi
+          if [ "${{ github.event.inputs.variant }}" = "tiny" ]; then rm -rf Sprites; fi
+          echo "files in Resources: $(find . -type f | wc -l)"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
@@ -27,6 +39,6 @@ jobs:
           zip -qr EPopple-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: EPopple-unsigned-ipa
+          name: EPopple-unsigned-ipa-${{ github.event.inputs.variant || 'full' }}
           path: EPopple_project/ios/EPopple-unsigned.ipa
           if-no-files-found: error
