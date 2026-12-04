@@ -86,3 +86,21 @@ Chase state: vx = ±(+0x60)*4/256, vy = ±(+0x64)*2/256 px/tick (+0x60/+0x64 com
 
 ## v4.10 – Motor boss (approximate AI)
 "Boss dummies" mix: MotorBoss now idles / shows / walks / attacks (see BOSS_MOTOR.md). Other bosses are still static dummies.
+
+## v4.11 – Monitor attack
+Monitor performs the exe's state-9 attack (8 dmg at ticks 20–32, 12 dmg at 56–58) instead of contact damage; see ENEMIES.md. Lunge velocity not applied yet.
+
+## v4.12 – Piano attacks
+Piano performs its three exe attack states (8 / 12 / 12 damage) instead of contact damage. See ENEMIES.md.
+
+## v4.13 – attack lunges
+Monitor/Piano attacks now move by the per-frame x velocity from the frame records (ENEMIES.md).
+
+## v4.14 – Stander1/Tracer1/Disc1 attacks
+See ENEMIES.md (2 damage per swing, exe attack windows).
+
+## v4.15 – Condens attacks
+See ENEMIES.md.
+
+## v4.16 – Boss 2 (Motor) stage
+Stage picker "Boss 2 (Motor)": MAPBOSS2 (512×384) with FLOORBS2 (walkable strip y 288–384). MotorBoss spawns at (246, 357) — the immediates of the ControlMotorBoss ctor (0xC1E40: x 0xF6, y 0x165, args 0x100/0x80/0xC8/0xA); the player starts at y 374 (initViewPlayerBoss2 0x344B0 uses y 0x176; x not decoded, 45 used). The exe's boss-stage camera is fixed (view origin 0,184). Killing the boss shows "STAGE CLEAR" and restarts after 8 s (the real end flow: BossStageOver flag → NextStage code is not decoded). The other boss stages (Boss1/3/4/Ock) need their bosses' AI first.
