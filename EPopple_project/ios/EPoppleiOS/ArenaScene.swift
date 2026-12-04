@@ -126,6 +126,7 @@ final class ArenaScene: SKScene {
     private var pstate: PState = .idle
     private var queuedNext = false
     private var hitThisAttack = Set<Int>()   // enemy ids already hit by the current swing
+    private var coolerSeen = false
     private var px: CGFloat = 120, py: CGFloat = 110
     private var pHP = 50, maxHP = 50
     private var invuln = 0
@@ -306,6 +307,7 @@ final class ArenaScene: SKScene {
         if let g = Library.spawns(stage).first(where: { $0.cls == "StageGate" }) {
             return CGPoint(x: CGFloat(g.x) + 40, y: sceneY(CGFloat(g.y)))
         }
+        if stage == "MAPBOSS3" { return CGPoint(x: 45, y: sceneY(260)) }   // Boss 3 corridor: no gate, start at the left end
         return CGPoint(x: 120, y: sceneY(mapH - 100))
     }
 
@@ -321,6 +323,15 @@ final class ArenaScene: SKScene {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
             let sv = speeds(b.kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        }
+        coolerSeen = false
+        if inStage, stage == "MAPBOSS3", let k = cfg?.enemies["Cooler"] {
+            coolerSeen = true
+            // Boss 3: three Coolers (ds ctor args: x, y-8, HP 240/240/125) sit on the fans painted into the background; sprites are not ported, the nodes are hidden.
+            for (cx, cy, chp) in [(1652, 181, 240), (1692, 227, 240), (1678, 206, 125)] as [(CGFloat, CGFloat, Int)] {
+                let node = ActorNode(set: k.set); addChild(node); node.isHidden = true; nextID += 1
+                enemies.append(Enemy(id: nextID, kind: "Cooler", node: node, state: Combat.State(hp: chp), x: cx, y: sceneY(cy), strong: false))
+            }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
         else { pHP = loadMaxHP(); godTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
@@ -433,6 +444,7 @@ final class ArenaScene: SKScene {
         stepEnemies()
         spawnTimer -= 1
         stepPlanted()
+        if inStage, stage == "MAPBOSS3" { stepCoolers() }
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
             if bossClearTimer > 240 { reset() }
@@ -734,7 +746,11 @@ final class ArenaScene: SKScene {
         // #3 base 288 (frame offset guessed = tick), t <= 116, 10 dmg for 98 < t < 112. Lunge speed from the frame records.
         "Boss1": [(209, 36, 1, 0, [(221, 234, 6)]),
                   (544, 44, 1, 0, [(543, 557, 10)]),
-                  (288, 117, 1, 0, [(386, 400, 10)])],
+                  (288, 117, 1, 0, [(386, 400, 10)]),
+                  // #4/#5 are scanQuakeAttack (0x83110): damage 1000+n = hits a grounded player anywhere, window in ticks (not frames).
+                  // #4 state 0x0B, frame 412 + t % 35, t 1...10, 8 dmg, 140 ticks; #5 state 0x12, frame 257 + t, t 48...53, 6 dmg, 114 ticks.
+                  (412, 140, 1, 35, [(0, 11, 1008)]),
+                  (257, 114, 1, 0, [(47, 54, 1006)])],
         "Snow": [(619, 67, 1, 0, [(638, 644, 10)]),
                  (688, 143, 1, 0, [(710, 716, 4), (720, 737, 4), (757, 772, 14)])]]
     private static let transFrames: [Int] = [64, 64, 65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 80, 81, 81, 82, 82, 83, 83, 84, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89]
@@ -755,8 +771,22 @@ final class ArenaScene: SKScene {
         }
         enemies[i].fr = f
         if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" { lunge(i, frame: f, scale: 1) }
-        for w in a.win where f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
+        for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg - 1000); break }
+        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
         if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
+    }
+
+    /// Boss 3 Cooler fans (scanBlow 0xBB9A0): a grounded player left of a live Cooler is pushed left by 2 px/tick within 100 px, 1 within 200, 0.5 within 350.
+    /// All three destroyed -> stage clear (the exe starts ControlEndBoss3, the ending sequence).
+    private func stepCoolers() {
+        let live = enemies.filter { $0.kind == "Cooler" && !$0.dead }
+        if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer > 240 { reset() } }; return }
+        guard !playerDead else { return }
+        for c in live {
+            let d = c.x - px
+            let push: CGFloat = d > 0 && d < 100 ? 2 : (d > 0 && d < 200 ? 1 : (d > 0 && d < 350 ? 0.5 : 0))
+            if push > 0, walkable(px - push, py) { px -= push }
+        }
     }
 
     /// WalkBomb death state (code 0xF2131): area damage 13 to targets within |dx| < w+30 and |dy| < 20+h of the bomb. w/h are guessed (14/10).

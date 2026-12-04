@@ -125,3 +125,18 @@ WalkBomb death explosion (13 dmg area).
 
 ## v4.23
 Boss 1 (HDD) stage MAPBOSS1 with the three decoded attacks; see docs/BOSS_HDD.md.
+
+## v4.24
+Boss1 quake attacks (D/E).
+
+## v4.25
+Boss1 state-machine notes (docs only).
+
+## v4.26
+MAPBOSS3 corridor with its 9 Roaches added to the stage picker (docs/BOSS3.md).
+
+## v4.27
+Boss 3 structure documented (3 Coolers + lasers); not yet playable as a fight.
+
+## v4.28
+Boss 3: three Cooler targets with wind push and stage clear (docs/BOSS3.md).
