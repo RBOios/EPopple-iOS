@@ -637,12 +637,12 @@ final class ArenaScene: SKScene {
 
     /// Per-frame x velocity of an attack animation: signed byte e[2] of the frame record (exe: table[frame*7+5] << 8 in 24.8 = px per tick),
     /// mirrored when the actor faces left.
-    private func lunge(_ i: Int, frame f: Int) {
+    private func lunge(_ i: Int, frame f: Int, scale: Int = 1) {
         guard let k = cfg?.enemies[enemies[i].kind], let fs = Library.frameSet(k.set), f >= 0, f < fs.frames.count,
               let e = fs.frames[f].e, e.count > 2 else { return }
         let b = e[2] > 127 ? e[2] - 256 : e[2]
         guard b != 0 else { return }
-        let nx = enemies[i].x + CGFloat(b) * (enemies[i].node.facingLeft ? -1 : 1)
+        let nx = enemies[i].x + CGFloat(b * scale) * (enemies[i].node.facingLeft ? -1 : 1)
         if walkable(nx, enemies[i].y) { enemies[i].x = nx }
     }
 
@@ -717,7 +717,11 @@ final class ArenaScene: SKScene {
         // 4 dmg while c in 15...22) and the 838+t attack (8 dmg at t == 5; its length of 12 is inferred from the next frame base)
         "Roach": [(827, 16, 2, [(828, 834, 8)]),
                   (0, 47, 1, [(14, 23, 4)]),
-                  (838, 12, 1, [(842, 844, 8)])]]
+                  (838, 12, 1, [(842, 844, 8)])],
+        // Nut1: frame 590 + t (t 0...82), attack table ds 0x5228 live for t 50...82 -> 10 damage; frame 680 + t (t 0...80), table ds 0x527c
+        // live for t 50...79 and only while 716 < frame < 741 -> frames 730...740, 4 damage. Both lunge by e[2] * 2 px per tick (exe: << 9).
+        "Nut1": [(590, 83, 1, [(639, 673, 10)]),
+                 (680, 81, 1, [(729, 741, 4)])]]
     private func stepMultiAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
         guard let list = Self.multiAttack[enemies[i].kind], enemies[i].bs - 10 < list.count else { enemies[i].bs = 0; return }
         let a = list[enemies[i].bs - 10]
@@ -726,6 +730,7 @@ final class ArenaScene: SKScene {
         if t == 0 { enemies[i].node.facingLeft = dx < 0 }
         let f = a.base + min(t, a.len - 1) / max(1, a.div)
         enemies[i].fr = f
+        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) }
         for w in a.win where f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
         if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
     }

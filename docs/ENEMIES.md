@@ -47,3 +47,8 @@ Counter c = [esi+0x8b] (+1 per tick), t = [esi+0x43].
 - c-indexed attack: frame = c (0..46), scan while c in 15..22 → 4 damage, ends c > 46.
 - 838+t attack: frame 838 + t, 8 damage at t == 5 only, x velocity from [esi+0x47] (floor checked); length 12 inferred.
 Arena v4.17: Roach uses these three (no contact damage). Nut1 (10 / 4), Mouse (6 / 11 / 8 / 10), Snow (10 / 4 / 14) use the same style but are not decoded.
+
+## Nut1 (scanAttack @0xA8F20, type 0x0D; "already hit" flag +0x85)
+- Attack A (state at 0xA78A1): frame 590 + t, t = +0x43 (0..82), attack-value table ds 0x5228 = 1 for t < 50, 3 for t 50..83 → 10 damage once per swing; x velocity = signed frame byte e[2] << 9 (2 px per unit; negated when facing left).
+- Attack B (0xA7B25): frame 680 + t, ends t > 80; table ds 0x527c = 3 for t 50..79 and additionally 716 < frame < 741 (frames 730..740) → 4 damage.
+Arena v4.18: Nut1 uses both (with the lunge, scale 2).

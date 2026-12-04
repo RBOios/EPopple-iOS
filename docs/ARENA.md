@@ -107,3 +107,6 @@ Stage picker "Boss 2 (Motor)": MAPBOSS2 (512×384) with FLOORBS2 (walkable strip
 
 ## v4.17 – Roach attacks
 See ENEMIES.md.
+
+## v4.18 – Nut1 attacks
+See ENEMIES.md.
