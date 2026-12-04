@@ -140,3 +140,6 @@ Boss 3 structure documented (3 Coolers + lasers); not yet playable as a fight.
 
 ## v4.28
 Boss 3: three Cooler targets with wind push and stage clear (docs/BOSS3.md).
+
+## v4.29
+Boss 3 laser data documented (10 dmg bolts); not implemented.

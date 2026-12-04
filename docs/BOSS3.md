@@ -14,3 +14,9 @@ Not ported: Cooler art/set (which sprite set holds frame 71 is unverified), HP v
 
 ## Arena implementation (v4.28)
 MAPBOSS3 spawns three hidden "Cooler" targets on the painted fans at (1652,181), (1692,227), (1678,206) with HP 240/240/125 (the player attacks them like any enemy). While a Cooler lives, the player is pushed left (2/1/0.5 px per tick within 100/200/350 px). All three destroyed -> STAGE CLEAR (240 ticks) -> reset. Laser hazards, dialogues and the ending are not implemented; Cooler hit boxes use the default enemy body box.
+
+## Lasers (partial, v4.29)
+- `Laser` (ctor 0xA8F40 (x, y, z-offset, style, flag); process 0xA9000, 1.3 KB; scanAttack 0xA95A0): a bolt with velocity (+0x21, +0x25) in 24.8 fixed point; style 0 = (-1152, 1280) (left, facing 1), style 1 = (0, 1280) (straight), style 2 = (+1152, 1280) (right). scanAttack hits a grounded player whose box overlaps |dx| < 6 + halfW, |dy| < 12 + halfH and |z| < +0x3a: **10 damage** (type from the bolt's facing).
+- `LaserPortClient` (0xA9950, 3.1 KB) are emitters; they are "caught" by the player (`IsPlayerCatched`: player box within -0x3a..+0x50 of the port x and above y+0xF, a 1/2 result for which player; second player only when `random(5) < 3`) and drive states 0..3/0xD; `LaserPortServer::process` (0xAA840) triggers them via `ForceLaserPorts/AimedLaserPorts/FreeLaserPorts`, style set by `Boss3` at timer 200 (of 600).
+- `EnergyGain` (0xA8E70) = pickup effect created by the clients.
+The emitter pattern (positions, timing, aiming) is not decoded, so lasers are NOT in Arena yet.
