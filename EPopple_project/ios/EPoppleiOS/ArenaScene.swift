@@ -273,7 +273,7 @@ final class ArenaScene: SKScene {
     }
 
     // NextStage codes (table at ds 0x32b0): 2 Stage0, 3 Stage1, 4 Stage2, 6 Stage3, 7 Stage4, 10 Stage6, 12 Stage7 (others are boss / event / warp screens not in the port)
-    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 6: "MAP003", 7: "MAP004", 10: "MAP006", 12: "MAP007"]
+    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 10: "MAP006", 12: "MAP007"]
     private static let gateTable = Library.load([String: [GateJSON]].self, "Data/_gates.json") ?? [:]
     private var arrivedFromCode = 0
     private var gateGrace = 0
@@ -298,6 +298,14 @@ final class ArenaScene: SKScene {
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
     private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330)]
     private var bossClearTimer = 0
+    /// Boss end flow (exe): Boss1 (BossEndControl 0x85780) -> NextStage 6 (Stage3), Boss3 (ControlEndBoss3 0xB7425) -> 7 (Stage4, start point 3), Boss2 -> 12 (Stage7).
+    private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007")]
+    private func finishBoss() {
+        guard let n = Self.bossNext[stage] else { reset(); return }
+        arrivedFromCode = n.0; carry = true
+        stage = n.1
+        onStageChange?(n.1)
+    }
     private func stageStart() -> CGPoint {
         if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
         // arrive at the gate of the new stage that leads back to the stage we came from
@@ -447,7 +455,7 @@ final class ArenaScene: SKScene {
         if inStage, stage == "MAPBOSS3" { stepCoolers() }
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
-            if bossClearTimer > 240 { reset() }
+            if bossClearTimer > 240 { finishBoss() }
         } else if inStage { stageSpawn(); stepItems(); stepGates() }
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         refreshPlayer()
@@ -780,7 +788,7 @@ final class ArenaScene: SKScene {
     /// All three destroyed -> stage clear (the exe starts ControlEndBoss3, the ending sequence).
     private func stepCoolers() {
         let live = enemies.filter { $0.kind == "Cooler" && !$0.dead }
-        if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer > 240 { reset() } }; return }
+        if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer > 240 { finishBoss() } }; return }
         guard !playerDead else { return }
         for c in live {
             let d = c.x - px

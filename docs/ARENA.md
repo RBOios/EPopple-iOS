@@ -143,3 +143,6 @@ Boss 3: three Cooler targets with wind push and stage clear (docs/BOSS3.md).
 
 ## v4.29
 Boss 3 laser data documented (10 dmg bolts); not implemented.
+
+## v4.30
+Boss gates (codes 5/8/9) and boss-end flow (Boss1->Stage3, Boss3->Stage4, Boss2->Stage7); see docs/GATES.md.
