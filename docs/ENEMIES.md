@@ -52,3 +52,26 @@ Arena v4.17: Roach uses these three (no contact damage). Nut1 (10 / 4), Mouse (6
 - Attack A (state at 0xA78A1): frame 590 + t, t = +0x43 (0..82), attack-value table ds 0x5228 = 1 for t < 50, 3 for t 50..83 → 10 damage once per swing; x velocity = signed frame byte e[2] << 9 (2 px per unit; negated when facing left).
 - Attack B (0xA7B25): frame 680 + t, ends t > 80; table ds 0x527c = 3 for t 50..79 and additionally 716 < frame < 741 (frames 730..740) → 4 damage.
 Arena v4.18: Nut1 uses both (with the lunge, scale 2).
+
+## Mouse (v4.19)
+Counter `+0x84` ticks up each frame; animation frame = base + counter % mod.
+| Attack | base | mod | ends at counter | damage |
+|---|---|---|---|---|
+| 1 | 441 | 54 | 19 | 6 on every new frame (type 0x0D) |
+| 2 | 580 | 52 | 111 (guess: 2 loops) | 11 while 611<f<614 |
+| 3 | 640 | 89 | 89 | 8 for 652<f<700 (type 0x0B), 10 for 700<f<708 |
+Guessed: attack 2 length, hit box 70x14.
+
+## Snow (v4.20)
+Frame = base + tick (+0x43); lunge velocity = frame record e[2] (<<8, scale 1). Hit sets a 4-tick (8 for the 14-dmg hit) re-hit delay.
+| Attack | base | ends at tick | damage windows |
+|---|---|---|---|
+| 1 | 619 | 66 | 10 for 638<f<644 (once) |
+| 2 | 688 | 142 | 4 for 710<f<716, 4 for 720<f<737, 14 for 757<f<772 |
+Not yet ported: Snow's other states (0x14-0x16, 0x32-0x36, 0x51) — movement/idle variants.
+
+## Trans1 (v4.21)
+Attack state (code 0x20F84): per-tick DS tables of 42 entries — frame (0x1c1c: 64,64,65,65…89,89), attack value (0x1c48: 3 for t=15..25, else 1) and x speed (0x1c74: 1 px at t=12,13,28,32,34,36,38, <<8, mirrored by facing). Hit when attack value & 2 and boxes overlap (frame part box via table 0x79c8); damage [+0x8b] = 4 (5 in one constructor branch). State ends when t > 40; a hit sets a 14-tick stun flag. Arena: one attack, frames 73..81 within 70×14, 4 dmg.
+
+## WalkBomb (v4.22)
+State 10 (code 0xF2131, attack value 4): spawns blast effect 0x11 and deals 13 damage once to targets with |dx| < w+30 and |dy| < ~20+h. Fuse states 3..5 use frames 0x32f+t / 0x37d+t (45 ticks to spawn effect 0x47, 76 ticks total). Arena: death of a WalkBomb deals 13 to the player within 44×30 (guess). Fuse/self-detonation not ported. HighQuality: no scanAttack call found (attack value 4 states only) — still unresolved.

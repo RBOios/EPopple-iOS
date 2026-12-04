@@ -295,7 +295,7 @@ final class ArenaScene: SKScene {
 
     /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
-    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374)]
+    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330)]
     private var bossClearTimer = 0
     private func stageStart() -> CGPoint {
         if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
@@ -366,7 +366,7 @@ final class ArenaScene: SKScene {
             enemies[i].state = st
             enemies[i].stun = 10
             enemies[i].node.flash()
-            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1 }
+            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) }
         }
         if kind == 0 || any {
             let ring = SKShapeNode(circleOfRadius: kind == 0 ? 40 : 20)
@@ -512,7 +512,7 @@ final class ArenaScene: SKScene {
             enemies[i].stun = 10
             enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
-            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1 }
+            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) }
         }
     }
 
@@ -706,33 +706,63 @@ final class ArenaScene: SKScene {
 
     /// Condens attacks (docs/ENEMIES.md): frame = base + t for t < len, damage while lo < frame < hi (windows from the exe's scan sites,
     /// which animation owns which window is inferred from the frame ranges). Choice, trigger distance and hit box are guesses.
-    private static let multiAttack: [String: [(base: Int, len: Int, div: Int, win: [(lo: Int, hi: Int, dmg: Int)])]] = [
-        "Condens": [(668, 51, 1, [(668, 700, 5)]),
-                    (121, 48, 1, [(142, 145, 2)]),
-                    (196, 99, 1, [(261, 277, 1)]),
-                    (402, 41, 1, [(403, 412, 6), (412, 436, 6)]),
-                    (444, 131, 1, [(455, 480, 3)]),
-                    (587, 80, 1, [(644, 664, 5)])],
+    private static let multiAttack: [String: [(base: Int, len: Int, div: Int, mod: Int, win: [(lo: Int, hi: Int, dmg: Int)])]] = [
+        "Condens": [(668, 51, 1, 0, [(668, 700, 5)]),
+                    (121, 48, 1, 0, [(142, 145, 2)]),
+                    (196, 99, 1, 0, [(261, 277, 1)]),
+                    (402, 41, 1, 0, [(403, 412, 6), (412, 436, 6)]),
+                    (444, 131, 1, 0, [(455, 480, 3)]),
+                    (587, 80, 1, 0, [(644, 664, 5)])],
         // Roach: state 9 (frame 827 + c/2, c = +0x8b per tick, scan while c/2 in 2...6, 8 dmg), the c-indexed attack (frame = c, 0...46,
         // 4 dmg while c in 15...22) and the 838+t attack (8 dmg at t == 5; its length of 12 is inferred from the next frame base)
-        "Roach": [(827, 16, 2, [(828, 834, 8)]),
-                  (0, 47, 1, [(14, 23, 4)]),
-                  (838, 12, 1, [(842, 844, 8)])],
+        "Roach": [(827, 16, 2, 0, [(828, 834, 8)]),
+                  (0, 47, 1, 0, [(14, 23, 4)]),
+                  (838, 12, 1, 0, [(842, 844, 8)])],
         // Nut1: frame 590 + t (t 0...82), attack table ds 0x5228 live for t 50...82 -> 10 damage; frame 680 + t (t 0...80), table ds 0x527c
         // live for t 50...79 and only while 716 < frame < 741 -> frames 730...740, 4 damage. Both lunge by e[2] * 2 px per tick (exe: << 9).
-        "Nut1": [(590, 83, 1, [(639, 673, 10)]),
-                 (680, 81, 1, [(729, 741, 4)])]]
+        "Nut1": [(590, 83, 1, 0, [(639, 673, 10)]),
+                 (680, 81, 1, 0, [(729, 741, 4)])],
+        // Mouse: frame = base + c % mod with c = +0x84 (per tick). #1 441 mod 54, c < 19, 6 damage on every new frame; #2 580 mod 52, c < 111,
+        // 11 damage while 611 < frame < 614; #3 640 mod 89, c < 89, 8 damage for 652 < frame < 700 and 10 damage for 700 < frame < 708.
+        "Mouse": [(441, 19, 1, 54, [(440, 520, 6)]),
+                  (580, 111, 1, 52, [(611, 614, 11)]),
+                  (640, 89, 1, 89, [(652, 700, 8), (700, 708, 10)])],
+        // Snow: frame = base + t. #1 619, t <= 66, 10 dmg for 638 < f < 644; #2 688, t <= 142, 4 dmg for 710 < f < 716 and 720 < f < 737, 14 dmg for 757 < f < 772.
+        // Trans1: frame/velocity from the 42-entry DS tables (transFrames/transVel), t <= 40, 4 dmg while the attack value is 3 (t 15...25 = frames 73...81).
+        "Trans1": [(0, 41, 1, 0, [(72, 82, 4)])],
+        // Boss1 (HDD, set HDDBOSS): #1 base 209, c < 36, 6 dmg for 12 < c < 25; #2 base 448+96 (c starts at 96, ends 139), 10 dmg for 95 < c < 109;
+        // #3 base 288 (frame offset guessed = tick), t <= 116, 10 dmg for 98 < t < 112. Lunge speed from the frame records.
+        "Boss1": [(209, 36, 1, 0, [(221, 234, 6)]),
+                  (544, 44, 1, 0, [(543, 557, 10)]),
+                  (288, 117, 1, 0, [(386, 400, 10)])],
+        "Snow": [(619, 67, 1, 0, [(638, 644, 10)]),
+                 (688, 143, 1, 0, [(710, 716, 4), (720, 737, 4), (757, 772, 14)])]]
+    private static let transFrames: [Int] = [64, 64, 65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 80, 81, 81, 82, 82, 83, 83, 84, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89]
+    private static let transVelTicks: Set<Int> = [12, 13, 28, 32, 34, 36, 38]
     private func stepMultiAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
         guard let list = Self.multiAttack[enemies[i].kind], enemies[i].bs - 10 < list.count else { enemies[i].bs = 0; return }
         let a = list[enemies[i].bs - 10]
         enemies[i].bt += 1
         let t = enemies[i].bt - 1
         if t == 0 { enemies[i].node.facingLeft = dx < 0 }
-        let f = a.base + min(t, a.len - 1) / max(1, a.div)
+        var f = a.mod > 0 ? a.base + t % a.mod : a.base + min(t, a.len - 1) / max(1, a.div)
+        if enemies[i].kind == "Trans1" {
+            f = Self.transFrames[min(t, Self.transFrames.count - 1)]
+            if Self.transVelTicks.contains(t) {
+                let nx = enemies[i].x + (enemies[i].node.facingLeft ? -1 : 1)
+                if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            }
+        }
         enemies[i].fr = f
-        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) }
+        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" { lunge(i, frame: f, scale: 1) }
         for w in a.win where f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
         if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
+    }
+
+    /// WalkBomb death state (code 0xF2131): area damage 13 to targets within |dx| < w+30 and |dy| < 20+h of the bomb. w/h are guessed (14/10).
+    private func explodeIfBomb(_ i: Int) {
+        guard enemies[i].kind == "WalkBomb", invuln == 0, godTimer == 0, !playerDead else { return }
+        if abs(px - enemies[i].x) < 44 && abs(py - enemies[i].y) < 30 { hurtPlayer(13) }
     }
 
     private func hurtPlayer(_ dmg: Int) {

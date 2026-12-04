@@ -110,3 +110,18 @@ See ENEMIES.md.
 
 ## v4.18 – Nut1 attacks
 See ENEMIES.md.
+
+## v4.19
+Mouse attacks added via `multiAttack` (new `mod` field: frame = base + t % mod).
+
+## v4.20
+Snow attacks added to `multiAttack` (+ lunge).
+
+## v4.21
+Trans1 attack (table-driven frames/lunge).
+
+## v4.22
+WalkBomb death explosion (13 dmg area).
+
+## v4.23
+Boss 1 (HDD) stage MAPBOSS1 with the three decoded attacks; see docs/BOSS_HDD.md.
