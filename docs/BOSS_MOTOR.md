@@ -60,3 +60,9 @@ Still unread: state 20/21 bodies, 17/22–24 attack animations' timing, state 10
 - State 21 (VA 0xBDD69): same shape, frame 70 + (t/2)%67, ends after t > 130 → state 30. So 20/21 are long idle/taunt animations, not attacks.
 - State 17 (VA 0xBF702, attack): frame 530 + t%62, +0x35 = 1 (hittable) all along, z follows the attack table (ds 0x799c +5), no velocity writes (stationary). At frames 0x226 (550) and 0x22b (555) it samples the floor at offsets (-7,-15)/(+26,+25) and (+29,+10), spawns dust/hit effects and runs scanAttack (7 dmg). Complete cycle = 62 ticks.
 Rough Motor loop from these: idle(1) ≥50 ticks → roll → {5 jump, 20/21 idle show, 30 walk to player} → 19 → ... attack states (17, 22–24) are entered from 19/1 via branches not yet traced.
+
+## State 14 and the attack roll (read)
+State 14 (VA 0xBEF34) = guard/chase pose: frame 400 + t%13, faces the target (+0x1d), hittable (+0x35 = 1), z from the attack table. After t > 70 it rolls: 1/7 → 15, 1/6 → 16, 1/5 → **17 (attack, 62-tick cycle)**, 1/4 → 6 (jump), otherwise a target-in-area check → 23. Each tick also 1/10 → helper 0xc16a0 decides a switch to state 105. 
+
+## Arena (v4.10): MotorBoss behaves (approximately)
+`ArenaScene.stepMotor`: idle (frame 60, 50 ticks) → 1/4 show animation (frame 30+(t/2)%28, 110 ticks) or walk toward the player (frame 350+t%12, guessed 2 px/tick) → when within 60×6 px, attack (frame 530+t%62; 7 damage at ticks 20 and 25 if the player is within 80×14). Jump (5/6/7), the other attacks (22–24, 102) and the exact branch weights are not implemented.
