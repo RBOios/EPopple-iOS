@@ -104,6 +104,8 @@ final class ArenaScene: SKScene {
         var anim = 0
         var dying = 0
         var s60 = 0, s64 = 0   // exe ctor speeds (+0x60, +0x64)
+        var bs = 0, bt = 0     // MotorBoss approximate AI: state (0 idle, 1 show, 2 walk, 3 attack) and tick
+        var fr: Int? = nil     // frame override
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -220,7 +222,7 @@ final class ArenaScene: SKScene {
         arenaFloor?.isHidden = false
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
         guard !stage.isEmpty else { return }
-        let n = stage.replacingOccurrences(of: "MAP", with: "FLOOR")
+        let n = stage.hasPrefix("MAPBOSS") ? stage.replacingOccurrences(of: "MAPBOSS", with: "FLOORBS") : stage.replacingOccurrences(of: "MAP", with: "FLOOR")
         guard let f = FloorMap(name: n) else { return }
         let (path, _) = Library.stagePath(stage)
         guard let ui = UIImage(contentsOfFile: path) else { return }
@@ -291,7 +293,12 @@ final class ArenaScene: SKScene {
         }
     }
 
+    /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
+    /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
+    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374)]
+    private var bossClearTimer = 0
     private func stageStart() -> CGPoint {
+        if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
         // arrive at the gate of the new stage that leads back to the stage we came from
         if arrivedFromCode != 0, let g = Self.gateTable[stage]?.first(where: { $0.codes.contains(arrivedFromCode) }) {
             return CGPoint(x: CGFloat(g.x) + (g.face == 1 ? -40 : 40), y: sceneY(CGFloat(g.y)))
@@ -309,7 +316,12 @@ final class ArenaScene: SKScene {
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
             let s = stageStart(); px = s.x; py = s.y
         } else { px = 120; py = 110 }
-        enemies = []
+        enemies = []; bossClearTimer = 0
+        if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
+            let node = ActorNode(set: k.set); addChild(node); nextID += 1
+            enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
+            let sv = speeds(b.kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
         else { pHP = loadMaxHP(); godTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; pstate = .idle; score = 0; spawnTimer = 30
@@ -421,11 +433,19 @@ final class ArenaScene: SKScene {
         stepEnemies()
         spawnTimer -= 1
         stepPlanted()
-        if inStage { stageSpawn(); stepItems(); stepGates() }
+        if inStage, Self.bossStages[stage] != nil {
+            if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
+            if bossClearTimer > 240 { reset() }
+        } else if inStage { stageSpawn(); stepItems(); stepGates() }
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         refreshPlayer()
         updateDebug()
-        hud.text = "\(character) HP \(pHP)/\(maxHP)  KO \(score)  Lv\(level)" + (glove ? " glove" : "") + (godTimer > 0 ? " GOD \(godTimer / 30)s" : "") + (bombs + mines > 0 ? " B\(bombs) M\(mines)" : "")
+        let clearTag = bossClearTimer > 0 ? "  STAGE CLEAR" : ""
+        var t = clearTag + "  \(character) HP \(pHP)/\(maxHP)  KO \(score)  Lv\(level)"
+        if glove { t += " glove" }
+        if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
+        if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
+        hud.text = t
     }
 
     private func stepPlayer() {
@@ -506,9 +526,14 @@ final class ArenaScene: SKScene {
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
+            if enemies[i].kind == "MotorBoss" { stepMotor(i, dx: dx, dy: dy); continue }
+            if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
+            if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Piano" && enemies[i].bs >= 1 { stepPianoAttack(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Monitor" && enemies[i].bs == 1 { stepMonitorAttack(i, dx: dx, dy: dy); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
             if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
-            let reach = box(enemies[i].kind).hw + 14
+            let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))
             if abs(dx) > reach || abs(dy) > 4 {
                 let vx = CGFloat(enemies[i].s60) * 4 / 256, vy = CGFloat(enemies[i].s64) * 2 / 256   // px per tick, from exe
                 let nx = enemies[i].x + (abs(dx) > 1 ? (dx > 0 ? vx : -vx) : 0)
@@ -516,6 +541,14 @@ final class ArenaScene: SKScene {
                 if walkable(nx, enemies[i].y) { enemies[i].x = nx }
                 if walkable(enemies[i].x, ny) { enemies[i].y = ny }
                 enemies[i].anim += 1
+            } else if let m = Self.multiAttack[enemies[i].kind] {
+                if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
+            } else if Self.simpleAttack[enemies[i].kind] != nil {
+                if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+            } else if enemies[i].kind == "Piano" {
+                if enemies[i].cooldown == 0 { enemies[i].bs = Int.random(in: 1...3, using: &rng); enemies[i].bt = 0 }
+            } else if enemies[i].kind == "Monitor" {
+                if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
             } else if enemies[i].cooldown == 0 && invuln == 0 && godTimer == 0 && !playerDead {
                 enemies[i].cooldown = 45
                 let k = cfg?.enemies[enemies[i].kind]
@@ -531,7 +564,7 @@ final class ArenaScene: SKScene {
         for e in enemies {
             e.node.position = CGPoint(x: e.x, y: e.y)
             e.node.zPosition = 2000 - e.y
-            if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
+            if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
         }
     }
 
@@ -568,6 +601,128 @@ final class ArenaScene: SKScene {
             enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: s.x, y: s.y, strong: false))
             let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
         }
+    }
+
+    /// MotorBoss, APPROXIMATE (docs/BOSS_MOTOR.md): idle frame 60 for 50 ticks, then a show animation (state 20/21, frame 30+(t/2)%28)
+    /// or a walk toward the player (frame 350+t%12); attack state 17 = frame 530+t%62 with hit scans at t=20 and t=25 (7 damage).
+    /// Walk speed, the choice weights and the hit box are guesses; the exe's full branch table is not decoded yet.
+    private func stepMotor(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        enemies[i].bt += 1
+        let t = enemies[i].bt
+        enemies[i].node.facingLeft = dx < 0
+        switch enemies[i].bs {
+        case 0:
+            enemies[i].fr = 60
+            if t > 50 {
+                enemies[i].bt = 0
+                enemies[i].bs = Int.random(in: 0..<4, using: &rng) == 0 ? 1 : 2
+            }
+        case 1:
+            enemies[i].fr = 30 + (t / 2) % 28
+            if t > 110 { enemies[i].bt = 0; enemies[i].bs = 0 }
+        case 2:
+            enemies[i].fr = 350 + t % 12
+            let vx: CGFloat = 2, vy: CGFloat = 0.5   // guess (exe: +0x60/3 and +0x64 in 24.8 per tick looks too slow to be the whole story)
+            let nx = enemies[i].x + (abs(dx) > 40 ? (dx > 0 ? vx : -vx) : 0)
+            let ny = enemies[i].y + (abs(dy) > 4 ? (dy > 0 ? vy : -vy) : 0)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+            if (abs(dx) <= 60 && abs(dy) <= 6) || t > 150 { enemies[i].bt = 0; enemies[i].bs = abs(dx) <= 80 ? 3 : 0 }
+        default:
+            enemies[i].fr = 530 + t % 62
+            if (t == 20 || t == 25) && abs(dx) < 80 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(7) }
+            if t >= 62 { enemies[i].bt = 0; enemies[i].bs = 0 }
+        }
+    }
+
+    /// Per-frame x velocity of an attack animation: signed byte e[2] of the frame record (exe: table[frame*7+5] << 8 in 24.8 = px per tick),
+    /// mirrored when the actor faces left.
+    private func lunge(_ i: Int, frame f: Int) {
+        guard let k = cfg?.enemies[enemies[i].kind], let fs = Library.frameSet(k.set), f >= 0, f < fs.frames.count,
+              let e = fs.frames[f].e, e.count > 2 else { return }
+        let b = e[2] > 127 ? e[2] - 256 : e[2]
+        guard b != 0 else { return }
+        let nx = enemies[i].x + CGFloat(b) * (enemies[i].node.facingLeft ? -1 : 1)
+        if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+    }
+
+    /// Monitor attack = state 9 of Monitor.process (docs/ENEMIES.md): frame 403+t for t 0...89, +0x35 = 0x11,
+    /// hit scans while 19 < t < 33 (8 damage) and 55 < t < 59 (12 damage). The exe also moves it with a per-frame x velocity
+    /// (table ds 0x7980, not read yet) -- here it stands still; the trigger distance and the 60 tick rest are guesses.
+    private func stepMonitorAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        enemies[i].bt += 1
+        let t = enemies[i].bt
+        if t == 1 { enemies[i].node.facingLeft = dx < 0 }
+        enemies[i].fr = 403 + min(t, 89)
+        lunge(i, frame: 403 + min(t, 89))
+        let inWin = (t > 19 && t < 33) ? 8 : ((t > 55 && t < 59) ? 12 : 0)
+        if inWin > 0 && abs(dx) < 90 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(inWin) }
+        if t > 89 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 60 }
+    }
+
+    /// Piano attacks (Piano.process, docs/ENEMIES.md). bs 1 = state 0x14: frame 406+t, t<=26, hit while 411 < frame < 422 (8 damage);
+    /// bs 2 = state 0x15: frame 435+t, t<=51, 12 damage while 440 < frame < 448 or 455 < frame < 467 (in the exe it also lunges);
+    /// bs 3 = state 0x16: frame 489+t, t<=109, 12 damage while 524 < frame < 585.
+    /// Which attack is chosen, the trigger distance, the rest time and the hit box (|dx|<80, |dy|<14) are guesses.
+    private func stepPianoAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        enemies[i].bt += 1
+        let t = enemies[i].bt
+        let (base, lastT): (Int, Int) = enemies[i].bs == 1 ? (406, 26) : (enemies[i].bs == 2 ? (435, 51) : (489, 109))
+        let f = base + t
+        enemies[i].fr = f
+        if t == 1 { enemies[i].node.facingLeft = dx < 0 }
+        lunge(i, frame: f)
+        var dmg = 0
+        switch enemies[i].bs {
+        case 1: if f > 411 && f < 422 { dmg = 8 }
+        case 2: if (f > 440 && f < 448) || (f > 455 && f < 467) { dmg = 12 }
+        default: if f > 524 && f < 585 { dmg = 12 }
+        }
+        // the exe flags the attack as having hit (+0x85) so that a swing lands once; mimic that with the player's invulnerability frames
+        if dmg > 0 && abs(dx) < 80 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(dmg) }
+        if t > lastT { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 60 }
+    }
+
+    /// Single-attack enemies (docs/ENEMIES.md): frame = base + t for t in 0..<len, the scan is live while the exe's per-tick
+    /// attack-value table says 3 (active ticks), 2 damage per live tick (one hit per swing, the player's invulnerability stands in
+    /// for the exe's "already hit" flag +0x87), optional per-tick x velocity (px/tick, mirrored when facing left).
+    private static let simpleAttack: [String: (base: Int, len: Int, active: ClosedRange<Int>, dmg: Int, vel: [Int])] = [
+        "Stander1": (0, 15, 2...7, 2, []),
+        "Tracer1": (0, 15, 2...7, 2, []),
+        "Disc1": (250, 41, 20...31, 2, [0, 0, 0, 1, 2, 0, 1, 0, 2, 1, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 4, 0, 0, 1, 1, 0, 2])]
+    private func stepSimpleAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        guard let a = Self.simpleAttack[enemies[i].kind] else { enemies[i].bs = 0; return }
+        enemies[i].bt += 1
+        let t = enemies[i].bt - 1
+        if t == 0 { enemies[i].node.facingLeft = dx < 0 }
+        enemies[i].fr = a.base + min(t, a.len - 1)
+        if t < a.vel.count, a.vel[t] != 0 {
+            let nx = enemies[i].x + CGFloat(a.vel[t]) * (enemies[i].node.facingLeft ? -1 : 1)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+        }
+        if a.active.contains(t) && abs(dx) < 50 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(a.dmg) }
+        if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
+    }
+
+    /// Condens attacks (docs/ENEMIES.md): frame = base + t for t < len, damage while lo < frame < hi (windows from the exe's scan sites,
+    /// which animation owns which window is inferred from the frame ranges). Choice, trigger distance and hit box are guesses.
+    private static let multiAttack: [String: [(base: Int, len: Int, win: [(lo: Int, hi: Int, dmg: Int)])]] = [
+        "Condens": [(668, 51, [(668, 700, 5)]),
+                    (121, 48, [(142, 145, 2)]),
+                    (196, 99, [(261, 277, 1)]),
+                    (402, 41, [(403, 412, 6), (412, 436, 6)]),
+                    (444, 131, [(455, 480, 3)]),
+                    (587, 80, [(644, 664, 5)])]]
+    private func stepMultiAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        guard let list = Self.multiAttack[enemies[i].kind], enemies[i].bs - 10 < list.count else { enemies[i].bs = 0; return }
+        let a = list[enemies[i].bs - 10]
+        enemies[i].bt += 1
+        let t = enemies[i].bt - 1
+        if t == 0 { enemies[i].node.facingLeft = dx < 0 }
+        let f = a.base + min(t, a.len - 1)
+        enemies[i].fr = f
+        for w in a.win where f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
+        if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
     }
 
     private func hurtPlayer(_ dmg: Int) {
