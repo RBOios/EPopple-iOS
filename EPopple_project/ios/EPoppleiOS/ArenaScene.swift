@@ -706,20 +706,25 @@ final class ArenaScene: SKScene {
 
     /// Condens attacks (docs/ENEMIES.md): frame = base + t for t < len, damage while lo < frame < hi (windows from the exe's scan sites,
     /// which animation owns which window is inferred from the frame ranges). Choice, trigger distance and hit box are guesses.
-    private static let multiAttack: [String: [(base: Int, len: Int, win: [(lo: Int, hi: Int, dmg: Int)])]] = [
-        "Condens": [(668, 51, [(668, 700, 5)]),
-                    (121, 48, [(142, 145, 2)]),
-                    (196, 99, [(261, 277, 1)]),
-                    (402, 41, [(403, 412, 6), (412, 436, 6)]),
-                    (444, 131, [(455, 480, 3)]),
-                    (587, 80, [(644, 664, 5)])]]
+    private static let multiAttack: [String: [(base: Int, len: Int, div: Int, win: [(lo: Int, hi: Int, dmg: Int)])]] = [
+        "Condens": [(668, 51, 1, [(668, 700, 5)]),
+                    (121, 48, 1, [(142, 145, 2)]),
+                    (196, 99, 1, [(261, 277, 1)]),
+                    (402, 41, 1, [(403, 412, 6), (412, 436, 6)]),
+                    (444, 131, 1, [(455, 480, 3)]),
+                    (587, 80, 1, [(644, 664, 5)])],
+        // Roach: state 9 (frame 827 + c/2, c = +0x8b per tick, scan while c/2 in 2...6, 8 dmg), the c-indexed attack (frame = c, 0...46,
+        // 4 dmg while c in 15...22) and the 838+t attack (8 dmg at t == 5; its length of 12 is inferred from the next frame base)
+        "Roach": [(827, 16, 2, [(828, 834, 8)]),
+                  (0, 47, 1, [(14, 23, 4)]),
+                  (838, 12, 1, [(842, 844, 8)])]]
     private func stepMultiAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
         guard let list = Self.multiAttack[enemies[i].kind], enemies[i].bs - 10 < list.count else { enemies[i].bs = 0; return }
         let a = list[enemies[i].bs - 10]
         enemies[i].bt += 1
         let t = enemies[i].bt - 1
         if t == 0 { enemies[i].node.facingLeft = dx < 0 }
-        let f = a.base + min(t, a.len - 1)
+        let f = a.base + min(t, a.len - 1) / max(1, a.div)
         enemies[i].fr = f
         for w in a.win where f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
         if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }

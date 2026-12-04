@@ -40,3 +40,10 @@ Arena v4.14: Stander1, Tracer1 and Disc1 use these attacks (2 damage per swing) 
 Animations (frame = base + t, `base,len`): 668,51 · 121,48 · 196,99 · 402,41 · 444,131 · 587,80 (+ walk 80,27). Damage windows (lo < frame < hi) at the scan calls: 668<f<700 → 5; 142<f<145 → 2 (two sites); 261<f<277 → 1; 403<f<412 → ? (unknown, assumed 6) and 412<f<436 → 6; 455<f<480 → 3 (+0xA035F → 6, window not decoded); 644<f<664 → 5. Which window belongs to which animation is inferred from the frame ranges.
 Trans1: the scan sites are inline (vtable setAttacked) with damage = [esi+0x8b] = 4 or 5 (set in the constructor: 0x4, 0x5, 0x4 branches), active when the attack value bit 2 ([esi+0x35] & 2) is set; frame windows not decoded. The contact guess of 4 stays.
 Arena v4.15: Condens picks one of the six animations when close; Trans1 unchanged.
+
+## Roach (process$:Roach @0xD8xxx; scanAttack @0xD9E70, type 0x0D, three attacks)
+Counter c = [esi+0x8b] (+1 per tick), t = [esi+0x43].
+- state 9: frame 827 + c/2, scan while c/2 in 2..6 → 8 damage; ends when c/2 > 7 → state 7 (13 if the target flag is set).
+- c-indexed attack: frame = c (0..46), scan while c in 15..22 → 4 damage, ends c > 46.
+- 838+t attack: frame 838 + t, 8 damage at t == 5 only, x velocity from [esi+0x47] (floor checked); length 12 inferred.
+Arena v4.17: Roach uses these three (no contact damage). Nut1 (10 / 4), Mouse (6 / 11 / 8 / 10), Snow (10 / 4 / 14) use the same style but are not decoded.

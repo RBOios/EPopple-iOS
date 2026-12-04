@@ -104,3 +104,6 @@ See ENEMIES.md.
 
 ## v4.16 – Boss 2 (Motor) stage
 Stage picker "Boss 2 (Motor)": MAPBOSS2 (512×384) with FLOORBS2 (walkable strip y 288–384). MotorBoss spawns at (246, 357) — the immediates of the ControlMotorBoss ctor (0xC1E40: x 0xF6, y 0x165, args 0x100/0x80/0xC8/0xA); the player starts at y 374 (initViewPlayerBoss2 0x344B0 uses y 0x176; x not decoded, 45 used). The exe's boss-stage camera is fixed (view origin 0,184). Killing the boss shows "STAGE CLEAR" and restarts after 8 s (the real end flow: BossStageOver flag → NextStage code is not decoded). The other boss stages (Boss1/3/4/Ock) need their bosses' AI first.
+
+## v4.17 – Roach attacks
+See ENEMIES.md.
