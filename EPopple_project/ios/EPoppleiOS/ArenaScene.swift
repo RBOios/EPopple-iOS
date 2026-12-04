@@ -273,7 +273,7 @@ final class ArenaScene: SKScene {
     }
 
     // NextStage codes (table at ds 0x32b0): 2 Stage0, 3 Stage1, 4 Stage2, 6 Stage3, 7 Stage4, 10 Stage6, 12 Stage7 (others are boss / event / warp screens not in the port)
-    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 10: "MAP006", 12: "MAP007"]
+    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 13: "MAPBOSS4", 15: "MAPOCK", 10: "MAP006", 12: "MAP007"]
     private static let gateTable = Library.load([String: [GateJSON]].self, "Data/_gates.json") ?? [:]
     private var arrivedFromCode = 0
     private var gateGrace = 0
@@ -296,10 +296,10 @@ final class ArenaScene: SKScene {
 
     /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
-    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330)]
+    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 500, 330, 80, 340), "MAPOCK": ("Ocking2", 350, 220, 60, 320)]
     private var bossClearTimer = 0
     /// Boss end flow (exe): Boss1 (BossEndControl 0x85780) -> NextStage 6 (Stage3), Boss3 (ControlEndBoss3 0xB7425) -> 7 (Stage4, start point 3), Boss2 -> 12 (Stage7).
-    private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007")]
+    private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007"), "MAPBOSS4": (13, "MAP006")]
     private func finishBoss() {
         guard let n = Self.bossNext[stage] else { reset(); return }
         arrivedFromCode = n.0; carry = true
@@ -759,6 +759,12 @@ final class ArenaScene: SKScene {
                   // #4 state 0x0B, frame 412 + t % 35, t 1...10, 8 dmg, 140 ticks; #5 state 0x12, frame 257 + t, t 48...53, 6 dmg, 114 ticks.
                   (412, 140, 1, 35, [(0, 11, 1008)]),
                   (257, 114, 1, 0, [(47, 54, 1006)])],
+        // Megatron (set MEGABOSS, HP 600, ctor 0xFB470): scanAttack/scanAttack2 call sites in process 0xFB830 with frame windows; the base frames come from
+        // the process frame expressions (1272, 1291, 1316, 2943). Lengths are the distance to the next base (guess). The real boxes come from the frame's attack part.
+        "Megatron": [(1272, 19, 1, 0, [(1277, 1286, 6)]),
+                     (1291, 25, 1, 0, [(1303, 1310, 6)]),
+                     (1316, 30, 1, 0, [(1332, 1339, 12)]),
+                     (2943, 24, 1, 0, [(2951, 2963, 10)])],
         "Snow": [(619, 67, 1, 0, [(638, 644, 10)]),
                  (688, 143, 1, 0, [(710, 716, 4), (720, 737, 4), (757, 772, 14)])]]
     private static let transFrames: [Int] = [64, 64, 65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 80, 81, 81, 82, 82, 83, 83, 84, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89]
@@ -778,7 +784,7 @@ final class ArenaScene: SKScene {
             }
         }
         enemies[i].fr = f
-        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" { lunge(i, frame: f, scale: 1) }
+        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
         for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg - 1000); break }
         for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
         if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
