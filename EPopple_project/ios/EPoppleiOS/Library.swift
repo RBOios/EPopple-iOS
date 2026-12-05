@@ -104,7 +104,7 @@ enum Library {
         if set.hasPrefix("CPULV") || set.hasPrefix("FANLV") {
             let key = "clean:" + rel + (hd ? ":hd" : "")
             if let c = cleanCache[key] { return c }
-            if let r = textureWithSize(rel), let cg = r.0.cgImage(), let out = stripHalo(cg) {
+            if let r = textureWithSize(rel), let out = stripHalo(r.0.cgImage()) {
                 let t = SKTexture(cgImage: out); t.filteringMode = .nearest
                 cleanCache[key] = (t, r.1)
                 return (t, r.1)
