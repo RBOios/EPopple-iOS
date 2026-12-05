@@ -175,3 +175,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - CI variant `slim` also drops `hd*.pack`.
 - v4.39: camera starts centred (Flat arena was shifted); translucent coloured glove rim made solid.
 - v4.40: Flat arena random pool no longer contains still boss dummies (Megatron/Motor/Ock/Cooler).
+- v4.41: CPU idle left hand (teal ball etc.) recoloured to the glove's hue so the pair matches.
