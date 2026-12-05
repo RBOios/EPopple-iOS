@@ -125,7 +125,7 @@ enum Library {
         var changed = false
         for i in stride(from: 0, to: buf.count, by: 4) {
             let a = buf[i + 3]
-            if a >= 90 && a <= 160 && buf[i] < 8 && buf[i + 1] < 8 && buf[i + 2] < 8 {   // premultiplied black, ~50% alpha
+            if a > 0 && a < 255 && buf[i] < 8 && buf[i + 1] < 8 && buf[i + 2] < 8 {   // any translucent black halo pixel (alpha 48..175 in the art)
                 buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0; buf[i + 3] = 0; changed = true
             }
         }
