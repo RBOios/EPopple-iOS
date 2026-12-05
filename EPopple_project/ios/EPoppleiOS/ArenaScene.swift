@@ -298,7 +298,7 @@ final class ArenaScene: SKScene {
 
     /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
-    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 500, 330, 80, 340), "MAPOCK": ("Ocking2", 350, 220, 60, 320)]
+    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 450, 330, 150, 340), "MAPOCK": ("Ocking2", 350, 220, 60, 320)]
     private var bossClearTimer = 0
     /// Boss end flow (exe): Boss1 (BossEndControl 0x85780) -> NextStage 6 (Stage3), Boss3 (ControlEndBoss3 0xB7425) -> 7 (Stage4, start point 3), Boss2 -> 12 (Stage7).
     private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007"), "MAPBOSS4": (13, "MAP006")]

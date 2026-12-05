@@ -161,3 +161,6 @@ Enter: real enemy with three attacks (Stage 7 has 15).
 
 ## v4.35
 Added docs/PLAYTEST.md (checklist of all guessed values).
+
+## v4.36
+Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera never reached the boss). Start (150,340), boss (450,330). All other boss start points verified inside their floors.
