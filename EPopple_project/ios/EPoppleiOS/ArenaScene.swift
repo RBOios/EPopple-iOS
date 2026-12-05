@@ -86,7 +86,7 @@ final class ArenaScene: SKScene {
     /// "" = flat arena; "MAP001".. = stage mode (scrolling map, FLOOR collision, spawn list).
     var stage = "" { didSet { if oldValue != stage { buildStage(); reset() } } }
 
-    private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int) }  // item(0 bomb | 1 mine, tick)
+    private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int) }  // item(0 bomb | 1 mine, tick)
     private struct HitboxFile: Codable {
         struct Box: Codable { let halfW: Int; let h: Int; let depth: Int? }
         let body: [String: Box]
@@ -106,6 +106,7 @@ final class ArenaScene: SKScene {
         var s60 = 0, s64 = 0   // exe ctor speeds (+0x60, +0x64)
         var bs = 0, bt = 0     // MotorBoss approximate AI: state (0 idle, 1 show, 2 walk, 3 attack) and tick
         var fr: Int? = nil     // frame override
+        var p2 = false         // Ock phase 2 (exe +0x84)
         var lift: CGFloat = 0  // Ock: height above the floor (exe z, +0x2d), drawn as a y offset
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80)]
@@ -150,6 +151,8 @@ final class ArenaScene: SKScene {
     // ItemPowerGlove1 -> inventory type 0x22 (power glove), ItemGod -> status object, +0x13e = 0x4b0 (1200 ticks) on the player
     private static let godTicks = 1200
     private var godTimer = 0
+    // heat gauge (exe: player +0x96 gauge 0..108, +0x9a pending delta, see docs/HEAT.md)
+    private var heat = 0, heatPending = 0, heatCool = 0
     private var speedMul: CGFloat = 1      // SpeedGlove1 / Roller1 (exe: inventory types 0x23 / 0x25; the speed factor is a guess)
     private var freezeTimer = 0            // TimeWatch1 (exe: player +0xf7 = 1000 ticks; "enemies frozen" is a guess)
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
@@ -353,7 +356,7 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { pHP = loadMaxHP(); godTimer = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
+        else { pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; pstate = .idle; score = 0; spawnTimer = 30
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
@@ -396,7 +399,7 @@ final class ArenaScene: SKScene {
             enemies[i].state = st
             enemies[i].stun = 10
             enemies[i].node.flash()
-            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) }
+            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) } }
         }
         if kind == 0 || any {
             let ring = SKShapeNode(circleOfRadius: kind == 0 ? 40 : 20)
@@ -434,6 +437,7 @@ final class ArenaScene: SKScene {
 
     private func startAttack(_ m: Int) {
         pstate = .attack(m, 0); queuedNext = false; hitThisAttack = []
+        heatPending += 1                                         // every attack start adds 1 (A_Stand/A_Walk/A_Run)
     }
 
     private func attackTable(_ m: Int) -> [Int] {
@@ -476,6 +480,7 @@ final class ArenaScene: SKScene {
         if glove { t += " glove" }
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
+        if heat > 0 { t += " HEAT \(heat)" }
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         hud.text = t
@@ -485,7 +490,11 @@ final class ArenaScene: SKScene {
         if invuln > 0 { invuln -= 1 }
         if godTimer > 0 { godTimer -= 1 }
         if freezeTimer > 0 { freezeTimer -= 1 }
+        // processHeatGauge: one unit per tick from the pending delta into the gauge, clamped 0..108
+        if heatPending > 0 { heat = min(108, heat + 1); heatPending -= 1 } else if heatPending < 0 { heat -= 1; heatPending += 1; if heat < 0 { heat = 0; heatPending = 0 } }
         switch pstate {
+        case .tired(let dur, let t):                              // A_Tired: 22-frame loop for 0x13a ticks, then back to stand
+            pstate = t >= dur ? .idle : .tired(dur, t + 1)
         case .dead: return
         case .hurt(let t):
             pstate = t >= 19 ? .idle : .hurt(t + 1)
@@ -505,9 +514,13 @@ final class ArenaScene: SKScene {
             if t < table.count, table[t] == 3 { applyPlayerHits(move: m) }
             let combo = chr?.attacks.count ?? 0
             if t + 1 >= attackEnd(m) {
-                if queuedNext && m < combo - 1 { startAttack(m + 1) } else { pstate = .idle }
+                if queuedNext && m < combo - 1 { startAttack(m + 1) } else if heat > 74 {
+                    // overheated at the end of a combo (A_Attack1 0x6496A): tired for 20 / 42 / 64 / 86 ticks by gauge tier
+                    pstate = .tired(heat > 102 ? 86 : (heat > 96 ? 64 : (heat > 80 ? 42 : 20)), 0)
+                } else { pstate = .idle }
             } else { pstate = .attack(m, t + 1) }
         case .idle:
+            heatCool += 1; if heatCool % 16 == 0 { heatPending -= 1 }   // standing/walking cools the gauge: -1 every 16 ticks
             if hypot(move.dx, move.dy) > 0.15 {
                 let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul))
                 let ny = py + move.dy * walkSpeed * speedMul * 0.6
@@ -540,13 +553,14 @@ final class ArenaScene: SKScene {
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
             guard abs(e.x - hx) <= b.hw + 12, abs(e.y - py) <= b.depth + 8, hy >= e.y - 24, hy <= e.y + b.h + 24 else { continue }
             hitThisAttack.insert(e.id)
+            heatPending += 1                                     // a connecting step adds 1 (A_Attack1/2/3)
             var st = enemies[i].state
             _ = Combat.hit(enemy: e.kind, state: &st, damage: dmg, attackType: mv.attackType, rng: &rng)
             enemies[i].state = st
             enemies[i].stun = 10
             enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
-            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) }
+            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) } }
         }
     }
 
@@ -832,6 +846,15 @@ final class ArenaScene: SKScene {
     }
 
     /// Ock volley (state 2, 0x1147D9): frame 802 + t % 64, a homing Miss is fired at t == 24, the state ends at t == 44 (+ a guessed 90 tick rest).
+    /// Ock does not die at HP 0 the first time: it enters the phase-2 transform (heals to 480); the second time it plays the defeat sequence.
+    private func ockIntercept(_ i: Int) -> Bool {
+        guard enemies[i].kind == "Ocking2" else { return false }
+        if enemies[i].bs >= 8 { enemies[i].state.hp = max(1, enemies[i].state.hp); return true }
+        enemies[i].state.hp = 1; enemies[i].bt = 0; enemies[i].stun = 0
+        if !enemies[i].p2 { enemies[i].p2 = true; enemies[i].bs = 8 } else { enemies[i].bs = 9 }
+        return true
+    }
+
     private func stepOckVolley(_ i: Int) {
         enemies[i].bt += 1
         let t = enemies[i].bt
@@ -849,14 +872,14 @@ final class ArenaScene: SKScene {
     private func stepOck(_ i: Int, dx: CGFloat, dy: CGFloat) {
         enemies[i].bt += 1
         let t = enemies[i].bt
-        let phase2 = enemies[i].state.hp <= 150                      // exe +0x84 (trigger not recovered)
+        let phase2 = enemies[i].p2                                    // exe +0x84, set by the transform state 0xc
         func go(_ s: Int) { enemies[i].bs = s; enemies[i].bt = 0 }
         func chase(_ vx: CGFloat, _ vy: CGFloat) {
             let nx = enemies[i].x + (abs(dx) > 2 ? (dx > 0 ? vx : -vx) : 0), ny = enemies[i].y + (abs(dy) > 2 ? (dy > 0 ? vy : -vy) : 0)
             if walkable(nx, enemies[i].y) { enemies[i].x = nx }
             if walkable(enemies[i].x, ny) { enemies[i].y = ny }
         }
-        if enemies[i].cooldown == 0 && enemies[i].lift < 30 && abs(dx) < 34 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead {
+        if enemies[i].bs < 8 && enemies[i].cooldown == 0 && enemies[i].lift < 30 && abs(dx) < 34 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead {
             enemies[i].cooldown = 45; hurtPlayer(18)                 // scanBodyAttack 18
         }
         switch enemies[i].bs {
@@ -877,7 +900,7 @@ final class ArenaScene: SKScene {
             if t > 109 { if Int.random(in: 0..<2, using: &rng) == 0 { go(4) } else { go(1) } }
         case 4:                                                       // rest (exe state 4): frame 0x1fc + t/2, regains 1 HP every 16 ticks (7 in phase 2)
             enemies[i].fr = 508 + t / 2
-            if t % (phase2 ? 7 : 16) == 0 { enemies[i].state.hp = min(300, enemies[i].state.hp + 1) }
+            if t % (phase2 ? 7 : 16) == 0 { enemies[i].state.hp = min(phase2 ? 480 : 300, enemies[i].state.hp + 1) }
             if t / 2 > 98 { let r = Int.random(in: 0..<8, using: &rng); if phase2 && r != 0 { go(1) } else { go(5) } }
         case 5:                                                       // land (exe state 8): frame 0x602 + t%57, 71 ticks
             enemies[i].fr = 1538 + t % 57
@@ -886,6 +909,23 @@ final class ArenaScene: SKScene {
             enemies[i].fr = 1505 + min(t, 18)
             enemies[i].lift = max(0, 80 - CGFloat(t) * 80 / 18)
             if t > 18 { enemies[i].lift = 0; if Int.random(in: 0..<2, using: &rng) == 0 { go(7) } else { go(0) } }
+        case 8:                                                       // phase 2 transform (exe state 0xc): frame 0x6ab + t, HP +3 every 2 ticks up to 0x1e0, 371 ticks
+            enemies[i].fr = 1707 + min(t, 370)
+            if t % 2 == 0 { enemies[i].state.hp = min(480, enemies[i].state.hp + 3) }
+            if t > 370 { go(6) }
+        case 9:                                                       // defeat spin (exe 0x12): frame 0x363 + t for 329 ticks
+            enemies[i].fr = 867 + min(t, 329)
+            if t > 329 { go(10) }
+        case 10:                                                      // fall (exe 0x21): frame 0x4ae, z -= t each tick until it lands
+            enemies[i].fr = 1198
+            enemies[i].lift = max(0, enemies[i].lift - CGFloat(t))
+            if enemies[i].lift <= 0 { go(11) }
+        case 11:                                                      // after landing (exe 0x14): frame 0x4ae + t for 69 ticks
+            enemies[i].fr = 1198 + min(t, 68)
+            if t > 69 { go(12) }
+        case 12:                                                      // fade out (exe 0x15): 100 ticks
+            enemies[i].node.alpha = max(0, CGFloat(100 - t) / 100)
+            if t > 99 { enemies[i].dead = true; enemies[i].dying = 1; score += 1 }
         default:                                                      // ground attack (exe state 3): frame 0x87f + t (phase 2: 0x81f + t), shot at t == 42 (guessed shock 14)
             enemies[i].fr = (phase2 ? 2079 : 2175) + min(t, 53)
             if t == 42 && abs(dx) < 90 && abs(dy) < 20 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(14) }
@@ -955,6 +995,7 @@ final class ArenaScene: SKScene {
         case .idle: player.show(walkTick > 0 ? c.walkBase + (walkTick / 2) % max(1, c.walkMod) : c.idle)
         case .attack(let m, let t): player.show(attackFrame(m, t))
         case .hurt(let t): player.show(c.hurtBase + min(t, 19))
+        case .tired(_, let t): player.show((character == "FAN" ? 353 : 348) + t % 22)
         case .item(let k, let t): if let a = Self.useAnim[character]?[k] { player.show(a.base + t) }
         case .dead: player.show(c.deadFrame)
         }

@@ -179,3 +179,6 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.42: Megatron gets its remaining two scan attacks (6 attacks total).
 - v4.43: SpeedGlove1, Roller1, JumpShoes, TimeWatch1 items spawn and can be picked up (guessed effects, see PLAYTEST.md).
 - v4.44: Ock gets the real frame loop (idle/fly/volley/taunt/rest+regen/land/drop/slam).
+- v4.45: Ock phase-2 transform (heals to 480) and defeat sequence (spin, fall, victory pause, fade).
+- v4.46 (docs only): HEAT.md - heat gauge mechanic found, not ported.
+- v4.47: heat gauge + A_Tired (fatigue after overheated combos).
