@@ -34,7 +34,7 @@ enum Library {
         return FileManager.default.fileExists(atPath: g.path) ? g : base.appendingPathComponent("Resources", isDirectory: true)
     }()
 
-    /// Single-file archives (tools/make_pack.py): game.pack = everything except HD, hd.pack = HD/. Loose files are the fallback.
+    /// Archives (tools/make_pack.py): gameN.pack = everything except HD, hdN.pack = HD/. Loose files are the fallback.
     final class Pack {
         private let blob: Data
         private(set) var index: [String: (off: Int, len: Int)] = [:]
@@ -57,7 +57,11 @@ enum Library {
             return blob.subdata(in: (blob.startIndex + e.off)..<(blob.startIndex + e.off + e.len))
         }
     }
-    private static let packs: [Pack] = ["game.pack", "hd.pack"].compactMap { Pack(url: root.appendingPathComponent($0)) }
+    /// Every *.pack in the data folder (game1.pack, game2.pack, ..., hd1.pack, ...); split so each file stays under GitHub's 25 MB web-upload limit.
+    private static let packs: [Pack] = {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter { $0.hasSuffix(".pack") }.sorted()
+        return names.compactMap { Pack(url: root.appendingPathComponent($0)) }
+    }()
 
     /// Bytes of a resource by path relative to the data folder (pack first, then loose file).
     static func data(_ relPath: String) -> Data? {

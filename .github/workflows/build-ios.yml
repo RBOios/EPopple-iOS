@@ -24,7 +24,7 @@ jobs:
       - name: Trim resources (variant)
         run: |
           cd ios/Resources
-          if [ "${{ github.event.inputs.variant }}" = "slim" ] || [ "${{ github.event.inputs.variant }}" = "tiny" ]; then rm -rf HD hd.pack; fi
+          if [ "${{ github.event.inputs.variant }}" = "slim" ] || [ "${{ github.event.inputs.variant }}" = "tiny" ]; then rm -rf HD hd*.pack; fi
           if [ "${{ github.event.inputs.variant }}" = "tiny" ]; then rm -rf Sprites; fi
           echo "files in Resources: $(find . -type f | wc -l)"
       - name: Rename Resources -> GameData (a root-level "Resources" folder breaks the bundle ID lookup)
