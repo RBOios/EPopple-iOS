@@ -182,3 +182,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.45: Ock phase-2 transform (heals to 480) and defeat sequence (spin, fall, victory pause, fade).
 - v4.46 (docs only): HEAT.md - heat gauge mechanic found, not ported.
 - v4.47: heat gauge + A_Tired (fatigue after overheated combos).
+- v4.48: DiskSaw floor trap (MAP002).

@@ -252,7 +252,50 @@ final class ArenaScene: SKScene {
             .map { (cls: $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp) }
     }
 
+    // DiskSaw floor trap (exe 0x379F0 ctor / 0x37A60 process / 0x37BC0 scan; set KEY2X, frames 0xa2e..0xa44). Cycle: hidden (wait) -> emerge (frames 0xa2e+t/div,
+    // dangerous from 0xa33) -> spin (0xa38 + t/4 % 3) -> retract (0xa3b+t/div, dangerous until 0xa40). Contact box x +-10, depth ~ -6..+10, damage call with arg 4.
+    // The three ctor timings (wait/spin/anim divisor) are not in the spawn data: 90 / 90 / 3 are guesses, as is the damage value.
+    private struct Saw { let x: CGFloat, y: CGFloat; let node: ActorNode; var state = 0; var t = 0; var phase = 0 }
+    private var saws: [Saw] = []
+    private func rebuildSaws() {
+        for sw in saws { sw.node.removeFromParent() }
+        saws = []
+        guard inStage else { return }
+        for (k, sp) in Library.spawns(stage).enumerated() where sp.cls == "DiskSaw" {
+            let n = ActorNode(set: "KEY2X"); n.show(0xa2e)
+            let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
+            n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y; addChild(n)
+            saws.append(Saw(x: x, y: y, node: n, phase: (k * 23) % 90))   // stagger the traps (the exe starts them all at 0; kept off-sync so rows are not all up together)
+        }
+    }
+
+    private func stepSaws() {
+        for i in saws.indices {
+            saws[i].t += 1
+            let t = saws[i].t
+            var dangerous = false
+            switch saws[i].state {
+            case 0:
+                saws[i].node.show(0xa2e)
+                if t + saws[i].phase > 90 { saws[i].state = 1; saws[i].t = 0; saws[i].phase = 0 }
+            case 1:
+                let f = 0xa2e + t / 3
+                saws[i].node.show(min(f, 0xa38)); dangerous = f > 0xa32
+                if f >= 0xa38 { saws[i].state = 2; saws[i].t = 0 }
+            case 2:
+                saws[i].node.show(0xa38 + (t / 4) % 3); dangerous = true
+                if t > 90 { saws[i].state = 3; saws[i].t = 0 }
+            default:
+                let f = 0xa3b + t / 3
+                saws[i].node.show(min(f, 0xa44)); dangerous = f < 0xa40
+                if f >= 0xa44 { saws[i].state = 0; saws[i].t = 0 }
+            }
+            if dangerous && !playerDead && invuln == 0 && godTimer == 0 && abs(px - saws[i].x) < 18 && abs(py - saws[i].y) < 10 { hurtPlayer(5) }
+        }
+    }
+
     private func rebuildItems() {
+        rebuildSaws()
         for it in items { it.node?.removeFromParent() }
         items = []
         guard inStage else { return }
@@ -471,7 +514,7 @@ final class ArenaScene: SKScene {
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
             if bossClearTimer > 240 { finishBoss() }
-        } else if inStage { stageSpawn(); stepItems(); stepGates() }
+        } else if inStage { stageSpawn(); stepItems(); stepSaws(); stepGates() }
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         refreshPlayer()
         updateDebug()

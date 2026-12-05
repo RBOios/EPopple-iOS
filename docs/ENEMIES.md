@@ -84,3 +84,6 @@ HP 200 (ctor 0xF78A0; spawn args: x, y, ecx 70..120 and stack[0] 50..90 are per-
 | 2 | 1069 | t > 28 | 1079 < f < 1097 | 10 |
 | 3 | 1100 | t > 71 | 1107 < f < 1116 and 1119 < f < 1164 | 4 |
 State 6 is the hurt state (remembers the previous state in +0x83); scanThunderAttack (0xFAC30) / scanThrowAttacked (0xFAFA0) are for the thunder / throw interactions. Arena: Enter is no longer a static dummy; it walks (frames 0..29, guessed) and uses the three attacks. The per-instance ranges, the thrown projectile and thunder are not ported.
+
+## DiskSaw (v4.48, floor trap, 7 in MAP002)
+Ctor 0x379F0 (x, y, z, wait +0x22, spin +0x1e, anim divisor +0x26), process 0x37A60, scan 0x37BC0, sprite set KEY2X frames 0xa2e..0xa44. Hidden until the wait (+0x22) elapses (frame 0xa2e); emerge frames 0xa2e + t/div, dangerous from frame 0xa33; spin frames 0xa38 + (t/4)%3 for +0x1e ticks (dangerous); retract frames 0xa3b + t/div, dangerous while the frame is below 0xa40. Contact box |dx| < 10 (+ the player's half width), depth -6..+10, hits through the player's vtable slot 3 with argument 4. The spawn list does not carry wait/spin/div, so the port uses 90 / 90 / 3 and damage 5 (all guesses) and staggers the start phase.
