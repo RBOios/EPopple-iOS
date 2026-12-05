@@ -169,7 +169,8 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - Player parts: stripped the 50%-black rectangular halo (CPU/FAN part 174) that looked like a broken fist on bright Boss 4 floor.
 
 ## v4.38 – single-file resource packs
-- `tools/make_pack.py Resources --out Resources --verify` builds `game.pack` (all but HD, ~26 MB) and `hd.pack` (HD only, ~18 MB).
+- `tools/make_pack.py Resources --out Resources --verify` builds `game1.pack…` (all but HD) and `hd1.pack…` (HD only), each ≤20 MB (GitHub web upload limit is 25 MB).
 - `Library.data(rel)` reads from the packs first and from loose files second, so both layouts work. Images, JSON, Floor DAT and audio all go through it.
 - With the packs in `Resources/`, delete the loose `Sprites/ HD/ Stages/ Effects/ Floor/ Audio/ Data/` folders: the CI copy step then handles 2 files instead of ~32k.
-- CI variant `slim` also drops `hd.pack`.
+- CI variant `slim` also drops `hd*.pack`.
+- v4.39: camera starts centred (Flat arena was shifted); translucent coloured glove rim made solid.

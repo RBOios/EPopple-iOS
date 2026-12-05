@@ -182,6 +182,7 @@ final class ArenaScene: SKScene {
         floor.fillColor = SKColor(white: 0.25, alpha: 1); floor.strokeColor = .clear; floor.zPosition = -10
         addChild(floor); arenaFloor = floor
         addChild(cam); camera = cam
+        cam.position = CGPoint(x: size.width / 2, y: size.height / 2)   // flat arena at launch used to render with the camera at (0,0)
         hud.removeFromParent(); cam.addChild(hud)
         hud.position = CGPoint(x: -size.width / 2 + 8, y: size.height / 2 - 18)
         buildPool()

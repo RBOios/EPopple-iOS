@@ -138,7 +138,7 @@ enum Library {
     static func partTexture(set: String, index: Int) -> (SKTexture, CGSize)? {
         let rel = "Sprites/\(set)/\(set)_" + String(format: "%04d", index) + ".png"
         // Player sets: part 174 (glove) carries a rectangular 50%-black halo that shows as a broken
-        // box on bright backgrounds (Boss 4). Strip those halo pixels once and cache the result.
+        // box on bright backgrounds (Boss 4). Strip those halo pixels (and solidify translucent coloured rims) once and cache the result.
         if set.hasPrefix("CPULV") || set.hasPrefix("FANLV") {
             let key = "clean:" + rel + (hd ? ":hd" : "")
             if let c = cleanCache[key] { return c }
@@ -162,10 +162,16 @@ enum Library {
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         var changed = false
         for i in stride(from: 0, to: buf.count, by: 4) {
-            let a = buf[i + 3]
-            if a > 0 && a < 255 && buf[i] < 8 && buf[i + 1] < 8 && buf[i + 2] < 8 {   // any translucent black halo pixel (alpha 48..175 in the art)
-                buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0; buf[i + 3] = 0; changed = true
+            let a = Int(buf[i + 3])
+            guard a > 0 && a < 255 else { continue }
+            if buf[i] < 8 && buf[i + 1] < 8 && buf[i + 2] < 8 {
+                buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0; buf[i + 3] = 0   // translucent black halo/shadow: drop
+            } else {
+                // translucent coloured edge (the red glove's anti-aliased rim): make it solid so it does not look dotted/pink
+                for k in 0..<3 { buf[i + k] = UInt8(min(255, Int(buf[i + k]) * 255 / a)) }
+                buf[i + 3] = 255
             }
+            changed = true
         }
         return changed ? ctx.makeImage() : cg
     }
