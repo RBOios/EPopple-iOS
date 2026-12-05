@@ -1,29 +1,86 @@
-# 적 능력치 (생성자에서 복원)
+# Enemy behaviour read from the exe
 
-`setAttacked`가 `[this+0x3a] -= 받은 피해`를 하므로 `+0x3a`는 **HP**. `+0x53`은 HP와 비례하는 소형 정수(1~8)로 의미 미확정(점수/아이템 드롭 등급 추정). Stander1은 `+0x89`(마지막 인자 a)가 1이면 강화형(HP 60, 피격 반응 6/10, `+0x53`=3), 0이면 일반형(HP 16, 반응 2/4, `+0x53`=1).
+## Speeds (chase state)
+vx = ±(+0x60)·4/256, vy = ±(+0x64)·2/256 px/tick (+0x60/+0x64 from ctor args or immediates). See ARENA.md v4.9.
 
-| 클래스 | 생성자 | HP | +0x53 |
+## Monitor (process$:Monitor @0xDFB90, compare-chain dispatch on +0x42)
+Dispatch targets: 1→0xDFC37, 3→0xDFD4C, 4→0xE02B0, 6→0xE0420, 7→0xE0394, 8→0xE04D0, 9→0xE05FC, 0x1E→0xE0009, 0x1F→0xDFDDB, 0x21→0xE03CF, 0x32→0xE0C95 (0x34 = death), others 0x33–0x4B tail branches.
+**State 9 = attack** (frame 403 + t, +0x35 = 0x11, t = +0x43, ends after t > 89 → state 2):
+- x velocity per tick = (signed byte at table(ds 0x7980)[frame*7+5]) << 8, sign flipped when facing left (a lunge); each step tests the floor via 0x17d40/0x18090/0x18120 and zeroes the velocity when blocked.
+- hit scan A while 19 < t < 33: **8 damage**, hit type 0x0d, box from the frame's hit data (table ds 0x79c8);
+- hit scan B while 55 < t < 59: **12 damage**.
+Both call the target's setAttacked (vtable +0x0c) with edx = damage and set target[+0x57] = 1.
+Other states (2 = chase/idle, 3/4/6/7/8 = turns/short moves, 0x1E/0x1F/0x21 = variants, 0x32 = hurt/guard) not decoded. The Arena implements only the attack (stationary, no lunge) after a guessed trigger distance (reach+70) and a 60-tick rest.
+Piano (process$:Piano @0xDC770, 2649 lines): not read yet.
+
+## Piano (process$:Piano @0xDC770, compare-chain dispatch; scanAttack$:Piano @0xDF0B0 called as scanAttack(dmg=edx, type=ebx, flag=ecx))
+Attack states (frame = base + t, t = +0x43; +0x85 = "already hit" flag, so a swing lands once):
+| state | handler | frame base | ends | hit window (frame) | damage |
+|---|---|---|---|---|---|
+| 0x14 | 0xDD32C | 0x196 (406) | t > 26 → 0x1E (return 0x14) | 0x19A < f < 0x1A6 | 8 (types 0x0D, and 0x0B for an airborne target) |
+| 0x15 | 0xDD48A | 0x1B3 (435) | t > 51 → 0x1E | 0x1B8 < f < 0x1C0 and 0x1C7 < f < 0x1D3 | 12 |
+| 0x16 | 0xDD5BF | 0x1E9 (489) | t > 109 | 0x20B < f < 0x249 | 12 |
+State 0x15 also moves with a per-frame x velocity from the frame table (ds 0x7984 +5, <<8). The second scan type (0x0B) is used when the target is airborne ([target+0x40] == 1). What triggers each attack (the idle/chase states 1, 4, 0xD, 0x10, 0x1E, …) is not read yet.
+Arena (v4.12): Piano picks one of the three attacks at random when near the player, stationary, 60-tick rest.
+
+## Attack lunge velocity (read from data)
+The per-frame table the attack states read (ds 0x7980 for Monitor, 0x7984 for Piano, 0x799c/0x79c8 for Motor) is the set's own MFM frame-record array: 7 bytes per frame = [part count][u16 first part][4 extra bytes]. Byte +5 (JSON `e[2]`, signed) is the x velocity in px per tick (the exe shifts it <<8 into the 24.8 fixed-point velocity) and is mirrored when facing left; byte +6 (`e[3]`) is a z delta used by jump states.
+Examples: MONITORX frames 422-436 move 3-8 px/tick and 453-463 up to 5 px/tick (t = 19-33 / 50-60, right around the two hit windows); PIANOX attacks lunge 1-8 px/tick (e.g. frames 437-448, 465-475).
+Arena v4.13: Monitor and Piano attacks use this lunge (floor-checked); they face the player only when the attack starts.
+
+## Stander1 / Tracer1 / Disc1 (read)
+All three attack through scanAttack(dmg = **2**, type 0x0D, or 0x0B when the target is airborne), only while the actor's attack value (+0x35) is 3 and the "already hit" flag (+0x87) is 0.
+- **Stander1** (process @0x16.. , scanAttack @0x1BD40): attack state: frame = counter (+0x92) for counter 0..14, attack value = byte table ds 0x14B8 = [1,1,3,3,3,3,3,3,1,1,1,1,1,1,1] → live for counter 2..7; after counter > 14 → state 0x1E (return 0x14). Walk frames 314 + t%26.
+- **Tracer1**: same table and shape with counter +0x91.
+- **Disc1**: frame = 250 + t (t = +0x43), live for t 20..31 (byte table ds 0x209C, stride 2), ends at t > 40; per-tick x velocity word table ds 0x2048 (px/tick, <<8 in the exe): 0,0,0,1,2,0,1,0,2,1,2,0,1,0×19(…),1,0,4,0,0,1,1,0,2.
+Not read: what starts these attacks (distance/state checks), and the other states (hurt, death, spawn). Trans1/Condens/Roach/Nut1/Mouse/Snow/WalkBomb damages from the scan call sites: Roach 8/4/8, Nut1 10/4, Mouse 6/11/8/10, Snow 10/4/14, Condens 5/2/1/6/3, WalkBomb 13 (explosion type), Trans1 via vtable. Their windows are not decoded yet.
+Arena v4.14: Stander1, Tracer1 and Disc1 use these attacks (2 damage per swing) instead of contact damage; the trigger distance (|dx| < hw+14), rest time and hit box (50×14) are guesses.
+
+## Condens (scanAttack sites in process @0x8ED40; frame bases from enemy_states.json)
+Animations (frame = base + t, `base,len`): 668,51 · 121,48 · 196,99 · 402,41 · 444,131 · 587,80 (+ walk 80,27). Damage windows (lo < frame < hi) at the scan calls: 668<f<700 → 5; 142<f<145 → 2 (two sites); 261<f<277 → 1; 403<f<412 → ? (unknown, assumed 6) and 412<f<436 → 6; 455<f<480 → 3 (+0xA035F → 6, window not decoded); 644<f<664 → 5. Which window belongs to which animation is inferred from the frame ranges.
+Trans1: the scan sites are inline (vtable setAttacked) with damage = [esi+0x8b] = 4 or 5 (set in the constructor: 0x4, 0x5, 0x4 branches), active when the attack value bit 2 ([esi+0x35] & 2) is set; frame windows not decoded. The contact guess of 4 stays.
+Arena v4.15: Condens picks one of the six animations when close; Trans1 unchanged.
+
+## Roach (process$:Roach @0xD8xxx; scanAttack @0xD9E70, type 0x0D, three attacks)
+Counter c = [esi+0x8b] (+1 per tick), t = [esi+0x43].
+- state 9: frame 827 + c/2, scan while c/2 in 2..6 → 8 damage; ends when c/2 > 7 → state 7 (13 if the target flag is set).
+- c-indexed attack: frame = c (0..46), scan while c in 15..22 → 4 damage, ends c > 46.
+- 838+t attack: frame 838 + t, 8 damage at t == 5 only, x velocity from [esi+0x47] (floor checked); length 12 inferred.
+Arena v4.17: Roach uses these three (no contact damage). Nut1 (10 / 4), Mouse (6 / 11 / 8 / 10), Snow (10 / 4 / 14) use the same style but are not decoded.
+
+## Nut1 (scanAttack @0xA8F20, type 0x0D; "already hit" flag +0x85)
+- Attack A (state at 0xA78A1): frame 590 + t, t = +0x43 (0..82), attack-value table ds 0x5228 = 1 for t < 50, 3 for t 50..83 → 10 damage once per swing; x velocity = signed frame byte e[2] << 9 (2 px per unit; negated when facing left).
+- Attack B (0xA7B25): frame 680 + t, ends t > 80; table ds 0x527c = 3 for t 50..79 and additionally 716 < frame < 741 (frames 730..740) → 4 damage.
+Arena v4.18: Nut1 uses both (with the lunge, scale 2).
+
+## Mouse (v4.19)
+Counter `+0x84` ticks up each frame; animation frame = base + counter % mod.
+| Attack | base | mod | ends at counter | damage |
+|---|---|---|---|---|
+| 1 | 441 | 54 | 19 | 6 on every new frame (type 0x0D) |
+| 2 | 580 | 52 | 111 (guess: 2 loops) | 11 while 611<f<614 |
+| 3 | 640 | 89 | 89 | 8 for 652<f<700 (type 0x0B), 10 for 700<f<708 |
+Guessed: attack 2 length, hit box 70x14.
+
+## Snow (v4.20)
+Frame = base + tick (+0x43); lunge velocity = frame record e[2] (<<8, scale 1). Hit sets a 4-tick (8 for the 14-dmg hit) re-hit delay.
+| Attack | base | ends at tick | damage windows |
 |---|---|---|---|
-| Disc1 | (iiiiiii) | 24 | 1 |
-| Condens | (iiaiiiii) | 32 | 2 |
-| Tracer1 | (iiiiiii) | 32 | 2 |
-| Bolt1 | (iiiiiii) | 40 | 2 |
-| HighQuality | (iiiiiii) | 40 |  |
-| Monitor | (iiii) | 60 | 3 |
-| Roach | (iiiaaia) | 60 | 3 |
-| Stander1 | (iiiiiiia) | 60 / 16 | 3 / 1 |
-| WalkBomb | (iiiiaa) | 60 | 2 |
-| Snow | (iiiiiiiaa) | 86 | 3 |
-| Trans1 | (iiiiaaiiiaaa) | 40 / 90 / 64 | 2 / 4 / 3 |
-| Nut1 | (iiiiiii) | 94 | 4 |
-| Key2 | (iiiia) | 115 | 4 |
-| Boss1 | (iiii) | 120 |  |
-| Piano | (iiiiiii) | 130 | 5 |
-| Motor | (iiaiiiiia) | 147 / 100 | 6 / 4 |
-| Mouse | (iiaiiiii) | 180 | 7 |
-| Enter | (iiiiiii) | 200 | 8 |
-| Ocking | (iii) | 300 |  |
-| MotorBoss | (iiiiiii) | 360 |  |
-| MegatronBoss | (iiiiiii) | 600 |  |
+| 1 | 619 | 66 | 10 for 638<f<644 (once) |
+| 2 | 688 | 142 | 4 for 710<f<716, 4 for 720<f<737, 14 for 757<f<772 |
+Not yet ported: Snow's other states (0x14-0x16, 0x32-0x36, 0x51) — movement/idle variants.
 
-여러 값은 생성자 안의 분기(변종·모드)별 값이다. 분기 조건은 클래스마다 달라 순서만 기록. 보스 일부(Boss1=120, MotorBoss=360, MegatronBoss=600, Ocking=300)는 생성자 상수. 플레이어가 주는 피해량(`setAttacked`의 dl)과 Boss2/3/4, 스테이지6 적은 미추출.
+## Trans1 (v4.21)
+Attack state (code 0x20F84): per-tick DS tables of 42 entries — frame (0x1c1c: 64,64,65,65…89,89), attack value (0x1c48: 3 for t=15..25, else 1) and x speed (0x1c74: 1 px at t=12,13,28,32,34,36,38, <<8, mirrored by facing). Hit when attack value & 2 and boxes overlap (frame part box via table 0x79c8); damage [+0x8b] = 4 (5 in one constructor branch). State ends when t > 40; a hit sets a 14-tick stun flag. Arena: one attack, frames 73..81 within 70×14, 4 dmg.
+
+## WalkBomb (v4.22)
+State 10 (code 0xF2131, attack value 4): spawns blast effect 0x11 and deals 13 damage once to targets with |dx| < w+30 and |dy| < ~20+h. Fuse states 3..5 use frames 0x32f+t / 0x37d+t (45 ticks to spawn effect 0x47, 76 ticks total). Arena: death of a WalkBomb deals 13 to the player within 44×30 (guess). Fuse/self-detonation not ported. HighQuality: no scanAttack call found (attack value 4 states only) — still unresolved.
+
+## Enter (v4.34, set ENTERKEX)
+HP 200 (ctor 0xF78A0; spawn args: x, y, ecx 70..120 and stack[0] 50..90 are per-instance ranges, 15 spawns on MAP007). `process$:Enter` (0xF7BC0, 10.7 KB) has three attack states (frame = base + tick, scanAttack 0x10A930 with type 0x0D):
+| attack | base | ends | window | dmg |
+|---|---|---|---|---|
+| 1 | 1034 | t > 32 | 1050 < f < 1061 | 10 |
+| 2 | 1069 | t > 28 | 1079 < f < 1097 | 10 |
+| 3 | 1100 | t > 71 | 1107 < f < 1116 and 1119 < f < 1164 | 4 |
+State 6 is the hurt state (remembers the previous state in +0x83); scanThunderAttack (0xFAC30) / scanThrowAttacked (0xFAFA0) are for the thunder / throw interactions. Arena: Enter is no longer a static dummy; it walks (frames 0..29, guessed) and uses the three attacks. The per-instance ranges, the thrown projectile and thunder are not ported.

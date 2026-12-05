@@ -126,6 +126,7 @@ final class ArenaScene: SKScene {
     private var pstate: PState = .idle
     private var queuedNext = false
     private var hitThisAttack = Set<Int>()   // enemy ids already hit by the current swing
+    private var coolerSeen = false
     private var px: CGFloat = 120, py: CGFloat = 110
     private var pHP = 50, maxHP = 50
     private var invuln = 0
@@ -159,6 +160,8 @@ final class ArenaScene: SKScene {
         "FAN": [(1618, 27, 46), (1720, 20, 33)]]
     private struct Planted { let node: ActorNode; var x: CGFloat; let y: CGFloat; var t: Int; let kind: Int; let dir: CGFloat }
     private var planted: [Planted] = []
+    private struct Missile { var node: SKShapeNode; var x: CGFloat, y: CGFloat; var vx: CGFloat, vy: CGFloat; var ex: Int, ey: Int; var t = 0 }
+    private var missiles: [Missile] = []
     private var items: [(cls: String, x: CGFloat, y: CGFloat, node: ActorNode?, n: Int)] = []
     private var inStage: Bool { floorMap != nil }
     private var worldW: CGFloat { inStage ? mapW : size.width }
@@ -272,7 +275,7 @@ final class ArenaScene: SKScene {
     }
 
     // NextStage codes (table at ds 0x32b0): 2 Stage0, 3 Stage1, 4 Stage2, 6 Stage3, 7 Stage4, 10 Stage6, 12 Stage7 (others are boss / event / warp screens not in the port)
-    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 6: "MAP003", 7: "MAP004", 10: "MAP006", 12: "MAP007"]
+    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 13: "MAPBOSS4", 15: "MAPOCK", 10: "MAP006", 12: "MAP007"]
     private static let gateTable = Library.load([String: [GateJSON]].self, "Data/_gates.json") ?? [:]
     private var arrivedFromCode = 0
     private var gateGrace = 0
@@ -295,8 +298,16 @@ final class ArenaScene: SKScene {
 
     /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
-    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374)]
+    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 450, 330, 150, 340), "MAPOCK": ("Ocking2", 350, 220, 60, 320)]
     private var bossClearTimer = 0
+    /// Boss end flow (exe): Boss1 (BossEndControl 0x85780) -> NextStage 6 (Stage3), Boss3 (ControlEndBoss3 0xB7425) -> 7 (Stage4, start point 3), Boss2 -> 12 (Stage7).
+    private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007"), "MAPBOSS4": (13, "MAP006")]
+    private func finishBoss() {
+        guard let n = Self.bossNext[stage] else { reset(); return }
+        arrivedFromCode = n.0; carry = true
+        stage = n.1
+        onStageChange?(n.1)
+    }
     private func stageStart() -> CGPoint {
         if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
         // arrive at the gate of the new stage that leads back to the stage we came from
@@ -306,11 +317,13 @@ final class ArenaScene: SKScene {
         if let g = Library.spawns(stage).first(where: { $0.cls == "StageGate" }) {
             return CGPoint(x: CGFloat(g.x) + 40, y: sceneY(CGFloat(g.y)))
         }
+        if stage == "MAPBOSS3" { return CGPoint(x: 45, y: sceneY(260)) }   // Boss 3 corridor: no gate, start at the left end
         return CGPoint(x: 120, y: sceneY(mapH - 100))
     }
 
     func reset() {
         for e in enemies { e.node.removeFromParent() }
+        for m in missiles { m.node.removeFromParent() }; missiles = []
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
@@ -321,6 +334,15 @@ final class ArenaScene: SKScene {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
             let sv = speeds(b.kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        }
+        coolerSeen = false
+        if inStage, stage == "MAPBOSS3", let k = cfg?.enemies["Cooler"] {
+            coolerSeen = true
+            // Boss 3: three Coolers (ds ctor args: x, y-8, HP 240/240/125) sit on the fans painted into the background; sprites are not ported, the nodes are hidden.
+            for (cx, cy, chp) in [(1652, 181, 240), (1692, 227, 240), (1678, 206, 125)] as [(CGFloat, CGFloat, Int)] {
+                let node = ActorNode(set: k.set); addChild(node); node.isHidden = true; nextID += 1
+                enemies.append(Enemy(id: nextID, kind: "Cooler", node: node, state: Combat.State(hp: chp), x: cx, y: sceneY(cy), strong: false))
+            }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
         else { pHP = loadMaxHP(); godTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
@@ -366,7 +388,7 @@ final class ArenaScene: SKScene {
             enemies[i].state = st
             enemies[i].stun = 10
             enemies[i].node.flash()
-            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1 }
+            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) }
         }
         if kind == 0 || any {
             let ring = SKShapeNode(circleOfRadius: kind == 0 ? 40 : 20)
@@ -432,10 +454,11 @@ final class ArenaScene: SKScene {
         stepPlayer()
         stepEnemies()
         spawnTimer -= 1
-        stepPlanted()
+        stepPlanted(); stepMissiles()
+        if inStage, stage == "MAPBOSS3" { stepCoolers() }
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
-            if bossClearTimer > 240 { reset() }
+            if bossClearTimer > 240 { finishBoss() }
         } else if inStage { stageSpawn(); stepItems(); stepGates() }
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         refreshPlayer()
@@ -512,7 +535,7 @@ final class ArenaScene: SKScene {
             enemies[i].stun = 10
             enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
-            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1 }
+            if st.hp <= 0 { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) }
         }
     }
 
@@ -527,6 +550,10 @@ final class ArenaScene: SKScene {
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
             if enemies[i].kind == "MotorBoss" { stepMotor(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Ocking2" {
+                if enemies[i].bs == 1 { stepOckVolley(i); continue }
+                if enemies[i].cooldown == 0 && abs(dx) < 320 { enemies[i].bs = 1; enemies[i].bt = 0 }
+            }
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Piano" && enemies[i].bs >= 1 { stepPianoAttack(i, dx: dx, dy: dy); continue }
@@ -637,12 +664,12 @@ final class ArenaScene: SKScene {
 
     /// Per-frame x velocity of an attack animation: signed byte e[2] of the frame record (exe: table[frame*7+5] << 8 in 24.8 = px per tick),
     /// mirrored when the actor faces left.
-    private func lunge(_ i: Int, frame f: Int) {
+    private func lunge(_ i: Int, frame f: Int, scale: Int = 1) {
         guard let k = cfg?.enemies[enemies[i].kind], let fs = Library.frameSet(k.set), f >= 0, f < fs.frames.count,
               let e = fs.frames[f].e, e.count > 2 else { return }
         let b = e[2] > 127 ? e[2] - 256 : e[2]
         guard b != 0 else { return }
-        let nx = enemies[i].x + CGFloat(b) * (enemies[i].node.facingLeft ? -1 : 1)
+        let nx = enemies[i].x + CGFloat(b * scale) * (enemies[i].node.facingLeft ? -1 : 1)
         if walkable(nx, enemies[i].y) { enemies[i].x = nx }
     }
 
@@ -706,23 +733,124 @@ final class ArenaScene: SKScene {
 
     /// Condens attacks (docs/ENEMIES.md): frame = base + t for t < len, damage while lo < frame < hi (windows from the exe's scan sites,
     /// which animation owns which window is inferred from the frame ranges). Choice, trigger distance and hit box are guesses.
-    private static let multiAttack: [String: [(base: Int, len: Int, win: [(lo: Int, hi: Int, dmg: Int)])]] = [
-        "Condens": [(668, 51, [(668, 700, 5)]),
-                    (121, 48, [(142, 145, 2)]),
-                    (196, 99, [(261, 277, 1)]),
-                    (402, 41, [(403, 412, 6), (412, 436, 6)]),
-                    (444, 131, [(455, 480, 3)]),
-                    (587, 80, [(644, 664, 5)])]]
+    private static let multiAttack: [String: [(base: Int, len: Int, div: Int, mod: Int, win: [(lo: Int, hi: Int, dmg: Int)])]] = [
+        "Condens": [(668, 51, 1, 0, [(668, 700, 5)]),
+                    (121, 48, 1, 0, [(142, 145, 2)]),
+                    (196, 99, 1, 0, [(261, 277, 1)]),
+                    (402, 41, 1, 0, [(403, 412, 6), (412, 436, 6)]),
+                    (444, 131, 1, 0, [(455, 480, 3)]),
+                    (587, 80, 1, 0, [(644, 664, 5)])],
+        // Roach: state 9 (frame 827 + c/2, c = +0x8b per tick, scan while c/2 in 2...6, 8 dmg), the c-indexed attack (frame = c, 0...46,
+        // 4 dmg while c in 15...22) and the 838+t attack (8 dmg at t == 5; its length of 12 is inferred from the next frame base)
+        "Roach": [(827, 16, 2, 0, [(828, 834, 8)]),
+                  (0, 47, 1, 0, [(14, 23, 4)]),
+                  (838, 12, 1, 0, [(842, 844, 8)])],
+        // Nut1: frame 590 + t (t 0...82), attack table ds 0x5228 live for t 50...82 -> 10 damage; frame 680 + t (t 0...80), table ds 0x527c
+        // live for t 50...79 and only while 716 < frame < 741 -> frames 730...740, 4 damage. Both lunge by e[2] * 2 px per tick (exe: << 9).
+        "Nut1": [(590, 83, 1, 0, [(639, 673, 10)]),
+                 (680, 81, 1, 0, [(729, 741, 4)])],
+        // Mouse: frame = base + c % mod with c = +0x84 (per tick). #1 441 mod 54, c < 19, 6 damage on every new frame; #2 580 mod 52, c < 111,
+        // 11 damage while 611 < frame < 614; #3 640 mod 89, c < 89, 8 damage for 652 < frame < 700 and 10 damage for 700 < frame < 708.
+        "Mouse": [(441, 19, 1, 54, [(440, 520, 6)]),
+                  (580, 111, 1, 52, [(611, 614, 11)]),
+                  (640, 89, 1, 89, [(652, 700, 8), (700, 708, 10)])],
+        // Snow: frame = base + t. #1 619, t <= 66, 10 dmg for 638 < f < 644; #2 688, t <= 142, 4 dmg for 710 < f < 716 and 720 < f < 737, 14 dmg for 757 < f < 772.
+        // Trans1: frame/velocity from the 42-entry DS tables (transFrames/transVel), t <= 40, 4 dmg while the attack value is 3 (t 15...25 = frames 73...81).
+        "Trans1": [(0, 41, 1, 0, [(72, 82, 4)])],
+        // Boss1 (HDD, set HDDBOSS): #1 base 209, c < 36, 6 dmg for 12 < c < 25; #2 base 448+96 (c starts at 96, ends 139), 10 dmg for 95 < c < 109;
+        // #3 base 288 (frame offset guessed = tick), t <= 116, 10 dmg for 98 < t < 112. Lunge speed from the frame records.
+        "Boss1": [(209, 36, 1, 0, [(221, 234, 6)]),
+                  (544, 44, 1, 0, [(543, 557, 10)]),
+                  (288, 117, 1, 0, [(386, 400, 10)]),
+                  // #4/#5 are scanQuakeAttack (0x83110): damage 1000+n = hits a grounded player anywhere, window in ticks (not frames).
+                  // #4 state 0x0B, frame 412 + t % 35, t 1...10, 8 dmg, 140 ticks; #5 state 0x12, frame 257 + t, t 48...53, 6 dmg, 114 ticks.
+                  (412, 140, 1, 35, [(0, 11, 1008)]),
+                  (257, 114, 1, 0, [(47, 54, 1006)])],
+        // Megatron (set MEGABOSS, HP 600, ctor 0xFB470): scanAttack/scanAttack2 call sites in process 0xFB830 with frame windows; the base frames come from
+        // the process frame expressions (1272, 1291, 1316, 2943). Lengths are the distance to the next base (guess). The real boxes come from the frame's attack part.
+        "Megatron": [(1272, 19, 1, 0, [(1277, 1286, 6)]),
+                     (1291, 25, 1, 0, [(1303, 1310, 6)]),
+                     (1316, 30, 1, 0, [(1332, 1339, 12)]),
+                     (2943, 24, 1, 0, [(2951, 2963, 10)])],
+        // Enter (set ENTERKEX, HP 200, ctor 0xF78A0; 15 of them on MAP007): three attack states, frame = base + tick, scanAttack type 0x0D.
+        // #1 base 1034 (t <= 32) 10 dmg for 1050 < f < 1061; #2 base 1069 (t <= 28) 10 dmg for 1079 < f < 1097; #3 base 1100 (t <= 71) 4 dmg for 1107 < f < 1116 and 1119 < f < 1164.
+        "Enter": [(1034, 33, 1, 0, [(1050, 1061, 10)]),
+                  (1069, 29, 1, 0, [(1079, 1097, 10)]),
+                  (1100, 72, 1, 0, [(1107, 1116, 4), (1119, 1164, 4)])],
+        "Snow": [(619, 67, 1, 0, [(638, 644, 10)]),
+                 (688, 143, 1, 0, [(710, 716, 4), (720, 737, 4), (757, 772, 14)])]]
+    private static let transFrames: [Int] = [64, 64, 65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 80, 81, 81, 82, 82, 83, 83, 84, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89]
+    private static let transVelTicks: Set<Int> = [12, 13, 28, 32, 34, 36, 38]
     private func stepMultiAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
         guard let list = Self.multiAttack[enemies[i].kind], enemies[i].bs - 10 < list.count else { enemies[i].bs = 0; return }
         let a = list[enemies[i].bs - 10]
         enemies[i].bt += 1
         let t = enemies[i].bt - 1
         if t == 0 { enemies[i].node.facingLeft = dx < 0 }
-        let f = a.base + min(t, a.len - 1)
+        var f = a.mod > 0 ? a.base + t % a.mod : a.base + min(t, a.len - 1) / max(1, a.div)
+        if enemies[i].kind == "Trans1" {
+            f = Self.transFrames[min(t, Self.transFrames.count - 1)]
+            if Self.transVelTicks.contains(t) {
+                let nx = enemies[i].x + (enemies[i].node.facingLeft ? -1 : 1)
+                if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            }
+        }
         enemies[i].fr = f
-        for w in a.win where f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
+        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
+        for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg - 1000); break }
+        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
         if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
+    }
+
+    /// Boss 3 Cooler fans (scanBlow 0xBB9A0): a grounded player left of a live Cooler is pushed left by 2 px/tick within 100 px, 1 within 200, 0.5 within 350.
+    /// All three destroyed -> stage clear (the exe starts ControlEndBoss3, the ending sequence).
+    private func stepCoolers() {
+        let live = enemies.filter { $0.kind == "Cooler" && !$0.dead }
+        if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer > 240 { finishBoss() } }; return }
+        guard !playerDead else { return }
+        for c in live {
+            let d = c.x - px
+            let push: CGFloat = d > 0 && d < 100 ? 2 : (d > 0 && d < 200 ? 1 : (d > 0 && d < 350 ? 0.5 : 0))
+            if push > 0, walkable(px - push, py) { px -= push }
+        }
+    }
+
+    /// Ock volley (state 2, 0x1147D9): frame 802 + t % 64, a homing Miss is fired at t == 24, the state ends at t == 44 (+ a guessed 90 tick rest).
+    private func stepOckVolley(_ i: Int) {
+        enemies[i].bt += 1
+        let t = enemies[i].bt
+        enemies[i].fr = 802 + t % 64
+        if t == 24 {
+            let n = SKShapeNode(circleOfRadius: 5); n.fillColor = .orange; n.strokeColor = .red
+            addChild(n)
+            missiles.append(Missile(node: n, x: enemies[i].x, y: enemies[i].y, vx: 0, vy: 0, ex: 40, ey: 40))
+        }
+        if t >= 44 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 90 }
+    }
+
+    /// Miss (0xFB280): per axis a steering value e in 0..79 moves one step toward the target with probability 3/4 each tick; speed = (e*18 - 700)/256 px/tick;
+    /// hits for 14 (0xFBAD0) inside a ~12x12 box. Expires after 150 ticks (guess; the exe explodes it at e == 10 / 69, i.e. when a steering axis saturates).
+    private func stepMissiles() {
+        for i in missiles.indices.reversed() {
+            var m = missiles[i]
+            m.t += 1
+            if m.x > px { if Int.random(in: 0..<4, using: &rng) != 0 { m.ex = max(0, m.ex - 1) } } else if m.x < px { if Int.random(in: 0..<4, using: &rng) != 0 { m.ex = min(79, m.ex + 1) } }
+            if m.y > py { if Int.random(in: 0..<4, using: &rng) != 0 { m.ey = max(0, m.ey - 1) } } else if m.y < py { if Int.random(in: 0..<4, using: &rng) != 0 { m.ey = min(79, m.ey + 1) } }
+            m.x += (CGFloat(m.ex) * 18 - 700) / 256; m.y += (CGFloat(m.ey) * 18 - 700) / 256
+            m.node.position = CGPoint(x: m.x, y: m.y); m.node.zPosition = 3000
+            var gone = m.t > 150
+            if !playerDead, abs(m.x - px) < 14, abs(m.y - py) < 16 {
+                gone = true
+                if invuln == 0 && godTimer == 0 { hurtPlayer(14) }
+            }
+            if gone { m.node.removeFromParent(); missiles.remove(at: i) } else { missiles[i] = m }
+        }
+    }
+
+    /// WalkBomb death state (code 0xF2131): area damage 13 to targets within |dx| < w+30 and |dy| < 20+h of the bomb. w/h are guessed (14/10).
+    private func explodeIfBomb(_ i: Int) {
+        guard enemies[i].kind == "WalkBomb", invuln == 0, godTimer == 0, !playerDead else { return }
+        if abs(px - enemies[i].x) < 44 && abs(py - enemies[i].y) < 30 { hurtPlayer(13) }
     }
 
     private func hurtPlayer(_ dmg: Int) {

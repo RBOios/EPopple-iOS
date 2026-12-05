@@ -86,3 +86,84 @@ Chase state: vx = ±(+0x60)*4/256, vy = ±(+0x64)*2/256 px/tick (+0x60/+0x64 com
 
 ## v4.10 – Motor boss (approximate AI)
 "Boss dummies" mix: MotorBoss now idles / shows / walks / attacks (see BOSS_MOTOR.md). Other bosses are still static dummies.
+
+## v4.11 – Monitor attack
+Monitor performs the exe's state-9 attack (8 dmg at ticks 20–32, 12 dmg at 56–58) instead of contact damage; see ENEMIES.md. Lunge velocity not applied yet.
+
+## v4.12 – Piano attacks
+Piano performs its three exe attack states (8 / 12 / 12 damage) instead of contact damage. See ENEMIES.md.
+
+## v4.13 – attack lunges
+Monitor/Piano attacks now move by the per-frame x velocity from the frame records (ENEMIES.md).
+
+## v4.14 – Stander1/Tracer1/Disc1 attacks
+See ENEMIES.md (2 damage per swing, exe attack windows).
+
+## v4.15 – Condens attacks
+See ENEMIES.md.
+
+## v4.16 – Boss 2 (Motor) stage
+Stage picker "Boss 2 (Motor)": MAPBOSS2 (512×384) with FLOORBS2 (walkable strip y 288–384). MotorBoss spawns at (246, 357) — the immediates of the ControlMotorBoss ctor (0xC1E40: x 0xF6, y 0x165, args 0x100/0x80/0xC8/0xA); the player starts at y 374 (initViewPlayerBoss2 0x344B0 uses y 0x176; x not decoded, 45 used). The exe's boss-stage camera is fixed (view origin 0,184). Killing the boss shows "STAGE CLEAR" and restarts after 8 s (the real end flow: BossStageOver flag → NextStage code is not decoded). The other boss stages (Boss1/3/4/Ock) need their bosses' AI first.
+
+## v4.17 – Roach attacks
+See ENEMIES.md.
+
+## v4.18 – Nut1 attacks
+See ENEMIES.md.
+
+## v4.19
+Mouse attacks added via `multiAttack` (new `mod` field: frame = base + t % mod).
+
+## v4.20
+Snow attacks added to `multiAttack` (+ lunge).
+
+## v4.21
+Trans1 attack (table-driven frames/lunge).
+
+## v4.22
+WalkBomb death explosion (13 dmg area).
+
+## v4.23
+Boss 1 (HDD) stage MAPBOSS1 with the three decoded attacks; see docs/BOSS_HDD.md.
+
+## v4.24
+Boss1 quake attacks (D/E).
+
+## v4.25
+Boss1 state-machine notes (docs only).
+
+## v4.26
+MAPBOSS3 corridor with its 9 Roaches added to the stage picker (docs/BOSS3.md).
+
+## v4.27
+Boss 3 structure documented (3 Coolers + lasers); not yet playable as a fight.
+
+## v4.28
+Boss 3: three Cooler targets with wind push and stage clear (docs/BOSS3.md).
+
+## v4.29
+Boss 3 laser data documented (10 dmg bolts); not implemented.
+
+## v4.30
+Boss gates (codes 5/8/9) and boss-end flow (Boss1->Stage3, Boss3->Stage4, Boss2->Stage7); see docs/GATES.md.
+
+## v4.31
+Boss 4 (Megatron) stage with four attacks; see docs/BOSS4.md.
+
+## v4.32
+Ock placeholder stage (chase + body contact 18 dmg).
+
+## v4.33
+Ock volley with homing Miss (14 dmg).
+
+## v4.34
+Enter: real enemy with three attacks (Stage 7 has 15).
+
+## v4.35
+Added docs/PLAYTEST.md (checklist of all guessed values).
+
+## v4.36
+Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera never reached the boss). Start (150,340), boss (450,330). All other boss start points verified inside their floors.
+
+## v4.37
+- Player parts: stripped the 50%-black rectangular halo (CPU/FAN part 174) that looked like a broken fist on bright Boss 4 floor.

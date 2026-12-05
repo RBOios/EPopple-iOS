@@ -98,7 +98,38 @@ enum Library {
     }
 
     static func partTexture(set: String, index: Int) -> (SKTexture, CGSize)? {
-        textureWithSize("Sprites/\(set)/\(set)_" + String(format: "%04d", index) + ".png")
+        let rel = "Sprites/\(set)/\(set)_" + String(format: "%04d", index) + ".png"
+        // Player sets: part 174 (glove) carries a rectangular 50%-black halo that shows as a broken
+        // box on bright backgrounds (Boss 4). Strip those halo pixels once and cache the result.
+        if set.hasPrefix("CPULV") || set.hasPrefix("FANLV") {
+            let key = "clean:" + rel + (hd ? ":hd" : "")
+            if let c = cleanCache[key] { return c }
+            if let r = textureWithSize(rel), let cg = r.0.cgImage(), let out = stripHalo(cg) {
+                let t = SKTexture(cgImage: out); t.filteringMode = .nearest
+                cleanCache[key] = (t, r.1)
+                return (t, r.1)
+            }
+        }
+        return textureWithSize(rel)
+    }
+
+    private static var cleanCache: [String: (SKTexture, CGSize)] = [:]
+
+    private static func stripHalo(_ cg: CGImage) -> CGImage? {
+        let w = cg.width, h = cg.height
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var changed = false
+        for i in stride(from: 0, to: buf.count, by: 4) {
+            let a = buf[i + 3]
+            if a >= 90 && a <= 160 && buf[i] < 8 && buf[i + 1] < 8 && buf[i + 2] < 8 {   // premultiplied black, ~50% alpha
+                buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0; buf[i + 3] = 0; changed = true
+            }
+        }
+        return changed ? ctx.makeImage() : cg
     }
 
     /// Full image path for a stage, honoring the HD switch. Returns (path, scale divisor).

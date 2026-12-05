@@ -11,7 +11,7 @@ struct ArenaView: View {
     @State private var debug = false
     @State private var stick = CGSize.zero
     private let levels = ["1", "2", "3", "4", "5", "Sp"]
-    private let stages = [("", "Flat arena"), ("MAP000", "Stage 0"), ("MAP001", "Stage 1"), ("MAP002", "Stage 2"), ("MAP003", "Stage 3"), ("MAP004", "Stage 4"), ("MAP006", "Stage 6"), ("MAP007", "Stage 7")]
+    private let stages = [("", "Flat arena"), ("MAP000", "Stage 0"), ("MAP001", "Stage 1"), ("MAP002", "Stage 2"), ("MAP003", "Stage 3"), ("MAP004", "Stage 4"), ("MAP006", "Stage 6"), ("MAP007", "Stage 7"), ("MAPBOSS1", "Boss 1 (HDD)"), ("MAPBOSS2", "Boss 2 (Motor)"), ("MAPBOSS3", "Boss 3 (Roach run)"), ("MAPBOSS4", "Boss 4 (Megatron)"), ("MAPOCK", "Final: Ock (placeholder)")]
     private let mixes = [("", "All enemies"), ("MAP000", "Stage 0"), ("MAP001", "Stage 1"), ("MAP002", "Stage 2"), ("MAP003", "Stage 3"), ("BOSSES", "Boss dummies (static)")]
 
     var body: some View {
