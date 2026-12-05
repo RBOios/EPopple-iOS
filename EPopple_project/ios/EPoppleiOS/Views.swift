@@ -156,8 +156,7 @@ struct StagesView: View {
                 }
                 .pickerStyle(.menu)
                 ScrollView([.horizontal, .vertical]) {
-                    let (path, div) = Library.stagePath(stages[idx])
-                    if let img = UIImage(contentsOfFile: path) {
+                    if let (img, div) = Library.stageImage(stages[idx]) {
                         Image(uiImage: img)
                             .resizable()
                             .interpolation(.none)
@@ -224,7 +223,7 @@ struct EffectsView: View {
     }
 
     private func play(_ file: String) {
-        let url = Library.root.appendingPathComponent("Audio/\(file)")
+        guard let url = Library.audioURL(file) else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
         player = try? AVAudioPlayer(contentsOf: url)

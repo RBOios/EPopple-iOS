@@ -10,8 +10,7 @@ final class FloorMap {
     private static let b2: [UInt8] = (0..<64).map { i in UInt8((i % 8) > (i / 8) ? 1 : 0) }
 
     init?(name: String) {
-        let url = Library.root.appendingPathComponent("Floor/\(name).DAT")
-        guard let data = try? Data(contentsOf: url), data.count >= 12 else { return nil }
+        guard let data = Library.data("Floor/\(name).DAT"), data.count >= 12 else { return nil }
         let b = [UInt8](data)
         func u32(_ o: Int) -> Int { Int(b[o]) | Int(b[o+1]) << 8 | Int(b[o+2]) << 16 | Int(b[o+3]) << 24 }
         w = u32(0); h = u32(4)

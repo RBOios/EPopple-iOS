@@ -34,9 +34,43 @@ enum Library {
         return FileManager.default.fileExists(atPath: g.path) ? g : base.appendingPathComponent("Resources", isDirectory: true)
     }()
 
+    /// Single-file archives (tools/make_pack.py): game.pack = everything except HD, hd.pack = HD/. Loose files are the fallback.
+    final class Pack {
+        private let blob: Data
+        private(set) var index: [String: (off: Int, len: Int)] = [:]
+        init?(url: URL) {
+            guard let d = try? Data(contentsOf: url, options: .alwaysMapped), d.count >= 8,
+                  d.prefix(4) == Data("EPPK".utf8) else { return nil }
+            blob = d
+            func u32(_ o: Int) -> Int { Int(d[d.startIndex + o]) | Int(d[d.startIndex + o + 1]) << 8 | Int(d[d.startIndex + o + 2]) << 16 | Int(d[d.startIndex + o + 3]) << 24 }
+            let n = u32(4); var p = 8
+            for _ in 0..<n {
+                guard p + 2 <= d.count else { return nil }
+                let l = Int(d[d.startIndex + p]) | Int(d[d.startIndex + p + 1]) << 8; p += 2
+                guard p + l + 8 <= d.count, let name = String(data: d.subdata(in: (d.startIndex + p)..<(d.startIndex + p + l)), encoding: .utf8) else { return nil }
+                p += l
+                index[name] = (u32(p), u32(p + 4)); p += 8
+            }
+        }
+        func data(_ rel: String) -> Data? {
+            guard let e = index[rel], e.off + e.len <= blob.count else { return nil }
+            return blob.subdata(in: (blob.startIndex + e.off)..<(blob.startIndex + e.off + e.len))
+        }
+    }
+    private static let packs: [Pack] = ["game.pack", "hd.pack"].compactMap { Pack(url: root.appendingPathComponent($0)) }
+
+    /// Bytes of a resource by path relative to the data folder (pack first, then loose file).
+    static func data(_ relPath: String) -> Data? {
+        for p in packs { if let d = p.data(relPath) { return d } }
+        return try? Data(contentsOf: root.appendingPathComponent(relPath))
+    }
+    static func exists(_ relPath: String) -> Bool {
+        if packs.contains(where: { $0.index[relPath] != nil }) { return true }
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent(relPath).path)
+    }
+
     static func load<T: Decodable>(_ type: T.Type, _ relPath: String) -> T? {
-        let url = root.appendingPathComponent(relPath)
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = data(relPath) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
@@ -66,8 +100,9 @@ enum Library {
 
     static func sfxNames() -> [String] {
         let dir = root.appendingPathComponent("Audio")
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        return files.filter { $0.hasSuffix(".flac") }.sorted()
+        var files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for p in packs { files += p.index.keys.filter { $0.hasPrefix("Audio/") }.map { String($0.dropFirst(6)) } }
+        return Array(Set(files.filter { $0.hasSuffix(".flac") })).sorted()
     }
 
     /// true = use the 2x Scale2x-upscaled copies under Resources/HD (falls back to the original if missing).
@@ -80,8 +115,7 @@ enum Library {
     /// Pixel-art texture (nearest filtering). `relPath` is relative to Resources/, with extension.
     static func texture(_ relPath: String) -> SKTexture? {
         if let t = cache[relPath] { return t }
-        let path = root.appendingPathComponent(relPath).path
-        guard let img = UIImage(contentsOfFile: path) else { return nil }
+        guard let d = data(relPath), let img = UIImage(data: d) else { return nil }
         let t = SKTexture(image: img)
         t.filteringMode = .nearest
         cache[relPath] = t
@@ -132,11 +166,21 @@ enum Library {
         return changed ? ctx.makeImage() : cg
     }
 
-    /// Full image path for a stage, honoring the HD switch. Returns (path, scale divisor).
-    static func stagePath(_ name: String) -> (String, CGFloat) {
-        let hdPath = root.appendingPathComponent("HD/Stages/\(name).png").path
-        if hd, FileManager.default.fileExists(atPath: hdPath) { return (hdPath, 2) }
-        return (root.appendingPathComponent("Stages/\(name).png").path, 1)
+    /// Full stage image, honoring the HD switch. Returns (image, scale divisor).
+    static func stageImage(_ name: String) -> (UIImage, CGFloat)? {
+        if hd, let d = data("HD/Stages/\(name).png"), let i = UIImage(data: d) { return (i, 2) }
+        if let d = data("Stages/\(name).png"), let i = UIImage(data: d) { return (i, 1) }
+        return nil
+    }
+
+    /// File URL for audio playback (extracted from the pack into the caches folder when needed).
+    static func audioURL(_ file: String) -> URL? {
+        let loose = root.appendingPathComponent("Audio/\(file)")
+        if FileManager.default.fileExists(atPath: loose.path) { return loose }
+        guard let d = data("Audio/\(file)") else { return nil }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(file)
+        if !FileManager.default.fileExists(atPath: tmp.path) { try? d.write(to: tmp) }
+        return tmp
     }
 
     static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }

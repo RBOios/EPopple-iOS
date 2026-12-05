@@ -227,8 +227,7 @@ final class ArenaScene: SKScene {
         guard !stage.isEmpty else { return }
         let n = stage.hasPrefix("MAPBOSS") ? stage.replacingOccurrences(of: "MAPBOSS", with: "FLOORBS") : stage.replacingOccurrences(of: "MAP", with: "FLOOR")
         guard let f = FloorMap(name: n) else { return }
-        let (path, _) = Library.stagePath(stage)
-        guard let ui = UIImage(contentsOfFile: path) else { return }
+        guard let (ui, _) = Library.stageImage(stage) else { return }
         let img = SKTexture(image: ui)
         floorMap = f
         mapW = CGFloat(f.w * 8); mapH = CGFloat(f.h * 8)
