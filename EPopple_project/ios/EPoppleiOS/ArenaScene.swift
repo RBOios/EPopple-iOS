@@ -106,6 +106,7 @@ final class ArenaScene: SKScene {
         var s60 = 0, s64 = 0   // exe ctor speeds (+0x60, +0x64)
         var bs = 0, bt = 0     // MotorBoss approximate AI: state (0 idle, 1 show, 2 walk, 3 attack) and tick
         var fr: Int? = nil     // frame override
+        var lift: CGFloat = 0  // Ock: height above the floor (exe z, +0x2d), drawn as a y offset
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -149,8 +150,12 @@ final class ArenaScene: SKScene {
     // ItemPowerGlove1 -> inventory type 0x22 (power glove), ItemGod -> status object, +0x13e = 0x4b0 (1200 ticks) on the player
     private static let godTicks = 1200
     private var godTimer = 0
+    private var speedMul: CGFloat = 1      // SpeedGlove1 / Roller1 (exe: inventory types 0x23 / 0x25; the speed factor is a guess)
+    private var freezeTimer = 0            // TimeWatch1 (exe: player +0xf7 = 1000 ticks; "enemies frozen" is a guess)
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
-    private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4)]
+    private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
+        // v4.43: frame bases/counts from the items' process (ITEM17): SpeedGlove1 0x10f/20, Roller1 0x70/8, JumpShoes 0x79/12, TimeWatch1 0x86/44
+        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44)]
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -269,6 +274,8 @@ final class ArenaScene: SKScene {
             if let pct = Self.energyPct[it.cls] { pHP = min(maxHP, pHP + maxHP * pct / 100) }
             else if it.cls == "ItemPowerGlove1" { glove = true }
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
+            else if it.cls == "ItemSpeedGlove1" || it.cls == "ItemRoller1" { speedMul = min(1.8, speedMul + 0.4) }
+            else if it.cls == "ItemTimeWatch1" { freezeTimer = 1000 }
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
             it.node?.removeFromParent(); items.remove(at: i)
@@ -346,7 +353,7 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { pHP = loadMaxHP(); godTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
+        else { pHP = loadMaxHP(); godTimer = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; pstate = .idle; score = 0; spawnTimer = 30
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
@@ -468,6 +475,8 @@ final class ArenaScene: SKScene {
         var t = clearTag + "  \(character) HP \(pHP)/\(maxHP)  KO \(score)  Lv\(level)"
         if glove { t += " glove" }
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
+        if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
+        if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         hud.text = t
     }
@@ -475,6 +484,7 @@ final class ArenaScene: SKScene {
     private func stepPlayer() {
         if invuln > 0 { invuln -= 1 }
         if godTimer > 0 { godTimer -= 1 }
+        if freezeTimer > 0 { freezeTimer -= 1 }
         switch pstate {
         case .dead: return
         case .hurt(let t):
@@ -499,8 +509,8 @@ final class ArenaScene: SKScene {
             } else { pstate = .attack(m, t + 1) }
         case .idle:
             if hypot(move.dx, move.dy) > 0.15 {
-                let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed))
-                let ny = py + move.dy * walkSpeed * 0.6
+                let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul))
+                let ny = py + move.dy * walkSpeed * speedMul * 0.6
                 if inStage {
                     if walkable(nx, py) { px = nx }
                     if walkable(px, ny) { py = ny }
@@ -547,13 +557,15 @@ final class ArenaScene: SKScene {
                 enemies[i].node.alpha = max(0, CGFloat(enemies[i].dying) / 12)
                 continue
             }
+            if freezeTimer > 0 { continue }   // TimeWatch
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
             if enemies[i].kind == "MotorBoss" { stepMotor(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Ocking2" {
-                if enemies[i].bs == 1 { stepOckVolley(i); continue }
-                if enemies[i].cooldown == 0 && abs(dx) < 320 { enemies[i].bs = 1; enemies[i].bt = 0 }
+                if enemies[i].bs == 1 { stepOckVolley(i) } else { stepOck(i, dx: dx, dy: dy) }
+                enemies[i].node.facingLeft = dx < 0
+                continue
             }
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
@@ -590,7 +602,7 @@ final class ArenaScene: SKScene {
             return false
         }
         for e in enemies {
-            e.node.position = CGPoint(x: e.x, y: e.y)
+            e.node.position = CGPoint(x: e.x, y: e.y + e.lift)
             e.node.zPosition = 2000 - e.y
             if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
         }
@@ -772,7 +784,10 @@ final class ArenaScene: SKScene {
         "Megatron": [(1272, 19, 1, 0, [(1277, 1286, 6)]),
                      (1291, 25, 1, 0, [(1303, 1310, 6)]),
                      (1316, 30, 1, 0, [(1332, 1339, 12)]),
-                     (2943, 24, 1, 0, [(2951, 2963, 10)])],
+                     (2943, 24, 1, 0, [(2951, 2963, 10)]),
+                     // v4.42: the two remaining scanAttack/scanAttack2 windows (frame runs found from the empty-frame gaps: 1565..1602 and 2905..2931)
+                     (1565, 38, 1, 0, [(1569, 1591, 9)]),
+                     (2905, 27, 1, 0, [(2913, 2931, 10)])],
         // Enter (set ENTERKEX, HP 200, ctor 0xF78A0; 15 of them on MAP007): three attack states, frame = base + tick, scanAttack type 0x0D.
         // #1 base 1034 (t <= 32) 10 dmg for 1050 < f < 1061; #2 base 1069 (t <= 28) 10 dmg for 1079 < f < 1097; #3 base 1100 (t <= 71) 4 dmg for 1107 < f < 1116 and 1119 < f < 1164.
         "Enter": [(1034, 33, 1, 0, [(1050, 1061, 10)]),
@@ -826,7 +841,56 @@ final class ArenaScene: SKScene {
             addChild(n)
             missiles.append(Missile(node: n, x: enemies[i].x, y: enemies[i].y, vx: 0, vy: 0, ex: 40, ey: 40))
         }
-        if t >= 44 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 90 }
+        if t >= 44 { enemies[i].bs = 5; enemies[i].bt = 0 }   // exe: state 2 -> 8 (land)
+    }
+
+    /// Ock loop (Ocking::process 0x114120, jump table at file 0x103ff4; state = al-1). Frames/lengths are from the exe, movement speeds, lift height and
+    /// the choice weights are guesses. bs: 0 idle (exe 1/0x11), 1 volley (2), 2 fly (5), 3 taunt (0xd), 4 rest+regen (4), 5 land (8), 6 drop (6/7), 7 ground slam (3).
+    private func stepOck(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        enemies[i].bt += 1
+        let t = enemies[i].bt
+        let phase2 = enemies[i].state.hp <= 150                      // exe +0x84 (trigger not recovered)
+        func go(_ s: Int) { enemies[i].bs = s; enemies[i].bt = 0 }
+        func chase(_ vx: CGFloat, _ vy: CGFloat) {
+            let nx = enemies[i].x + (abs(dx) > 2 ? (dx > 0 ? vx : -vx) : 0), ny = enemies[i].y + (abs(dy) > 2 ? (dy > 0 ? vy : -vy) : 0)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+        }
+        if enemies[i].cooldown == 0 && enemies[i].lift < 30 && abs(dx) < 34 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead {
+            enemies[i].cooldown = 45; hurtPlayer(18)                 // scanBodyAttack 18
+        }
+        switch enemies[i].bs {
+        case 0:                                                       // idle: frame 203 + t%64, 90 ticks (exe state 0x11/1)
+            enemies[i].fr = 203 + t % 64
+            chase(1.2, 0.8)
+            if t > 90 { if Int.random(in: 0..<4, using: &rng) == 0 { go(7) } else { go(2) } }
+        case 2:                                                       // fly toward the player (exe state 5, frame 0x59d + t%21)
+            enemies[i].fr = 1437 + t % 21
+            enemies[i].lift = min(80, CGFloat(t) * 2)
+            chase(3, 1.5)
+            if (t >= 40 && abs(dx) < 40) || t > 150 {
+                let r = Int.random(in: 0..<8, using: &rng)            // exe: rand&1 ? (rand&3 ? 13 : 4) : 2
+                if r < 4 { go(1) } else if r < 7 { go(3) } else { go(4) }
+            }
+        case 3:                                                       // taunt (exe state 0xd): frame 0x63c + t, 110 ticks, sound at t == 15
+            enemies[i].fr = 1596 + t
+            if t > 109 { if Int.random(in: 0..<2, using: &rng) == 0 { go(4) } else { go(1) } }
+        case 4:                                                       // rest (exe state 4): frame 0x1fc + t/2, regains 1 HP every 16 ticks (7 in phase 2)
+            enemies[i].fr = 508 + t / 2
+            if t % (phase2 ? 7 : 16) == 0 { enemies[i].state.hp = min(300, enemies[i].state.hp + 1) }
+            if t / 2 > 98 { let r = Int.random(in: 0..<8, using: &rng); if phase2 && r != 0 { go(1) } else { go(5) } }
+        case 5:                                                       // land (exe state 8): frame 0x602 + t%57, 71 ticks
+            enemies[i].fr = 1538 + t % 57
+            if t > 70 { go(6) }
+        case 6:                                                       // drop (exe states 6/7): frame 0x5e1 + t, 18 ticks
+            enemies[i].fr = 1505 + min(t, 18)
+            enemies[i].lift = max(0, 80 - CGFloat(t) * 80 / 18)
+            if t > 18 { enemies[i].lift = 0; if Int.random(in: 0..<2, using: &rng) == 0 { go(7) } else { go(0) } }
+        default:                                                      // ground attack (exe state 3): frame 0x87f + t (phase 2: 0x81f + t), shot at t == 42 (guessed shock 14)
+            enemies[i].fr = (phase2 ? 2079 : 2175) + min(t, 53)
+            if t == 42 && abs(dx) < 90 && abs(dy) < 20 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(14) }
+            if t > 54 { go(0) }
+        }
     }
 
     /// Miss (0xFB280): per axis a steering value e in 0..79 moves one step toward the target with probability 3/4 each tick; speed = (e*18 - 700)/256 px/tick;

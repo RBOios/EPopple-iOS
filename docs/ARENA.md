@@ -176,3 +176,6 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.39: camera starts centred (Flat arena was shifted); translucent coloured glove rim made solid.
 - v4.40: Flat arena random pool no longer contains still boss dummies (Megatron/Motor/Ock/Cooler).
 - v4.41: CPU idle left hand (teal ball etc.) recoloured to the glove's hue so the pair matches.
+- v4.42: Megatron gets its remaining two scan attacks (6 attacks total).
+- v4.43: SpeedGlove1, Roller1, JumpShoes, TimeWatch1 items spawn and can be picked up (guessed effects, see PLAYTEST.md).
+- v4.44: Ock gets the real frame loop (idle/fly/volley/taunt/rest+regen/land/drop/slam).
