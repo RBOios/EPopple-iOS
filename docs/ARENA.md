@@ -152,3 +152,12 @@ Boss 4 (Megatron) stage with four attacks; see docs/BOSS4.md.
 
 ## v4.32
 Ock placeholder stage (chase + body contact 18 dmg).
+
+## v4.33
+Ock volley with homing Miss (14 dmg).
+
+## v4.34
+Enter: real enemy with three attacks (Stage 7 has 15).
+
+## v4.35
+Added docs/PLAYTEST.md (checklist of all guessed values).

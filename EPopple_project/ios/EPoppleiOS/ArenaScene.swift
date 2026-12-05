@@ -160,6 +160,8 @@ final class ArenaScene: SKScene {
         "FAN": [(1618, 27, 46), (1720, 20, 33)]]
     private struct Planted { let node: ActorNode; var x: CGFloat; let y: CGFloat; var t: Int; let kind: Int; let dir: CGFloat }
     private var planted: [Planted] = []
+    private struct Missile { var node: SKShapeNode; var x: CGFloat, y: CGFloat; var vx: CGFloat, vy: CGFloat; var ex: Int, ey: Int; var t = 0 }
+    private var missiles: [Missile] = []
     private var items: [(cls: String, x: CGFloat, y: CGFloat, node: ActorNode?, n: Int)] = []
     private var inStage: Bool { floorMap != nil }
     private var worldW: CGFloat { inStage ? mapW : size.width }
@@ -321,6 +323,7 @@ final class ArenaScene: SKScene {
 
     func reset() {
         for e in enemies { e.node.removeFromParent() }
+        for m in missiles { m.node.removeFromParent() }; missiles = []
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
@@ -451,7 +454,7 @@ final class ArenaScene: SKScene {
         stepPlayer()
         stepEnemies()
         spawnTimer -= 1
-        stepPlanted()
+        stepPlanted(); stepMissiles()
         if inStage, stage == "MAPBOSS3" { stepCoolers() }
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
@@ -547,6 +550,10 @@ final class ArenaScene: SKScene {
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
             if enemies[i].kind == "MotorBoss" { stepMotor(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Ocking2" {
+                if enemies[i].bs == 1 { stepOckVolley(i); continue }
+                if enemies[i].cooldown == 0 && abs(dx) < 320 { enemies[i].bs = 1; enemies[i].bt = 0 }
+            }
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Piano" && enemies[i].bs >= 1 { stepPianoAttack(i, dx: dx, dy: dy); continue }
@@ -765,6 +772,11 @@ final class ArenaScene: SKScene {
                      (1291, 25, 1, 0, [(1303, 1310, 6)]),
                      (1316, 30, 1, 0, [(1332, 1339, 12)]),
                      (2943, 24, 1, 0, [(2951, 2963, 10)])],
+        // Enter (set ENTERKEX, HP 200, ctor 0xF78A0; 15 of them on MAP007): three attack states, frame = base + tick, scanAttack type 0x0D.
+        // #1 base 1034 (t <= 32) 10 dmg for 1050 < f < 1061; #2 base 1069 (t <= 28) 10 dmg for 1079 < f < 1097; #3 base 1100 (t <= 71) 4 dmg for 1107 < f < 1116 and 1119 < f < 1164.
+        "Enter": [(1034, 33, 1, 0, [(1050, 1061, 10)]),
+                  (1069, 29, 1, 0, [(1079, 1097, 10)]),
+                  (1100, 72, 1, 0, [(1107, 1116, 4), (1119, 1164, 4)])],
         "Snow": [(619, 67, 1, 0, [(638, 644, 10)]),
                  (688, 143, 1, 0, [(710, 716, 4), (720, 737, 4), (757, 772, 14)])]]
     private static let transFrames: [Int] = [64, 64, 65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 80, 81, 81, 82, 82, 83, 83, 84, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89]
@@ -800,6 +812,38 @@ final class ArenaScene: SKScene {
             let d = c.x - px
             let push: CGFloat = d > 0 && d < 100 ? 2 : (d > 0 && d < 200 ? 1 : (d > 0 && d < 350 ? 0.5 : 0))
             if push > 0, walkable(px - push, py) { px -= push }
+        }
+    }
+
+    /// Ock volley (state 2, 0x1147D9): frame 802 + t % 64, a homing Miss is fired at t == 24, the state ends at t == 44 (+ a guessed 90 tick rest).
+    private func stepOckVolley(_ i: Int) {
+        enemies[i].bt += 1
+        let t = enemies[i].bt
+        enemies[i].fr = 802 + t % 64
+        if t == 24 {
+            let n = SKShapeNode(circleOfRadius: 5); n.fillColor = .orange; n.strokeColor = .red
+            addChild(n)
+            missiles.append(Missile(node: n, x: enemies[i].x, y: enemies[i].y, vx: 0, vy: 0, ex: 40, ey: 40))
+        }
+        if t >= 44 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 90 }
+    }
+
+    /// Miss (0xFB280): per axis a steering value e in 0..79 moves one step toward the target with probability 3/4 each tick; speed = (e*18 - 700)/256 px/tick;
+    /// hits for 14 (0xFBAD0) inside a ~12x12 box. Expires after 150 ticks (guess; the exe explodes it at e == 10 / 69, i.e. when a steering axis saturates).
+    private func stepMissiles() {
+        for i in missiles.indices.reversed() {
+            var m = missiles[i]
+            m.t += 1
+            if m.x > px { if Int.random(in: 0..<4, using: &rng) != 0 { m.ex = max(0, m.ex - 1) } } else if m.x < px { if Int.random(in: 0..<4, using: &rng) != 0 { m.ex = min(79, m.ex + 1) } }
+            if m.y > py { if Int.random(in: 0..<4, using: &rng) != 0 { m.ey = max(0, m.ey - 1) } } else if m.y < py { if Int.random(in: 0..<4, using: &rng) != 0 { m.ey = min(79, m.ey + 1) } }
+            m.x += (CGFloat(m.ex) * 18 - 700) / 256; m.y += (CGFloat(m.ey) * 18 - 700) / 256
+            m.node.position = CGPoint(x: m.x, y: m.y); m.node.zPosition = 3000
+            var gone = m.t > 150
+            if !playerDead, abs(m.x - px) < 14, abs(m.y - py) < 16 {
+                gone = true
+                if invuln == 0 && godTimer == 0 { hurtPlayer(14) }
+            }
+            if gone { m.node.removeFromParent(); missiles.remove(at: i) } else { missiles[i] = m }
         }
     }
 

@@ -75,3 +75,12 @@ Attack state (code 0x20F84): per-tick DS tables of 42 entries — frame (0x1c1c:
 
 ## WalkBomb (v4.22)
 State 10 (code 0xF2131, attack value 4): spawns blast effect 0x11 and deals 13 damage once to targets with |dx| < w+30 and |dy| < ~20+h. Fuse states 3..5 use frames 0x32f+t / 0x37d+t (45 ticks to spawn effect 0x47, 76 ticks total). Arena: death of a WalkBomb deals 13 to the player within 44×30 (guess). Fuse/self-detonation not ported. HighQuality: no scanAttack call found (attack value 4 states only) — still unresolved.
+
+## Enter (v4.34, set ENTERKEX)
+HP 200 (ctor 0xF78A0; spawn args: x, y, ecx 70..120 and stack[0] 50..90 are per-instance ranges, 15 spawns on MAP007). `process$:Enter` (0xF7BC0, 10.7 KB) has three attack states (frame = base + tick, scanAttack 0x10A930 with type 0x0D):
+| attack | base | ends | window | dmg |
+|---|---|---|---|---|
+| 1 | 1034 | t > 32 | 1050 < f < 1061 | 10 |
+| 2 | 1069 | t > 28 | 1079 < f < 1097 | 10 |
+| 3 | 1100 | t > 71 | 1107 < f < 1116 and 1119 < f < 1164 | 4 |
+State 6 is the hurt state (remembers the previous state in +0x83); scanThunderAttack (0xFAC30) / scanThrowAttacked (0xFAFA0) are for the thunder / throw interactions. Arena: Enter is no longer a static dummy; it walks (frames 0..29, guessed) and uses the three attacks. The per-instance ranges, the thrown projectile and thunder are not ported.

@@ -6,3 +6,8 @@ Arena v4.31: "Boss 4 (Megatron)" on MAPBOSS4 (640×400, floor y>=272): boss at (
 ## Ock (final boss, set OCKING) — placeholder (v4.32)
 `Ocking` ctor 0x103C50 (iii): HP +0x3a = 300 (0x12C), frame 0x63C (1596), initial state 0x11; `scanBodyAttack` (0x105B10) = 18 damage on body contact. `process` (0x104120, 5.4 KB) is a jump table over states 1..0x4B with ~25 states (fly/land via prepareFly/prepareLand/setTargetY, spawns `Miss` projectiles, `Popple`, EffectQuake, fade). Stage objects: OckStageControl (TalkBox dialogs), OckStageEndControl (ending). Arena arena = FLOOROCK (496×400, fully walkable).
 Arena placeholder "Final: Ock": boss "Ocking2" at (350,220) HP 300 that chases and deals 18 on body contact only; no flying, missiles, dialogs or ending (clear just restarts). The ctor caller was not found, so spawn positions are guesses.
+
+## Ock volley + Miss (v4.33)
+State 2 of `Ocking::process` (0x1147D9): frame 802 + t%64 (0x322), at t == 24 it plays sound 0x5d and creates `Miss(x, y, z+t, 40, 39, 40)`; the state ends at t == 44 → state 8 (land, frame 0x602).
+`Miss` (process 0xFB280, scanAttack 0xFBAD0): damage 14 (edx 0xE). Per axis (x,y,z) a steering value e (0..79, start 40) moves one step toward the target each tick when `random & 3 != 0` (probability 3/4); velocity = e*18 − 700 (24.8 fixed → about ±2.8 px/tick); explodes when an axis hits e == 10 or 69. Target = player +0x52 (1/2).
+Arena: "Ocking2" starts a volley when its cooldown is 0 and the player is within 320 px (44 ticks, then 90 ticks rest, guessed), fires one homing missile (orange dot, no sprite), hit box 14×16, 150-tick life. Body contact 18 stays. Missile art, Popple minions (state 3), land/fly and the end sequence are still missing.
