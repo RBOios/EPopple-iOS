@@ -174,3 +174,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - With the packs in `Resources/`, delete the loose `Sprites/ HD/ Stages/ Effects/ Floor/ Audio/ Data/` folders: the CI copy step then handles 2 files instead of ~32k.
 - CI variant `slim` also drops `hd*.pack`.
 - v4.39: camera starts centred (Flat arena was shifted); translucent coloured glove rim made solid.
+- v4.40: Flat arena random pool no longer contains still boss dummies (Megatron/Motor/Ock/Cooler).

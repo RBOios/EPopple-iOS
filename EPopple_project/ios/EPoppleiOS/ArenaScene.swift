@@ -206,7 +206,8 @@ final class ArenaScene: SKScene {
         let kinds = (cfg.map { Array($0.enemies.keys) } ?? ["Stander1"]).sorted()
         var p: [String] = []
         if stageMix.isEmpty {
-            p = kinds
+            // boss dummies stand still in the flat arena (their fights live in the boss stages), so keep them out of the random pool
+            p = kinds.filter { cfg?.enemies[$0]?.still != true }
         } else {
             for s in Library.spawns(stageMix) where kinds.contains(s.cls) { p.append(s.cls) }
         }
