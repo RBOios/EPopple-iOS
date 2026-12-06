@@ -154,7 +154,7 @@ final class ArenaScene: SKScene {
     private var godTimer = 0
     // heat gauge (exe: player +0x96 gauge 0..108, +0x9a pending delta, see docs/HEAT.md)
     private var heat = 0, heatPending = 0, heatCool = 0
-    private(set) var bonus = 0           // ItemBonus counter (exe: ds 0x7f9c for P1, +1 per pickup)
+    private(set) var lives = 2           // spare lives (exe ds 0x7f9c, init 2 in addPlayerCPU, cap 99); ItemBonus = +1UP, A_Dead decrements
     private var speedMul: CGFloat = 1      // SpeedGlove1 / Roller1 (exe: inventory types 0x23 / 0x25; the speed factor is a guess)
     private var freezeTimer = 0            // TimeWatch1 (exe: player +0xf7 = 1000 ticks; "enemies frozen" is a guess)
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
@@ -406,7 +406,7 @@ final class ArenaScene: SKScene {
             let n = max(1, it.n)
             if let pct = Self.energyPct[it.cls] { pHP = min(maxHP, pHP + maxHP * pct / 100) }
             else if it.cls == "ItemPowerGlove1" { glove = true }
-            else if it.cls == "ItemBonus" { bonus += 1 }
+            else if it.cls == "ItemBonus" { lives = min(99, lives + 1) }
             else if it.cls == "ItemDrink" { heatPending -= 80 }   // drains 1/tick via the pending mechanism   // all stage Drinks are -80 (ctor value) on the fatigue gauge +0x9a
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
             else if it.cls == "ItemSpeedGlove1" || it.cls == "ItemRoller1" { speedMul = min(1.8, speedMul + 0.4) }
@@ -488,7 +488,7 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; bonus = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
+        else { pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; pstate = .idle; score = 0; spawnTimer = 30
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
@@ -507,7 +507,10 @@ final class ArenaScene: SKScene {
         switch pstate {
         case .idle: startAttack(0)
         case .attack(let m, let t) where t >= 2 && m < combo - 1: queuedNext = true
-        case .dead: reset()
+        case .dead:
+            if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
+                lives -= 1; pHP = maxHP; heatPending = -108; invuln = 60; pstate = .idle
+            } else { reset() }
         default: break
         }
     }
@@ -613,7 +616,7 @@ final class ArenaScene: SKScene {
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
         if heat > 0 { t += " HEAT \(heat)" }
-        if bonus > 0 { t += " BONUS \(bonus)" }
+        t += " x\(lives)"
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         hud.text = t

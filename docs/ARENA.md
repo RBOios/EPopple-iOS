@@ -192,4 +192,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.53: docs only — SunkBlock/Elevator/Trash1 analysed (need floor height layer).
 - v4.54: BigRock item drops (mines/bombs).
 - v4.55: ItemDrink (-80 heat) spawns/pickup; MAP006 rock at (280,1688) drops one.
-- v4.56: ItemBonus (ctor 0x4F200, 7 map placements MAP000–007 + 1 enemy-drop type 0x16): pickup after 7 ticks increments the player's counter (ds 0x7F9C P1 / 0x7FA4 P2). Port shows `BONUS n` in the HUD; what the counter is used for (end-of-stage tally?) is not decoded. Frames 51..75 (table ds 0x41A4, port loops 51+25).
+- v4.56: **ItemBonus = 1UP.** ds 0x7F9C (P1) / 0x7FA4 (P2) is the spare-life counter (addPlayerCPU sets it to 2, CharNumProcessShow draws it clamped to 99, A_Dead 0x6E5C0 decrements it: >= 0 → revive in place with full HP (+0x103) and +0x9A = -108, < 0 → game over). ItemBonus (ctor 0x4F200, process 0x4F2F0) adds 1 after 7 ticks of touch; frames 51..75 (table ds 0x41A4). Port: HUD ` xN`, death + ATTACK press revives while lives > 0 (the exe revives automatically after the death animation), otherwise restarts the arena.
