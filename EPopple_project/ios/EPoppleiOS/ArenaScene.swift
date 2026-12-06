@@ -159,7 +159,7 @@ final class ArenaScene: SKScene {
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
     private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
         // v4.43: frame bases/counts from the items' process (ITEM17): SpeedGlove1 0x10f/20, Roller1 0x70/8, JumpShoes 0x79/12, TimeWatch1 0x86/44
-        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44)]
+        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33)]
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -281,9 +281,9 @@ final class ArenaScene: SKScene {
         }
     }
     /// Items hidden in the MAP006 rocks (ctor args at the BigRock call sites: type +0x4e, count +0x4f). Types 0x21 = Mine, 0x20 = Bomb;
-    /// 0xe (Drink) and MAP004's 0x33 (SpecialKey) are not implemented, so those rocks drop nothing.
+    /// 0xe = Drink (-80 heat); MAP004's 0x33 (SpecialKey) are not implemented, so those rocks drop nothing.
     private static let rockDrops: [String: (cls: String, n: Int)] = [
-        "MAP006:1352,1728": ("ItemMine1", 10), "MAP006:264,1712": ("ItemBomb", 5), "MAP006:192,1552": ("ItemMine1", 12)]
+        "MAP006:1352,1728": ("ItemMine1", 10), "MAP006:264,1712": ("ItemBomb", 5), "MAP006:192,1552": ("ItemMine1", 12), "MAP006:280,1688": ("ItemDrink", 1)]
     private func dropItem(_ cls: String, n: Int, x: CGFloat, y: CGFloat) {
         guard let a = Self.itemAnim[cls] else { return }
         let node = ActorNode(set: "ITEM17"); node.show(a.base)
@@ -403,6 +403,7 @@ final class ArenaScene: SKScene {
             let n = max(1, it.n)
             if let pct = Self.energyPct[it.cls] { pHP = min(maxHP, pHP + maxHP * pct / 100) }
             else if it.cls == "ItemPowerGlove1" { glove = true }
+            else if it.cls == "ItemDrink" { heatPending -= 80 }   // drains 1/tick via the pending mechanism   // all stage Drinks are -80 (ctor value) on the fatigue gauge +0x9a
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
             else if it.cls == "ItemSpeedGlove1" || it.cls == "ItemRoller1" { speedMul = min(1.8, speedMul + 0.4) }
             else if it.cls == "ItemTimeWatch1" { freezeTimer = 1000 }

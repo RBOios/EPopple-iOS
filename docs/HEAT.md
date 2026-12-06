@@ -8,3 +8,6 @@ It is a fatigue mechanic: attacking heats the gauge, standing/walking cools it, 
 - createItem (0x356B0) item types: 0xb/0xc/0xd -> items 0x50060/0x50260/0x50450 (energy/god/bomb family), 0xe/0xf Drink, 0x16 Bonus, 0x22, 0x24 RocketPunch, 0x23 SpeedGlove, 0x25 Roller, 0x33 something with 0x7b54.
 - Cooling: A_Stand/A_Walk do `dec [+0x9a]` every 16 ticks (so the gauge falls 1 per 16 ticks while the player is not attacking).
 - Port (v4.47): attack start +1, each connecting enemy +1, idle -1 per 16 ticks, one unit per tick into the gauge (0..108), tired 20/42/64/86 ticks when the gauge is > 74 at the end of a combo (> 80 -> 42, > 96 -> 64, > 102 -> 86). Shown as `HEAT n` in the HUD text. Not ported: Powering (+1 / 16 ticks), run attacks, Drink/Bonus/Gem gains (Drink spawn type -80 / +80 is not distinguishable in the spawn data), the gauge sprite, the +0x7b callback at >= 50.
+
+## ItemDrink (v4.55)
+All 6 map-placed Drinks (MAP001 ×4, MAP006 ×3, plus a MAP006 BigRock) are created with value **−80** (ctor call sites 0x2C750, 0x8C136, 0x8C500, 0x8C5CE, 0xCC1D1, 0xF9723, 0xF9752); +80 (frame 0x4E) only appears in createItem type 0xF. Frame = 0x2C + (t/3)%33. Pickup after 7 ticks adds the value to +0x9a (pending), which drains 1/tick into the gauge → port: `heatPending -= 80`.

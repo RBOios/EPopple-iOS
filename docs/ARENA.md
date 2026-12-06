@@ -191,3 +191,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.52: Diod dash.
 - v4.53: docs only — SunkBlock/Elevator/Trash1 analysed (need floor height layer).
 - v4.54: BigRock item drops (mines/bombs).
+- v4.55: ItemDrink (-80 heat) spawns/pickup; MAP006 rock at (280,1688) drops one.
