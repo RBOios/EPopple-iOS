@@ -84,6 +84,9 @@ enum Library {
     private static let triggerTable: [String: [TriggerJSON]] = load([String: [TriggerJSON]].self, "Data/_triggers.json") ?? [:]
     private static let attackActiveTable: [String: [Int]] = load([String: [Int]].self, "Data/_attack_active.json") ?? [:]
 
+    private static let trashTable: [String: [[Int]]] = load([String: [[Int]]].self, "Data/_trash.json") ?? [:]
+    /// Trash1 ctor args per spawn, in spawn order: [variant 0-3, flip 0/1]
+    static func trash(_ stage: String) -> [[Int]] { trashTable[stage] ?? [] }
     static func spawns(_ stage: String) -> [SpawnJSON] { spawnTable[stage] ?? [] }
     static func triggers(_ stage: String) -> [TriggerJSON] { triggerTable[stage] ?? [] }
     /// Frames in which the player attack scan is active (Atr == 3). Keys "CPU"/"FAN". Verified on LV1 sets only.

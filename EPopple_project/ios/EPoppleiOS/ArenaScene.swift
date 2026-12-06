@@ -263,6 +263,8 @@ final class ArenaScene: SKScene {
     // The three ctor timings (wait/spin/anim divisor) are not in the spawn data: 90 / 90 / 3 are guesses, as is the damage value.
     private struct Saw { let x: CGFloat, y: CGFloat; let node: ActorNode; var state = 0; var t = 0; var phase = 0 }
     private var saws: [Saw] = []
+    private var trash: [ActorNode] = []
+    private var trashT = 0
     // ---- BigRock (process 0x365F0 / setAttacked 0x367F0): breakable rock drawn from the stage Back set (BACKST4 / BACKST6). ----
     // HP/stage table from the exe: variant A (ctor flag +0x4c = 1, MAP004): 60 -> 40 -> 40 -> 0 and the last stage only breaks on a hit > 20;
     // variant B (flag 0, MAP006): 25 -> 20 -> 15 -> 10 -> break. Frame = base + 2*stage; breaking plays base+8+t/2 for ~98 ticks.
@@ -370,12 +372,33 @@ final class ArenaScene: SKScene {
     private func rebuildSaws() {
         for sw in saws { sw.node.removeFromParent() }
         saws = []
+        for t in trash { t.removeFromParent() }
+        trash = []
         guard inStage else { return }
+        // Trash1: paper scraps lying on the floor (settled state: frame variant*430 + (t/4)%14). The exe also drops them from the air and the FAN wind blows them; not ported.
+        if Library.frameSet("TRASH") != nil {
+            let args = Library.trash(stage)
+            for (k, sp) in Library.spawns(stage).filter({ $0.cls == "Trash1" }).enumerated() where k < args.count {
+                let n = ActorNode(set: "TRASH"); n.show(args[k][0] * 430)
+                n.position = CGPoint(x: CGFloat(sp.x), y: sceneY(CGFloat(sp.y))); n.zPosition = 900 - sceneY(CGFloat(sp.y))
+                if args[k][1] != 0 { n.facingLeft = true }
+                n.userData = ["v": args[k][0] * 430, "k": k]
+                addChild(n); trash.append(n)
+            }
+        }
         for (k, sp) in Library.spawns(stage).enumerated() where sp.cls == "DiskSaw" {
             let n = ActorNode(set: "KEY2X"); n.show(0xa2e)
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
             n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y; addChild(n)
             saws.append(Saw(x: x, y: y, node: n, phase: (k * 23) % 90))   // stagger the traps (the exe starts them all at 0; kept off-sync so rows are not all up together)
+        }
+    }
+
+    private func stepTrash() {
+        trashT += 1
+        for n in trash {
+            let v = (n.userData?["v"] as? Int) ?? 0, k = (n.userData?["k"] as? Int) ?? 0
+            n.show(v + ((trashT + k * 5) / 4) % 14)
         }
     }
 
@@ -624,6 +647,10 @@ final class ArenaScene: SKScene {
     // Script data = ctor args of BossStage1Control (0x84DC5..0x8547B). Other controls (Boss3, Stage7, Ock, HintMan...) are not wired yet.
     private struct DLine { let x: CGFloat, y: CGFloat, a: Int, b: Int, sp: Int }
     private static let dialogs: [String: (set: String, lines: [DLine])] = [
+        "MAP001": ("TALK1X", [DLine(x: 175, y: 130, a: 480, b: 488, sp: 5), DLine(x: 174, y: 128, a: 490, b: 498, sp: 5), DLine(x: 151, y: 126, a: 500, b: 521, sp: 5), DLine(x: 152, y: 127, a: 523, b: 542, sp: 5), DLine(x: 174, y: 128, a: 544, b: 559, sp: 5), DLine(x: 151, y: 126, a: 561, b: 576, sp: 5), DLine(x: 172, y: 126, a: 578, b: 587, sp: 5), DLine(x: 174, y: 128, a: 589, b: 611, sp: 5), DLine(x: 173, y: 125, a: 613, b: 622, sp: 5), DLine(x: 174, y: 128, a: 624, b: 645, sp: 5), DLine(x: 172, y: 126, a: 647, b: 663, sp: 5), DLine(x: 151, y: 126, a: 665, b: 675, sp: 5), DLine(x: 148, y: 128, a: 677, b: 699, sp: 5)]),
+        "MAP002": ("TALK2X", [DLine(x: 64, y: 138, a: 200, b: 212, sp: 5), DLine(x: 200, y: 136, a: 214, b: 221, sp: 5), DLine(x: 67, y: 139, a: 223, b: 241, sp: 5), DLine(x: 69, y: 138, a: 243, b: 262, sp: 5), DLine(x: 67, y: 140, a: 264, b: 275, sp: 5), DLine(x: 68, y: 139, a: 277, b: 300, sp: 5)]),
+        "MAP004": ("TALK4MX", [DLine(x: 64, y: 118, a: 800, b: 815, sp: 5), DLine(x: 67, y: 119, a: 817, b: 833, sp: 5), DLine(x: 160, y: 118, a: 835, b: 845, sp: 5), DLine(x: 162, y: 120, a: 847, b: 855, sp: 5), DLine(x: 68, y: 119, a: 857, b: 873, sp: 5), DLine(x: 67, y: 120, a: 875, b: 887, sp: 5), DLine(x: 67, y: 121, a: 889, b: 909, sp: 5), DLine(x: 164, y: 118, a: 911, b: 924, sp: 5), DLine(x: 165, y: 120, a: 926, b: 938, sp: 5), DLine(x: 68, y: 121, a: 954, b: 965, sp: 5), DLine(x: 67, y: 120, a: 967, b: 987, sp: 5), DLine(x: 68, y: 119, a: 989, b: 999, sp: 5), DLine(x: 69, y: 120, a: 1001, b: 1021, sp: 5), DLine(x: 68, y: 118, a: 1023, b: 1035, sp: 5), DLine(x: 69, y: 117, a: 1037, b: 1049, sp: 5), DLine(x: 164, y: 118, a: 1051, b: 1068, sp: 5)]),
+        "MAP007": ("TALK7X", [DLine(x: 110, y: 130, a: 770, b: 781, sp: 5), DLine(x: 93, y: 110, a: 783, b: 790, sp: 5)]),
         "MAPBOSS3": ("TALK3X", [DLine(x: 106, y: 140, a: 0, b: 13, sp: 5), DLine(x: 104, y: 143, a: 15, b: 27, sp: 5), DLine(x: 110, y: 123, a: 29, b: 30, sp: 50), DLine(x: 110, y: 123, a: 31, b: 32, sp: 50), DLine(x: 110, y: 123, a: 33, b: 34, sp: 50), DLine(x: 106, y: 143, a: 35, b: 41, sp: 5), DLine(x: 104, y: 144, a: 43, b: 57, sp: 5), DLine(x: 110, y: 123, a: 59, b: 60, sp: 50), DLine(x: 110, y: 123, a: 61, b: 62, sp: 50), DLine(x: 106, y: 143, a: 63, b: 70, sp: 10)]),
         "MAPOCK": ("TALKHQX", [DLine(x: 142, y: 109, a: 0, b: 24, sp: 5), DLine(x: 145, y: 110, a: 26, b: 34, sp: 5), DLine(x: 145, y: 150, a: 36, b: 53, sp: 5), DLine(x: 142, y: 109, a: 55, b: 66, sp: 5), DLine(x: 142, y: 109, a: 68, b: 84, sp: 5), DLine(x: 145, y: 106, a: 86, b: 107, sp: 5), DLine(x: 145, y: 150, a: 109, b: 130, sp: 4), DLine(x: 144, y: 149, a: 132, b: 141, sp: 4), DLine(x: 142, y: 109, a: 143, b: 151, sp: 5), DLine(x: 146, y: 107, a: 153, b: 177, sp: 6)]),
         "MAPOCK_END": ("TALKHQX", [DLine(x: 86, y: 155, a: 192, b: 203, sp: 5), DLine(x: 100, y: 160, a: 205, b: 224, sp: 5), DLine(x: 85, y: 154, a: 226, b: 248, sp: 8), DLine(x: 87, y: 152, a: 250, b: 261, sp: 8), DLine(x: 86, y: 156, a: 263, b: 283, sp: 8)]),
@@ -631,7 +658,7 @@ final class ArenaScene: SKScene {
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
     private var dlgNode: ActorNode?
     private var dlgSeen: Set<String> = []
-    private static let lateDialogs: Set<String> = ["MAPBOSS3"]   // started by position (Control2Boss3: camera x > 1200, players walk to x 1502), not on arrival
+    private static let lateDialogs: Set<String> = ["MAPBOSS3", "MAP007", "MAP001", "MAP002", "MAP004"]   // started by position (Control2Boss3: camera x > 1200, players walk to x 1502), not on arrival
     private var dialogActive: Bool { dlgIdx >= 0 }
     private func startDialog(_ key: String? = nil) {
         dlgNode?.removeFromParent(); dlgNode = nil; dlgIdx = -1
@@ -677,11 +704,15 @@ final class ArenaScene: SKScene {
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
         if inStage, stage == "MAPBOSS3" { stepCoolers(); if px > 1450 { startDialog("MAPBOSS3") } }
+        if inStage, !dialogActive, !dlgSeen.contains(stage), Self.dialogs[stage] != nil, stage.hasPrefix("MAP00"), stage != "MAP007",
+           let h = Library.spawns(stage).first(where: { $0.cls.hasPrefix("Hint") }),
+           abs(CGFloat(h.x) - px) < 80, abs(sceneY(CGFloat(h.y)) - py) < 100 { startDialog(stage) }   // HintMan/Video/Denser: talk when the player walks up to the NPC
+        if inStage, stage == "MAP007", px > 1700, px < 1800 { startDialog("MAP007") }
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
             if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
             if bossClearTimer > 240 && !dialogActive { finishBoss() }
-        } else if inStage { stageSpawn(); stepItems(); stepSaws(); stepRocks(); stepGates() }
+        } else if inStage { stageSpawn(); stepItems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         refreshPlayer()
         updateDebug()
