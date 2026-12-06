@@ -21,7 +21,19 @@ When reporting: stage, enemy/boss, what felt wrong (too fast / too slow / hits t
 ## v4.43 items (guessed effects)
 - ItemSpeedGlove1 / ItemRoller1: walk speed +40% each (max x1.8). exe: they add inventory types 0x23 / 0x25; the real factor is not read.
 - ItemTimeWatch1: all enemies frozen for 1000 ticks (exe sets player +0xf7 = 1000; only the HUD `Timeclocktime` object reads it in the code I traced, so the real effect is unknown).
-- ItemJumpShoes: pickup only (sets player +0xf9 = 1000 in the exe; no jump move in the port). ItemBonus/ItemDrink/ItemRocketPunch: still not spawned (Drink adds its +0x30 value to player +0x9a = score).
+- ItemJumpShoes: pickup only (sets player +0xf9 = 1000 in the exe; no jump move in the port). ItemRocketPunch: still not spawned. (Corrected later: ItemDrink = -80 on the heat gauge, v4.55; ItemBonus = 1UP, v4.56b.)
 
 ## v4.47 heat gauge
 Attack spam should now tire the player: with 3-hit combos each combo adds about 3-6 heat, standing cools 1 per 16 ticks, so after ~15 combos in a row the player gets a `A_Tired` pause (HUD shows HEAT n). If this feels too punishing, check whether attacks should add heat per hit or per combo (the exe adds 1 at the start and 1 on connect).
+
+## v4.48–v4.56 checklist (Arena tab → Mode menu)
+| Mode | What to check | Guessed values |
+|---|---|---|
+| Stage 1 / 2 | **Diod** walks to you, dashes when you stand 30–100 px away on its row, explodes on touch (10 dmg) | HP 10, dash trigger gate + 75 tick cooldown, spawn from edge in Flat arena |
+| Stage 2 | **DiskSaw** floor traps (timings 90/90/3, damage 5) | all timings, damage |
+| Stage 4 | one **BigRock** at about (560,1168): 4 stages, breaks only with a hit > 20 in the last stage | hit box ±42/±18, block box ±26/±8 |
+| Stage 6 | 11 **BigRock** (25→20→15→10 HP); (1352,1728) drops 10 mines, (264,1712) 5 bombs, (192,1552) 12 mines, (280,1688) a Drink | drop position (rock y−6), boxes |
+| Stages 1, 6 | **ItemDrink**: HEAT drops by 80 (gradually, 1/tick) | none (value from the exe) |
+| any | **ItemBonus** = 1UP (HUD ` xN`); death → ATTACK revives in place while lives > 0 | 60 tick invulnerability after revive; the exe revives automatically |
+| Stage 4 boss / Ock | see BOSS4.md (Ock loop, transform, heat) | Ock speeds, lift, weights, slam damage |
+| Flat arena | Banana (BANANAX, speed 256/64) chases; Diod in the Enemy mix | Banana HP 30, damage 4 |
