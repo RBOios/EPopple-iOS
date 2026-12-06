@@ -3,7 +3,8 @@
 
   python3 tools/make_pack.py EPopple_project/ios/Resources [--out DIR] [--verify]
 
-  game.pack = everything except HD/      hd.pack = HD/ only
+  game1.pack, game2.pack, ... = everything except HD/      hd1.pack, hd2.pack, ... = HD/ only
+  Each pack stays under --max-mb (default 20) so it can be uploaded through the GitHub web UI (25 MB limit).
 Format (little endian): "EPPK", u32 count, count * (u16 pathLen, path utf8, u32 offset, u32 size), then the blobs.
 Paths are relative to Resources (e.g. "Sprites/CPULV1X/CPULV1X_0062.png"). The app reads packs first, loose files second.
 """
@@ -45,13 +46,26 @@ def verify(root, path):
         assert b[a:a+s] == open(os.path.join(root, name), 'rb').read(), name
     return n
 
+def chunks(root, rels, limit):
+    cur, size, out = [], 0, []
+    for r in rels:
+        s = os.path.getsize(os.path.join(root, r)) + len(r) + 10
+        if cur and size + s > limit: out.append(cur); cur, size = [], 0
+        cur.append(r); size += s
+    if cur: out.append(cur)
+    return out
+
 if __name__ == '__main__':
-    root = sys.argv[1]; out = root
+    root = sys.argv[1]; out = root; limit = 20 * 1000 * 1000
     if '--out' in sys.argv: out = sys.argv[sys.argv.index('--out') + 1]
+    if '--max-mb' in sys.argv: limit = int(float(sys.argv[sys.argv.index('--max-mb') + 1]) * 1000 * 1000)
     os.makedirs(out, exist_ok=True)
-    for name, hd in (('game.pack', False), ('hd.pack', True)):
-        rels = collect(root, hd); path = os.path.join(out, name)
-        build(root, rels, path)
-        msg = f'{name}: {len(rels)} files, {os.path.getsize(path)/1e6:.1f} MB'
-        if '--verify' in sys.argv: msg += f', verified {verify(root, path)}'
-        print(msg)
+    for f in os.listdir(out):
+        if f.endswith('.pack'): os.remove(os.path.join(out, f))
+    for prefix, hd in (('game', False), ('hd', True)):
+        for k, rels in enumerate(chunks(root, collect(root, hd), limit), 1):
+            name = f'{prefix}{k}.pack'; path = os.path.join(out, name)
+            build(root, rels, path)
+            msg = f'{name}: {len(rels)} files, {os.path.getsize(path)/1e6:.1f} MB'
+            if '--verify' in sys.argv: msg += f', verified {verify(root, path)}'
+            print(msg)
