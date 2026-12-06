@@ -174,3 +174,17 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - With the packs in `Resources/`, delete the loose `Sprites/ HD/ Stages/ Effects/ Floor/ Audio/ Data/` folders: the CI copy step then handles 2 files instead of ~32k.
 - CI variant `slim` also drops `hd*.pack`.
 - v4.39: camera starts centred (Flat arena was shifted); translucent coloured glove rim made solid.
+- v4.40: Flat arena random pool no longer contains still boss dummies (Megatron/Motor/Ock/Cooler).
+- v4.41: CPU idle left hand (teal ball etc.) recoloured to the glove's hue so the pair matches.
+- v4.42: Megatron gets its remaining two scan attacks (6 attacks total).
+- v4.43: SpeedGlove1, Roller1, JumpShoes, TimeWatch1 items spawn and can be picked up (guessed effects, see PLAYTEST.md).
+- v4.44: Ock gets the real frame loop (idle/fly/volley/taunt/rest+regen/land/drop/slam).
+- v4.45: Ock phase-2 transform (heals to 480) and defeat sequence (spin, fall, victory pause, fade).
+- v4.46 (docs only): HEAT.md - heat gauge mechanic found, not ported.
+- v4.47: heat gauge + A_Tired (fatigue after overheated combos).
+- v4.48: DiskSaw floor trap (MAP002).
+
+## v4.49
+- Diod added to _arena.json and ArenaScene (kamikaze contact, see ENEMIES.md).
+- v4.50: Banana added (guessed HP/damage). BigRock analysed, not ported (needs Back frame set).
+- v4.51: BigRock (breakable rock, stages 4/6) via new BACKST4/BACKST6 sets (tools/export_back.py). Rocks block walking and projectiles.

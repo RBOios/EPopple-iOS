@@ -84,3 +84,24 @@ HP 200 (ctor 0xF78A0; spawn args: x, y, ecx 70..120 and stack[0] 50..90 are per-
 | 2 | 1069 | t > 28 | 1079 < f < 1097 | 10 |
 | 3 | 1100 | t > 71 | 1107 < f < 1116 and 1119 < f < 1164 | 4 |
 State 6 is the hurt state (remembers the previous state in +0x83); scanThunderAttack (0xFAC30) / scanThrowAttacked (0xFAFA0) are for the thunder / throw interactions. Arena: Enter is no longer a static dummy; it walks (frames 0..29, guessed) and uses the three attacks. The per-instance ranges, the thrown projectile and thunder are not ported.
+
+## DiskSaw (v4.48, floor trap, 7 in MAP002)
+Ctor 0x379F0 (x, y, z, wait +0x22, spin +0x1e, anim divisor +0x26), process 0x37A60, scan 0x37BC0, sprite set KEY2X frames 0xa2e..0xa44. Hidden until the wait (+0x22) elapses (frame 0xa2e); emerge frames 0xa2e + t/div, dangerous from frame 0xa33; spin frames 0xa38 + (t/4)%3 for +0x1e ticks (dangerous); retract frames 0xa3b + t/div, dangerous while the frame is below 0xa40. Contact box |dx| < 10 (+ the player's half width), depth -6..+10, hits through the player's vtable slot 3 with argument 4. The spawn list does not carry wait/spin/div, so the port uses 90 / 90 / 3 and damage 5 (all guesses) and staggers the start phase.
+
+## Diod (v4.49, process 0x89360)
+- Set DIODX; box half-width 8, depth 4, height 0x13; +0x7b = 10 (assumed HP).
+- Falls in at state 3 (frame 0xF0 + (t/4)%22, z −1 every 4 ticks) → idle state 1 (frame (t/2)%6, 60 ticks) → picks the nearer player, chooses one of 6 directions from ds 0x5168 (±128,0/±64 pairs) → state 0x1e walk (frame 7 + t%22).
+- scanAttack hit (0x89210) → state 0x49: **10 damage**, frames 42 + (t/2)%17 for 33 ticks, then removed (kamikaze).
+- Close to the player in walk state (|dx|<100 on the +0x15==28 frame) it lunges (state 6, vx 320/256, vy 128/256) — not implemented.
+- Arena port: generic chaser (walk 7..28, speed 128/64), contact = 10 damage + explosion. Guessed: HP 10, spawn from the screen edge. Not done: fall-in, lunge, 6-direction wandering.
+
+## Banana (v4.50, process 0xD7860, ctor 0xD7700)
+- Set BANANAX. ctor: +0x35 = 4 (Diod has 1; possibly "not hittable by the player" — unconfirmed), box half-width 4 / depth 2, no HP field.
+- States: 0 idle (frame 0, 110 ticks → changeTarget 0xD8070) · 1 (frame (t/4)%3, 10 ticks) · 2 walk (frame 4 + (t/2)%7, speed from ds 0x5644: (±256, 0/±64) pairs) · 3/4 (frames 12 + (t/4)%3, 10 ticks, scanAttack 4 dmg when the target is within ±50/±100) · 5-7 not decoded.
+- Arena port: generic chaser, frames 4..10, speed (256,64), HP 30, contact 4 — all guesses except speed/frames. States 3/4/5-7 not ported.
+
+## BigRock (process 0x365F0) — NOT ported
+- Breakable rock (back actor): HP +0x30 (0x28/0x19/0x3c by variant), damaged by setAttacked in stages 0→1→2→3 (frame +2 each), a hit >20 at stage 3 breaks it: state 5 plays frames +0x48+8+t/2 for 96 ticks, spawns item (createItem 0x356B0, type +0x4e/+0x4f) and a 0x40 effect; state 6 = bounce table ds 0x3210. Crushes (+0x23=0x14) objects of type 0x21 inside its box.
+- v4.51: ported. Back sets exported with `tools/export_back.py` (BACKST4/6.NFS + .PSP, stage palettes) → Data/BACKST4.json, Sprites/BACKST4/. Spawn args (from the call sites): MAP004 rock base frame 63, flag +0x4c=1, item 0x33; MAP006 rocks base 4, flag 0, items 0x21/0xe/0x20/0x21 on 4 of them. Frame = base + 2·stage, break anim base+8+t/2.
+- Variant A (flag 1): HP 60→40→40→0, final stage breaks on a hit > 20. Variant B: 25→20→15→10→break. Hit shake x offsets (−1,0,1,0,−1,0,1) (ds 0x3210), here ×2.
+- Port guesses: hit box (±42 x, ±18 y), blocking box (±26 x, ±8 y), 4 stages for variant B reading of the exe. Not ported: item drops, crushing, floor height update.
