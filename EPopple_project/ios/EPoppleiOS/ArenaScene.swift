@@ -170,7 +170,7 @@ final class ArenaScene: SKScene {
     // PlayerCPU/FAN A_ThrowBomb / A_DropMine: frame base, release tick, last tick (from the exe)
     private static let useAnim: [String: [(base: Int, release: Int, end: Int)]] = [
         "CPU": [(1622, 23, 32), (1709, 20, 29), (1657, 30, 50)],
-        "FAN": [(1618, 27, 46), (1720, 20, 33)]]
+        "FAN": [(1618, 27, 46), (1720, 20, 33), (1667, 30, 51)]]
     private struct Planted { let node: ActorNode; var x: CGFloat; let y: CGFloat; var t: Int; let kind: Int; let dir: CGFloat }
     private var planted: [Planted] = []
     private struct Missile { var node: SKShapeNode; var x: CGFloat, y: CGFloat; var vx: CGFloat, vy: CGFloat; var ex: Int, ey: Int; var t = 0 }
