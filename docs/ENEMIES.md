@@ -108,3 +108,10 @@ Ctor 0x379F0 (x, y, z, wait +0x22, spin +0x1e, anim divisor +0x26), process 0x37
 
 ### Diod dash (v4.52)
 State 6 (0x898F1) ported: |dx| 30..100 on the same row → locks the player's x, dashes 5 px/tick (320/256·4) with frames 30 + t%11 until it passes the locked x (or 40 ticks / blocked), then 75 tick cooldown; touching the player during the dash = 10 damage + explosion. The exe trigger gate (frame 28 + parity) is simplified; fall-in (state 3) still not ported.
+
+## Height-based terrain objects (analysed v4.53, not ported)
+The arena/stage port has no vertical terrain (no floor height per tile), so these are documented only.
+- **SunkBlock** (ctor 0xC5A20 (x,y,z,frame,max,min?…), process 0xC5A70, only runs while on screen ±): a platform whose height +0x1e sinks by 1/tick (down to +0x22) while a player (or an item / enemy standing at the same z) is within its box, and rises back by 1/tick (up to +0x26) when nothing stands on it. Standing actors get their z (+0x2d) lowered with it. Draws frame +0x15 at y − height (show 0xC5CD0). Spawns: MAP004 ×8 (+2 event), MAP007 ×3.
+- **Elevator** (ctor 0x59EC0, process 0x59F20, changeBlockHeight 0x5A240, IsIn 0x5A200): same idea, a moving height block that cycles every +0x36 ticks while on screen; MAP001 ×3, MAP002 ×2, MAP007 ×1.
+- **Trash1** (ctor 0x4DF40, process 0x4DFE0, scanWind 0x4E6E0): purely cosmetic litter, set TRASH (frames 0x15E + t%80 when blown, 0..13 when settled); gets blown by the fan character's wind (scanWind) with sine tables at ds 0x3C04/0x3CA4. Needs the TRASH set exported (like tools/export_back.py) — low value.
+Porting SunkBlock/Elevator needs a per-tile height layer in Floor.swift first (FLOOR*.DAT has it? not decoded).
