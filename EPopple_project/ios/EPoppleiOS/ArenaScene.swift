@@ -160,13 +160,16 @@ final class ArenaScene: SKScene {
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
     private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
         // v4.43: frame bases/counts from the items' process (ITEM17): SpeedGlove1 0x10f/20, Roller1 0x70/8, JumpShoes 0x79/12, TimeWatch1 0x86/44
-        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemBonus": (51, 25)]
+        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1)]
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
+    private(set) var rockets = 0         // type 0x24 (ItemRocketPunch) inventory; used via A_RocketPunch (CPU frames 1657 + phase)
+    private struct Rocket { let node: ActorNode; var x: CGFloat; let y: CGFloat; let dir: CGFloat; var t = 0 }
+    private var rocketFlying: [Rocket] = []
     // PlayerCPU/FAN A_ThrowBomb / A_DropMine: frame base, release tick, last tick (from the exe)
     private static let useAnim: [String: [(base: Int, release: Int, end: Int)]] = [
-        "CPU": [(1622, 23, 32), (1709, 20, 29)],
+        "CPU": [(1622, 23, 32), (1709, 20, 29), (1657, 30, 50)],
         "FAN": [(1618, 27, 46), (1720, 20, 33)]]
     private struct Planted { let node: ActorNode; var x: CGFloat; let y: CGFloat; var t: Int; let kind: Int; let dir: CGFloat }
     private var planted: [Planted] = []
@@ -325,6 +328,27 @@ final class ArenaScene: SKScene {
         rocks[i].brk = 0
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
+    /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
+    /// Guesses: damage = the CPU's Attack3 damage x2 (the exe reads a byte at player+0x89), hit box, range 400 px, stops on walls.
+    private func stepRockets() {
+        var keep: [Rocket] = []
+        for var r in rocketFlying {
+            r.t += 1; r.x += r.dir * 6
+            r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
+            var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
+            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
+                let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
+                var st = enemies[i].state
+                _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
+                enemies[i].state = st; enemies[i].stun = 14; enemies[i].node.flash()
+                if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) } }
+                done = true
+            }
+            if done { r.node.removeFromParent() } else { keep.append(r) }
+        }
+        rocketFlying = keep
+    }
+
     private func stepRocks() {
         let shakeX: [CGFloat] = [-1, 0, 1, 0, -1, 0, 1]
         for i in rocks.indices {
@@ -406,6 +430,7 @@ final class ArenaScene: SKScene {
             let n = max(1, it.n)
             if let pct = Self.energyPct[it.cls] { pHP = min(maxHP, pHP + maxHP * pct / 100) }
             else if it.cls == "ItemPowerGlove1" { glove = true }
+            else if it.cls == "ItemRocketPunch" { rockets = min(99, rockets + n) }
             else if it.cls == "ItemBonus" { lives = min(99, lives + 1) }
             else if it.cls == "ItemDrink" { heatPending -= 80 }   // drains 1/tick via the pending mechanism   // all stage Drinks are -80 (ctor value) on the fatigue gauge +0x9a
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
@@ -488,8 +513,8 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
-        invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; pstate = .idle; score = 0; spawnTimer = 30
+        else { pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
+        invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; for r in rocketFlying { r.node.removeFromParent() }; rocketFlying = []; pstate = .idle; score = 0; spawnTimer = 30
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
         refreshPlayer()
@@ -517,8 +542,9 @@ final class ArenaScene: SKScene {
 
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
+    func rocketPressed() { startUse(2) }
     private func startUse(_ k: Int) {
-        guard case .idle = pstate, k == 0 ? bombs > 0 : mines > 0, Self.useAnim[character] != nil else { return }
+        guard case .idle = pstate, let ua = Self.useAnim[character], k < ua.count, (k == 0 ? bombs : (k == 1 ? mines : rockets)) > 0 else { return }
         pstate = .item(k, 0)
     }
 
@@ -601,7 +627,7 @@ final class ArenaScene: SKScene {
         stepPlayer()
         stepEnemies()
         spawnTimer -= 1
-        stepPlanted(); stepMissiles()
+        stepPlanted(); stepMissiles(); stepRockets()
         if inStage, stage == "MAPBOSS3" { stepCoolers() }
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
@@ -616,6 +642,7 @@ final class ArenaScene: SKScene {
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
         if heat > 0 { t += " HEAT \(heat)" }
+        if rockets > 0 { t += " RKT \(rockets)" }
         t += " x\(lives)"
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
@@ -636,7 +663,13 @@ final class ArenaScene: SKScene {
             pstate = t >= 19 ? .idle : .hurt(t + 1)
         case .item(let k, let t):
             guard let a = Self.useAnim[character]?[k] else { pstate = .idle; break }
-            if t == a.release {
+            if t == a.release && k == 2 {            // A_RocketPunch phase 30: spawn the flying fist (ctor 0x52780) 25 px in front
+                let dir: CGFloat = player.facingLeft ? -1 : 1
+                let node = ActorNode(set: "ITEM17"); node.show(219); node.facingLeft = dir < 0
+                node.position = CGPoint(x: px + dir * 25, y: py); node.zPosition = 2000 - py; addChild(node)
+                rocketFlying.append(Rocket(node: node, x: px + dir * 25, y: py, dir: dir))
+                rockets = max(0, rockets - 1)
+            } else if t == a.release {
                 let dir: CGFloat = player.facingLeft ? -1 : 1
                 let node = ActorNode(set: "ITEM17"); node.show(k == 0 ? 224 : 193)
                 let x = px + dir * 20, y = py

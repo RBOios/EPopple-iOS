@@ -46,6 +46,7 @@ struct ArenaView: View {
                 }.onEnded { _ in stick = .zero; scene.move = .zero })
                 VStack(spacing: 8) {
                     Button { scene.bombPressed() } label: { Text("BOMB").font(.caption).bold().frame(width: 56, height: 44).background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.85))).foregroundColor(.white) }
+                    Button { scene.rocketPressed() } label: { Text("ROCKET").font(.caption2).bold().frame(width: 56, height: 36).background(RoundedRectangle(cornerRadius: 8).fill(Color.purple.opacity(0.8))).foregroundColor(.white) }
                     Button { scene.minePressed() } label: { Text("MINE").font(.caption).bold().frame(width: 56, height: 44).background(RoundedRectangle(cornerRadius: 8).fill(Color.blue.opacity(0.8))).foregroundColor(.white) }
                 }
                 Button { scene.attackPressed() } label: {
