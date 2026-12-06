@@ -269,8 +269,10 @@ final class ArenaScene: SKScene {
         for r in rocks { r.node.removeFromParent() }
         rocks = []
         guard inStage else { return }
-        let cfgRock: (set: String, base: Int, a: Bool)? = stage == "MAP004" ? ("BACKST4", 63, true) : (stage == "MAP006" ? ("BACKST6", 4, false) : nil)
-        guard let c = cfgRock else { return }
+        let c: (set: String, base: Int, a: Bool)
+        if stage == "MAP004" { c = (set: "BACKST4", base: 63, a: true) }
+        else if stage == "MAP006" { c = (set: "BACKST6", base: 4, a: false) }
+        else { return }
         for sp in Library.spawns(stage) where sp.cls == "BigRock" {
             let n = ActorNode(set: c.set); n.show(c.base)
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
