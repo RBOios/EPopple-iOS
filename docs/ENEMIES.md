@@ -105,3 +105,6 @@ Ctor 0x379F0 (x, y, z, wait +0x22, spin +0x1e, anim divisor +0x26), process 0x37
 - v4.51: ported. Back sets exported with `tools/export_back.py` (BACKST4/6.NFS + .PSP, stage palettes) → Data/BACKST4.json, Sprites/BACKST4/. Spawn args (from the call sites): MAP004 rock base frame 63, flag +0x4c=1, item 0x33; MAP006 rocks base 4, flag 0, items 0x21/0xe/0x20/0x21 on 4 of them. Frame = base + 2·stage, break anim base+8+t/2.
 - Variant A (flag 1): HP 60→40→40→0, final stage breaks on a hit > 20. Variant B: 25→20→15→10→break. Hit shake x offsets (−1,0,1,0,−1,0,1) (ds 0x3210), here ×2.
 - Port guesses: hit box (±42 x, ±18 y), blocking box (±26 x, ±8 y), 4 stages for variant B reading of the exe. Not ported: item drops, crushing, floor height update.
+
+### Diod dash (v4.52)
+State 6 (0x898F1) ported: |dx| 30..100 on the same row → locks the player's x, dashes 5 px/tick (320/256·4) with frames 30 + t%11 until it passes the locked x (or 40 ticks / blocked), then 75 tick cooldown; touching the player during the dash = 10 damage + explosion. The exe trigger gate (frame 28 + parity) is simplified; fall-in (state 3) still not ported.

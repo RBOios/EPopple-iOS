@@ -107,6 +107,7 @@ final class ArenaScene: SKScene {
         var bs = 0, bt = 0     // MotorBoss approximate AI: state (0 idle, 1 show, 2 walk, 3 attack) and tick
         var fr: Int? = nil     // frame override
         var p2 = false         // Ock phase 2 (exe +0x84)
+        var lockX: CGFloat = 0 // Diod dash target x
         var lift: CGFloat = 0  // Ock: height above the floor (exe z, +0x2d), drawn as a y offset
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
@@ -675,6 +676,34 @@ final class ArenaScene: SKScene {
         }
     }
 
+    /// Diod state 6 (0x898F1): when the target is within |dx| < 100 on the same row it locks the target's x/y and dashes
+    /// (vx 320, vy +-128 per 256 -> x4/x2 like the other chasers), frame 30 + t%11, until it passes the locked x, then idles again (state 1, 60 ticks).
+    /// Trigger gate (anim frame 28 / +0x10 parity) is simplified to a 75 tick cooldown. Returns true while dashing.
+    private func stepDiodLunge(_ i: Int, dx: CGFloat, dy: CGFloat) -> Bool {
+        if enemies[i].bs == 0 {
+            if enemies[i].cooldown == 0 && abs(dx) < 100 && abs(dx) > 30 && abs(dy) < 14 {
+                enemies[i].bs = 1; enemies[i].bt = 0; enemies[i].lockX = px
+            }
+            return false
+        }
+        enemies[i].bt += 1
+        let dir: CGFloat = enemies[i].lockX > enemies[i].x ? 1 : -1
+        let nx = enemies[i].x + dir * 5
+        enemies[i].node.facingLeft = dir < 0
+        enemies[i].fr = 30 + enemies[i].bt % 11
+        let passed = (dir > 0 && nx >= enemies[i].lockX) || (dir < 0 && nx <= enemies[i].lockX)
+        if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+        if passed || !walkable(nx, enemies[i].y) || enemies[i].bt > 40 {
+            enemies[i].bs = 0; enemies[i].fr = nil; enemies[i].cooldown = 75
+            return true
+        }
+        if abs(px - enemies[i].x) < 14 && abs(py - enemies[i].y) < 8 && invuln == 0 && godTimer == 0 && !playerDead {
+            hurtPlayer(10)
+            enemies[i].dead = true; enemies[i].dying = 33; enemies[i].anim = 0; enemies[i].fr = 42
+        }
+        return true
+    }
+
     private func stepEnemies() {
         for i in enemies.indices {
             if enemies[i].dead {
@@ -702,6 +731,7 @@ final class ArenaScene: SKScene {
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Piano" && enemies[i].bs >= 1 { stepPianoAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Monitor" && enemies[i].bs == 1 { stepMonitorAttack(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Diod" { if stepDiodLunge(i, dx: dx, dy: dy) { continue } }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
             if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
             let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))

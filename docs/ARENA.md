@@ -188,3 +188,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - Diod added to _arena.json and ArenaScene (kamikaze contact, see ENEMIES.md).
 - v4.50: Banana added (guessed HP/damage). BigRock analysed, not ported (needs Back frame set).
 - v4.51: BigRock (breakable rock, stages 4/6) via new BACKST4/BACKST6 sets (tools/export_back.py). Rocks block walking and projectiles.
+- v4.52: Diod dash.
