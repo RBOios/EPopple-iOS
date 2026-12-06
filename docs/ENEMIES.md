@@ -104,6 +104,7 @@ Ctor 0x379F0 (x, y, z, wait +0x22, spin +0x1e, anim divisor +0x26), process 0x37
 - Breakable rock (back actor): HP +0x30 (0x28/0x19/0x3c by variant), damaged by setAttacked in stages 0→1→2→3 (frame +2 each), a hit >20 at stage 3 breaks it: state 5 plays frames +0x48+8+t/2 for 96 ticks, spawns item (createItem 0x356B0, type +0x4e/+0x4f) and a 0x40 effect; state 6 = bounce table ds 0x3210. Crushes (+0x23=0x14) objects of type 0x21 inside its box.
 - v4.51: ported. Back sets exported with `tools/export_back.py` (BACKST4/6.NFS + .PSP, stage palettes) → Data/BACKST4.json, Sprites/BACKST4/. Spawn args (from the call sites): MAP004 rock base frame 63, flag +0x4c=1, item 0x33; MAP006 rocks base 4, flag 0, items 0x21/0xe/0x20/0x21 on 4 of them. Frame = base + 2·stage, break anim base+8+t/2.
 - Variant A (flag 1): HP 60→40→40→0, final stage breaks on a hit > 20. Variant B: 25→20→15→10→break. Hit shake x offsets (−1,0,1,0,−1,0,1) (ds 0x3210), here ×2.
+- v4.54: drops ported: MAP006 rocks at (1352,1728) Mine×10, (264,1712) Bomb×5, (192,1552) Mine×12 (types 0x21 Mine / 0x20 Bomb from createItem 0x356B0; 0xe Drink and MAP004 SpecialKey 0x33 not implemented).
 - Port guesses: hit box (±42 x, ±18 y), blocking box (±26 x, ±8 y), 4 stages for variant B reading of the exe. Not ported: item drops, crushing, floor height update.
 
 ### Diod dash (v4.52)

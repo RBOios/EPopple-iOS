@@ -263,7 +263,7 @@ final class ArenaScene: SKScene {
     // HP/stage table from the exe: variant A (ctor flag +0x4c = 1, MAP004): 60 -> 40 -> 40 -> 0 and the last stage only breaks on a hit > 20;
     // variant B (flag 0, MAP006): 25 -> 20 -> 15 -> 10 -> break. Frame = base + 2*stage; breaking plays base+8+t/2 for ~98 ticks.
     // Not ported: dropped items (types 0x33/0x21/0x20/0xe are not implemented), the "crush" of objects of type 0x21, floor update (changeHeight).
-    private struct Rock { let x: CGFloat, y: CGFloat; let node: ActorNode; let base: Int; let variantA: Bool; var hp: Int; var stage = 0; var shake = 0; var brk = -1 }
+    private struct Rock { let x: CGFloat, y: CGFloat; let node: ActorNode; let base: Int; let variantA: Bool; var hp: Int; var stage = 0; var shake = 0; var brk = -1; var drop: (cls: String, n: Int)? = nil }
     private var rocks: [Rock] = []
     private func rebuildRocks() {
         for r in rocks { r.node.removeFromParent() }
@@ -275,8 +275,20 @@ final class ArenaScene: SKScene {
             let n = ActorNode(set: c.set); n.show(c.base)
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
             n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y; addChild(n)
-            rocks.append(Rock(x: x, y: y, node: n, base: c.base, variantA: c.a, hp: c.a ? 60 : 25))
+            var r = Rock(x: x, y: y, node: n, base: c.base, variantA: c.a, hp: c.a ? 60 : 25)
+            r.drop = Self.rockDrops["\(stage):\(sp.x),\(sp.y)"]
+            rocks.append(r)
         }
+    }
+    /// Items hidden in the MAP006 rocks (ctor args at the BigRock call sites: type +0x4e, count +0x4f). Types 0x21 = Mine, 0x20 = Bomb;
+    /// 0xe (Drink) and MAP004's 0x33 (SpecialKey) are not implemented, so those rocks drop nothing.
+    private static let rockDrops: [String: (cls: String, n: Int)] = [
+        "MAP006:1352,1728": ("ItemMine1", 10), "MAP006:264,1712": ("ItemBomb", 5), "MAP006:192,1552": ("ItemMine1", 12)]
+    private func dropItem(_ cls: String, n: Int, x: CGFloat, y: CGFloat) {
+        guard let a = Self.itemAnim[cls] else { return }
+        let node = ActorNode(set: "ITEM17"); node.show(a.base)
+        node.position = CGPoint(x: x, y: y); node.zPosition = 2000 - y; addChild(node)
+        items.append((cls, x, y, node, n))
     }
     private func rockBlocks(_ x: CGFloat, _ y: CGFloat) -> Bool {
         for r in rocks where r.brk < 0 && abs(x - r.x) < 26 && abs(y - r.y) < 8 { return true }
@@ -294,17 +306,21 @@ final class ArenaScene: SKScene {
                 case 0: rocks[i].stage = 1; rocks[i].hp = 40
                 case 1: rocks[i].stage = 2; rocks[i].hp = 40
                 case 2: rocks[i].stage = 3; rocks[i].hp = 0
-                default: if dmg > 20 { rocks[i].brk = 0 } else { rocks[i].hp = 0 }
+                default: if dmg > 20 { breakRock(i) } else { rocks[i].hp = 0 }
                 }
             } else {
                 switch rocks[i].stage {
                 case 0: rocks[i].stage = 1; rocks[i].hp = 20
                 case 1: rocks[i].stage = 2; rocks[i].hp = 15
                 case 2: rocks[i].stage = 3; rocks[i].hp = 10
-                default: rocks[i].brk = 0
+                default: breakRock(i)
                 }
             }
         }
+    }
+    private func breakRock(_ i: Int) {
+        rocks[i].brk = 0
+        if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
     private func stepRocks() {
         let shakeX: [CGFloat] = [-1, 0, 1, 0, -1, 0, 1]

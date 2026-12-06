@@ -190,3 +190,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.51: BigRock (breakable rock, stages 4/6) via new BACKST4/BACKST6 sets (tools/export_back.py). Rocks block walking and projectiles.
 - v4.52: Diod dash.
 - v4.53: docs only — SunkBlock/Elevator/Trash1 analysed (need floor height layer).
+- v4.54: BigRock item drops (mines/bombs).
