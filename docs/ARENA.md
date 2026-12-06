@@ -183,3 +183,7 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.46 (docs only): HEAT.md - heat gauge mechanic found, not ported.
 - v4.47: heat gauge + A_Tired (fatigue after overheated combos).
 - v4.48: DiskSaw floor trap (MAP002).
+
+## v4.49
+- Diod added to _arena.json and ArenaScene (kamikaze contact, see ENEMIES.md).
+- v4.50: Banana added (guessed HP/damage). BigRock analysed, not ported (needs Back frame set).

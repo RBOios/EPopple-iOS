@@ -109,7 +109,7 @@ final class ArenaScene: SKScene {
         var p2 = false         // Ock phase 2 (exe +0x84)
         var lift: CGFloat = 0  // Ock: height above the floor (exe z, +0x2d), drawn as a y offset
     }
-    private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80)]
+    private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
         if let sp = sp, sp.count >= 2 { return (sp[0], sp[1]) }
         return Self.speedTable[kind] ?? (64, 40)
@@ -611,7 +611,13 @@ final class ArenaScene: SKScene {
         for i in enemies.indices {
             if enemies[i].dead {
                 enemies[i].dying -= 1
-                enemies[i].node.alpha = max(0, CGFloat(enemies[i].dying) / 12)
+                if enemies[i].kind == "Diod" {   // state 0x49: frames 42 + (t/2)%17 until t > 32 (code 0x899CB)
+                    enemies[i].node.alpha = 1
+                    enemies[i].anim += 1
+                    enemies[i].fr = 42 + min(16, (enemies[i].anim / 2) % 17)
+                } else {
+                    enemies[i].node.alpha = max(0, CGFloat(enemies[i].dying) / 12)
+                }
                 continue
             }
             if freezeTimer > 0 { continue }   // TimeWatch
@@ -646,6 +652,10 @@ final class ArenaScene: SKScene {
                 if enemies[i].cooldown == 0 { enemies[i].bs = Int.random(in: 1...3, using: &rng); enemies[i].bt = 0 }
             } else if enemies[i].kind == "Monitor" {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+            } else if enemies[i].kind == "Diod" {
+                // scanAttack hit -> state 0x49: 10 damage to the target, then the Diod blows up (~33 ticks of frames 42..58)
+                if invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(10) }
+                enemies[i].dead = true; enemies[i].dying = 33; enemies[i].anim = 0; enemies[i].fr = 42
             } else if enemies[i].cooldown == 0 && invuln == 0 && godTimer == 0 && !playerDead {
                 enemies[i].cooldown = 45
                 let k = cfg?.enemies[enemies[i].kind]
