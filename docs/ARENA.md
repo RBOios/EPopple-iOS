@@ -192,3 +192,4 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.53: docs only — SunkBlock/Elevator/Trash1 analysed (need floor height layer).
 - v4.54: BigRock item drops (mines/bombs).
 - v4.55: ItemDrink (-80 heat) spawns/pickup; MAP006 rock at (280,1688) drops one.
+- v4.56: ItemBonus (ctor 0x4F200, 7 map placements MAP000–007 + 1 enemy-drop type 0x16): pickup after 7 ticks increments the player's counter (ds 0x7F9C P1 / 0x7FA4 P2). Port shows `BONUS n` in the HUD; what the counter is used for (end-of-stage tally?) is not decoded. Frames 51..75 (table ds 0x41A4, port loops 51+25).
