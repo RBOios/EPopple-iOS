@@ -518,6 +518,7 @@ final class ArenaScene: SKScene {
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
         refreshPlayer()
+        startDialog()
     }
 
     private func loadMaxHP() -> Int {
@@ -528,6 +529,7 @@ final class ArenaScene: SKScene {
 
     // MARK: input
     func attackPressed() {
+        if dialogActive { advanceDialog(); return }
         let combo = chr?.attacks.count ?? 0
         switch pstate {
         case .idle: startAttack(0)
@@ -616,6 +618,45 @@ final class ArenaScene: SKScene {
         return a[m].base + min(tick, a[m].maxOff)
     }
 
+    // ---- Dialogs (TalkBox, ctor 0x5A5B0 / process 0x5A610 / show 0x5A6D0) ----
+    // A TalkBox draws frame `a + t / sp` (clamped to `b`) of a TALK*X set (speech bubble + the glyphs revealed so far, 'X' = Korean text) at screen
+    // position (x, y) of the 320x200 screen; on the last frame it blinks a prompt and waits for a button press, then the next one starts.
+    // Script data = ctor args of BossStage1Control (0x84DC5..0x8547B). Other controls (Boss3, Stage7, Ock, HintMan...) are not wired yet.
+    private struct DLine { let x: CGFloat, y: CGFloat, a: Int, b: Int, sp: Int }
+    private static let dialogs: [String: (set: String, lines: [DLine])] = [
+        "MAPBOSS1": ("TALK1X", [DLine(x: 110, y: 123, a: 0, b: 12, sp: 5), DLine(x: 116, y: 126, a: 15, b: 27, sp: 5), DLine(x: 100, y: 138, a: 29, b: 41, sp: 5), DLine(x: 100, y: 138, a: 43, b: 59, sp: 5), DLine(x: 110, y: 134, a: 62, b: 79, sp: 5), DLine(x: 168, y: 160, a: 81, b: 105, sp: 7), DLine(x: 60, y: 124, a: 107, b: 121, sp: 5), DLine(x: 60, y: 124, a: 123, b: 136, sp: 5), DLine(x: 168, y: 166, a: 138, b: 158, sp: 7), DLine(x: 173, y: 168, a: 160, b: 178, sp: 7), DLine(x: 172, y: 167, a: 181, b: 200, sp: 7), DLine(x: 172, y: 167, a: 202, b: 220, sp: 7), DLine(x: 60, y: 118, a: 222, b: 239, sp: 5), DLine(x: 60, y: 126, a: 241, b: 249, sp: 5), DLine(x: 59, y: 127, a: 251, b: 264, sp: 5), DLine(x: 172, y: 168, a: 266, b: 286, sp: 7), DLine(x: 172, y: 168, a: 288, b: 307, sp: 7), DLine(x: 174, y: 169, a: 309, b: 322, sp: 4), DLine(x: 174, y: 169, a: 324, b: 336, sp: 4), DLine(x: 182, y: 134, a: 338, b: 352, sp: 5)])]
+    private var dlgIdx = -1, dlgT = 0
+    private var dlgNode: ActorNode?
+    private var dlgSeen: Set<String> = []
+    private var dialogActive: Bool { dlgIdx >= 0 }
+    private func startDialog() {
+        dlgNode?.removeFromParent(); dlgNode = nil; dlgIdx = -1
+        guard inStage, !dlgSeen.contains(stage), let d = Self.dialogs[stage], Library.frameSet(d.set) != nil else { return }
+        dlgSeen.insert(stage)
+        dlgIdx = 0; dlgT = 0; showDialogLine()
+    }
+    private func showDialogLine() {
+        dlgNode?.removeFromParent(); dlgNode = nil
+        guard let d = Self.dialogs[stage], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
+        let l = d.lines[dlgIdx]
+        let n = ActorNode(set: d.set); n.zPosition = 7000
+        n.position = CGPoint(x: -160 + l.x, y: 100 - l.y)
+        cam.addChild(n); dlgNode = n; dlgT = 0
+    }
+    private func stepDialog() {
+        guard let d = Self.dialogs[stage], dlgIdx >= 0, dlgIdx < d.lines.count, let n = dlgNode else { dlgIdx = -1; return }
+        let l = d.lines[dlgIdx]
+        n.show(min(l.b, l.a + dlgT / l.sp))
+        n.alpha = (l.a + dlgT / l.sp >= l.b && (dlgT / 10) % 2 == 1) ? 0.75 : 1   // blink while waiting for the button
+        dlgT += 1
+    }
+    private func advanceDialog() {
+        guard let d = Self.dialogs[stage], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
+        let l = d.lines[dlgIdx]
+        if l.a + dlgT / l.sp < l.b { dlgT = (l.b - l.a) * l.sp; return }   // first press finishes the typing
+        dlgIdx += 1; showDialogLine()
+    }
+
     // MARK: loop
     override func update(_ currentTime: TimeInterval) {
         if last == 0 { last = currentTime }
@@ -624,6 +665,7 @@ final class ArenaScene: SKScene {
     }
 
     private func step() {
+        if dialogActive { stepDialog(); return }
         stepPlayer()
         stepEnemies()
         spawnTimer -= 1
