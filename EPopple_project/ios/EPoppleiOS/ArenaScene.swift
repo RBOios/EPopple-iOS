@@ -833,6 +833,7 @@ final class ArenaScene: SKScene {
             enemies[i].stun = 10
             enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
+            if st.hp > 0 { Sfx.play(dmg < 8 ? "HITS" : (dmg < 16 ? "HITM" : "HITB")) }   // guess: S/M/B = small/medium/big hit
             if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i) } }
         }
     }
