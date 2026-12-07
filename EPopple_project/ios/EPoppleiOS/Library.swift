@@ -90,6 +90,9 @@ enum Library {
     private static let elevatorTable: [String: [ElevatorJSON]] = load([String: [ElevatorJSON]].self, "Data/_elevators.json") ?? [:]
     /// Elevator ctor args (0x59EC0): block x,y, height range lo..hi (exe +0x22/+0x26), frame, period
     static func elevators(_ stage: String) -> [ElevatorJSON] { elevatorTable[stage] ?? [] }
+    private static let sunkTable: [String: [SunkJSON]] = load([String: [SunkJSON]].self, "Data/_sunk.json") ?? [:]
+    /// SunkBlock ctor args (0xC5A20): x,y, lo..hi height range, initial height
+    static func sunk(_ stage: String) -> [SunkJSON] { sunkTable[stage] ?? [] }
     static func spawns(_ stage: String) -> [SpawnJSON] { spawnTable[stage] ?? [] }
     static func triggers(_ stage: String) -> [TriggerJSON] { triggerTable[stage] ?? [] }
     /// Frames in which the player attack scan is active (Atr == 3). Keys "CPU"/"FAN". Verified on LV1 sets only.
@@ -269,6 +272,8 @@ enum Library {
 struct SpawnJSON: Codable { let cls: String; let x: Int; let y: Int; let delay: Int?; let ev: Bool?; let n: Int?; let sp: [Int]? }
 
 struct ElevatorJSON: Codable { let x: Int; let y: Int; let lo: Int; let hi: Int; let frame: Int; let period: Int }
+
+struct SunkJSON: Codable { let x: Int; let y: Int; let lo: Int; let hi: Int; let cur: Int }
 
 struct GateJSON: Codable { let x: Int; let y: Int; let codes: [Int]; let start: Int; let face: Int }
 

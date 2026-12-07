@@ -50,10 +50,13 @@ final class FloorMap {
     }
 
     /// Moving platforms (Elevator): boxes whose height is overridden each tick (exe changeBlockHeight 0x5A240).
-    var overrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int)] = []
+    var overrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
     /// Height at pixel (x,y). 1 = outside left/right, 0x270f = outside vertically.
     func z(_ x: Int, _ y: Int) -> Int {
-        for o in overrides where x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1 { return o.h }
+        for o in overrides where x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1 {
+            if o.mask { let cx = (x - o.x0) >> 3, cy = (y - o.y0) >> 3; if cy == 1 ? cx > 6 : (cx < 1 || cx > 5) { continue } }   // SunkBlock octagon: rows of 7 / 5 / 5 cells (seen in FLOOR4)
+            return o.h
+        }
         if x < 0 || x >= w * 8 { return 1 }
         if y < 0 || y >= h * 8 { return 0x270f }
         let o = ((y >> 3) * w + (x >> 3)) * 7
