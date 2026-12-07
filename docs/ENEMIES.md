@@ -116,3 +116,9 @@ The arena/stage port has no vertical terrain (no floor height per tile), so thes
 - **Elevator** (ctor 0x59EC0, process 0x59F20, changeBlockHeight 0x5A240, IsIn 0x5A200): same idea, a moving height block that cycles every +0x36 ticks while on screen; MAP001 ×3, MAP002 ×2, MAP007 ×1.
 - **Trash1** (ctor 0x4DF40, process 0x4DFE0, scanWind 0x4E6E0): purely cosmetic litter, set TRASH (frames 0x15E + t%80 when blown, 0..13 when settled); gets blown by the fan character's wind (scanWind) with sine tables at ds 0x3C04/0x3CA4. Needs the TRASH set exported (like tools/export_back.py) — low value.
 Porting SunkBlock/Elevator needs a per-tile height layer in Floor.swift first (FLOOR*.DAT has it? not decoded).
+
+## Symbol table fix (v4.66)
+`tools/syms.py` addresses are *off by one record*: the real VA of a symbol is the address listed after the **previous** record in file order, plus 0x10000 (TalkBox ctor: listed 0x4a610, real 0x5a5b0 = address of the preceding `changeBlockHeight` + 0x10000). `tools/real_syms.json` holds the corrected name → VA map; use it for new disassembly.
+
+## ConveyerController (corrected reading)
+Not a conveyor that pushes actors: it is a decorative machine (MAP000 ×2, MAP001 ×2, MAP002 ×2). Ctor 0x385C0, process 0x386E0: spawns 2 `MovingEYE` (0x37D80, eyes that track the player within 8 pupil steps), 3 `ConveyArrow` (0x381D0, draw set 0xe frames 0x132/0x9c/6 + anim) and a `Conveyer` (0x38420, spark particles every 80 ticks, belt frames 0x15e+). Only active while on screen (camera ±150). No gameplay effect found -> not ported.
