@@ -1146,11 +1146,14 @@ final class ArenaScene: SKScene {
         let live = enemies.filter { $0.kind == "Cooler" && !$0.dead }
         if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer > 240 { finishBoss() } }; return }
         guard !playerDead else { return }
+        // exe scanBlow: each Cooler adds -2 / -1 / -0.5 px of x speed within 100 / 200 / 350 px. Summing three Coolers (up to 6 px/tick) is stronger than the 2.5 px walk speed
+        // and made the fan unreachable in playtest, so only the strongest Cooler counts here (guess; the exe velocity/friction model is not ported).
+        var push: CGFloat = 0
         for c in live {
             let d = c.x - px
-            let push: CGFloat = d > 0 && d < 100 ? 2 : (d > 0 && d < 200 ? 1 : (d > 0 && d < 350 ? 0.5 : 0))
-            if push > 0, walkable(px - push, py) { px -= push }
+            push = max(push, d > 0 && d < 100 ? 2 : (d > 0 && d < 200 ? 1 : (d > 0 && d < 350 ? 0.5 : 0)))
         }
+        if push > 0, walkable(px - push, py) { px -= push }
     }
 
     /// Ock volley (state 2, 0x1147D9): frame 802 + t % 64, a homing Miss is fired at t == 24, the state ends at t == 44 (+ a guessed 90 tick rest).
