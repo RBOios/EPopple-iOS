@@ -260,7 +260,7 @@ final class ArenaScene: SKScene {
         else if let k = Int(tail) { n = "FLOOR\(k)" }
         else { n = "FLOOR" + tail }
         guard let f = FloorMap(name: n) else { return }
-        f.bridgeGap = stage.hasPrefix("MAPBOSS") || stage == "MAPOCK" ? 0 : 48
+        f.bridgeGap = stage.hasPrefix("MAPBOSS") || stage == "MAPOCK" ? 0 : (stage == "MAP004" ? 100 : 48)   // MAP004: rooms are 96 px apart (guess: SunkBlock/jump route)
         guard let (ui, _) = Library.stageImage(stage) else { return }
         let img = SKTexture(image: ui)
         floorMap = f
@@ -819,8 +819,8 @@ final class ArenaScene: SKScene {
                 }
             }
             if hypot(move.dx, move.dy) > 0.15 {
-                let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul))
-                let ny = py + move.dy * walkSpeed * speedMul * 0.6
+                let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * (jumpT >= 0 ? 1.3 : 1)))
+                let ny = py + move.dy * walkSpeed * speedMul * 0.6 * (jumpT >= 0 ? 1.3 : 1)
                 if inStage {
                     if walkable(nx, py) || (jumpT >= 0 && airOK(nx, py)) { px = nx }
                     if walkable(px, ny) || (jumpT >= 0 && airOK(px, ny)) { py = ny }

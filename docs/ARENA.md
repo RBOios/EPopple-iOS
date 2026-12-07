@@ -214,3 +214,8 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - 구현: JUMP 버튼, 정지/이동 중 점프(idle 상태에서만), 공중에서는 구덩이 칸(값 1) 통과 가능, 벽/마커는 그대로 막힘.
 - 추측: 착지 지점이 구덩이/벽이면 도약 전 위치로 복귀(EXE는 추락 처리), 피격 시 점프 취소, 점프 중 공격 불가, 효과음 JUMPS1, 다른 캐릭터 점프 프레임(148–158은 CPULV1X 기준).
 - 미구현: 바닥 높이 차(계단/플랫폼 위 착지), 추락 데미지, 점프 공격(A_JumpAttack), JumpShoes 아이템 조건(A_Jump 는 JumpShoestime과 무관해 보이나 미확인).
+
+## v4.76 — Stage 4 시작방 탈출
+- 분석(FLOOR4.DAT flood fill): 시작 게이트(54,2336)의 방은 폭 96px 구덩이로 둘러싸여 있고 1999 벽을 열어도 막힘(855칸). bridgeGap 48/64/80 → 751칸 그대로, 100 → 33,827칸 + BigRock(560,1168) 도달, 128 → 36,289칸. CaveGate(744,864)는 아직 미도달.
+- 적용: MAP004 만 bridgeGap 100 (추측: 원작은 SunkBlock/점프로 건넘). 점프 중 수평 속도 ×1.3 (추측, 80→104px 도달).
+- 미해결: CaveGate 도달 경로, SunkBlock 실제 구현.
