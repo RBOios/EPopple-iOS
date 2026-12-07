@@ -349,7 +349,7 @@ final class ArenaScene: SKScene {
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
                 enemies[i].state = st; enemies[i].stun = 14; enemies[i].node.flash()
-                if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) } }
+                if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i) } }
                 done = true
             }
             if done { r.node.removeFromParent() } else { keep.append(r) }
@@ -467,6 +467,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemTimeWatch1" { freezeTimer = 1000 }
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
+            Sfx.play(it.cls == "ItemBonus" ? "LEVELUP" : "PICKITEM")
             it.node?.removeFromParent(); items.remove(at: i)
         }
     }
@@ -578,6 +579,7 @@ final class ArenaScene: SKScene {
     private func startUse(_ k: Int) {
         guard case .idle = pstate, let ua = Self.useAnim[character], k < ua.count, (k == 0 ? bombs : (k == 1 ? mines : rockets)) > 0 else { return }
         pstate = .item(k, 0)
+        Sfx.play(k == 2 ? "ROCKET" : "BOMBTHR1")
     }
 
     /// Bomb: damage 16 to enemies within dx<40, depth<20 (ItemBomb.scanAttack). Mine: damage 12 within dx<20, depth<10 (ItemMine1.scanStepOn).
@@ -592,9 +594,10 @@ final class ArenaScene: SKScene {
             enemies[i].state = st
             enemies[i].stun = 10
             enemies[i].node.flash()
-            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) } }
+            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i) } }
         }
         if kind == 0 || any {
+            Sfx.play("EXPLODE")
             let ring = SKShapeNode(circleOfRadius: kind == 0 ? 40 : 20)
             ring.position = CGPoint(x: x, y: y + 8); ring.strokeColor = .orange; ring.fillColor = SKColor.orange.withAlphaComponent(0.4)
             ring.zPosition = 3000
@@ -830,7 +833,7 @@ final class ArenaScene: SKScene {
             enemies[i].stun = 10
             enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
-            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; explodeIfBomb(i) } }
+            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i) } }
         }
     }
 
@@ -1274,7 +1277,7 @@ final class ArenaScene: SKScene {
         if godTimer > 0 { return }
         pHP -= dmg; invuln = 40
         player.flash()
-        if pHP <= 0 { pHP = 0; pstate = .dead; onStatus?("dead") } else { pstate = .hurt(0) }
+        if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play("DIE1P"); onStatus?("dead") } else { pstate = .hurt(0); Sfx.play("HITH") }
     }
 
     private func spawn() {
