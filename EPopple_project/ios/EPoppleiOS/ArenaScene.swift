@@ -251,7 +251,7 @@ final class ArenaScene: SKScene {
     }
 
     private func buildStage() {
-        bg?.removeFromParent(); bg = nil; floorMap = nil; stageSpawns = []
+        bg?.removeFromParent(); bg = nil; floorMap = nil; stageSpawns = []; elevs = []
         for it in items { it.node?.removeFromParent() }; items = []
         arenaFloor?.isHidden = false
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -267,6 +267,8 @@ final class ArenaScene: SKScene {
         guard let (ui, _) = Library.stageImage(stage) else { return }
         let img = SKTexture(image: ui)
         floorMap = f
+        elevs = Library.elevators(stage).map { Elev(x: $0.x, y: $0.y, lo: $0.lo, hi: $0.hi, period: max(1, $0.period), h: $0.lo, dir: 1, t: 0) }
+        f.overrides = elevs.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h) }
         mapW = CGFloat(f.w * 8); mapH = CGFloat(f.h * 8)
         let node = SKSpriteNode(texture: img)
         node.anchorPoint = .zero; node.size = CGSize(width: mapW, height: mapH)
@@ -753,6 +755,7 @@ final class ArenaScene: SKScene {
     private func step() {
         if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }
+        stepElevators()
         stepPlayer()
         stepEnemies()
         spawnTimer -= 1
@@ -852,6 +855,26 @@ final class ArenaScene: SKScene {
     }
 
 
+    /// Elevator (process 0x59F20): height h bounces lo<->hi by 1 every `period` ticks while on screen; a player standing on it (z == h, box x..x+56, y..y+24 at x, x-8, x+8) rides along.
+    private struct Elev { var x: Int, y: Int, lo: Int, hi: Int, period: Int, h: Int, dir: Int, t: Int }
+    private var elevs: [Elev] = []
+    private func stepElevators() {
+        guard let f = floorMap, !elevs.isEmpty else { return }
+        let camL = cam.position.x - size.width / 2
+        for i in elevs.indices {
+            elevs[i].t += 1
+            guard elevs[i].t % elevs[i].period == 0 else { continue }
+            let e = elevs[i]
+            guard CGFloat(e.x) >= camL - 80, CGFloat(e.x) <= camL + 340 else { continue }
+            if heights, jumpT < 0, fallT < 0, Int(zAbs) == e.h {
+                let my = Int(mapH - py)
+                if my >= e.y, my < e.y + 24, [Int(px), Int(px) - 8, Int(px) + 8].contains(where: { $0 >= e.x && $0 < e.x + 56 }) { zAbs += CGFloat(e.dir) }
+            }
+            elevs[i].h += e.dir
+            if elevs[i].h == e.hi || elevs[i].h == e.lo { elevs[i].dir = -e.dir }
+        }
+        f.overrides = elevs.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h) }
+    }
     private func floorH(_ x: CGFloat, _ y: CGFloat) -> Int { floorMap?.z(Int(x), Int(mapH - y)) ?? 0 }
     /// Height-model step (idle state only): z from the exe tables, moves need z+6 >= floor, edges make the player fall (-1,-2,-3.. per tick).
     private func stepPlayerHeights() {

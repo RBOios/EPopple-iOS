@@ -49,8 +49,11 @@ final class FloorMap {
         return !(v == 0 || v == 1 || v == 999 || v == 1999 || v == 3333 || v == 9999 || v == 0x270f)
     }
 
+    /// Moving platforms (Elevator): boxes whose height is overridden each tick (exe changeBlockHeight 0x5A240).
+    var overrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int)] = []
     /// Height at pixel (x,y). 1 = outside left/right, 0x270f = outside vertically.
     func z(_ x: Int, _ y: Int) -> Int {
+        for o in overrides where x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1 { return o.h }
         if x < 0 || x >= w * 8 { return 1 }
         if y < 0 || y >= h * 8 { return 0x270f }
         let o = ((y >> 3) * w + (x >> 3)) * 7
