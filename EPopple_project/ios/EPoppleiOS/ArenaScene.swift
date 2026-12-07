@@ -248,6 +248,7 @@ final class ArenaScene: SKScene {
         else if let k = Int(tail) { n = "FLOOR\(k)" }
         else { n = "FLOOR" + tail }
         guard let f = FloorMap(name: n) else { return }
+        f.bridgeGap = stage.hasPrefix("MAPBOSS") || stage == "MAPOCK" ? 0 : 48
         guard let (ui, _) = Library.stageImage(stage) else { return }
         let img = SKTexture(image: ui)
         floorMap = f

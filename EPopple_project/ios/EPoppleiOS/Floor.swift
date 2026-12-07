@@ -18,9 +18,34 @@ final class FloorMap {
         d = Array(b[12...])
     }
 
+    /// Stage-mode gap crossing. The exe lets actors jump / ride across chasms (floor value 1 = pit); the port has no z axis, so a pit cell that has real floor on
+    /// both sides within `bridgeGap` px (horizontally or vertically) counts as walkable. 0 = off.
+    var bridgeGap = 0
+    private var bridgeCache: [Int: Bool] = [:]
+    private func isReal(_ v: Int) -> Bool { !(v == 0 || v == 1 || v == 999 || v == 1999 || v == 3333 || v == 9999 || v == 0x270f) }
+    private func bridgeable(_ x: Int, _ y: Int) -> Bool {
+        let key = (y >> 2) * 100_000 + (x >> 2)
+        if let c = bridgeCache[key] { return c }
+        var r = false
+        if x >= 0, x < w * 8, y >= 0, y < h * 8 {
+            for (ax, ay) in [(1, 0), (0, 1)] {
+                var a = 0, b = 0, s = 4
+                while s < bridgeGap {
+                    if a == 0, isReal(z(x - ax * s, y - ay * s)) { a = s }
+                    if b == 0, isReal(z(x + ax * s, y + ay * s)) { b = s }
+                    s += 4
+                }
+                if a > 0, b > 0, a + b <= bridgeGap { r = true; break }
+            }
+        }
+        bridgeCache[key] = r
+        return r
+    }
+
     /// Walkable = a real height value (not empty 0, wall 1, or 999/1999/3333/9999 markers).
     func walkable(_ x: Int, _ y: Int) -> Bool {
         let v = z(x, y)
+        if v == 1, bridgeGap > 0 { return bridgeable(x, y) }
         return !(v == 0 || v == 1 || v == 999 || v == 1999 || v == 3333 || v == 9999 || v == 0x270f)
     }
 
