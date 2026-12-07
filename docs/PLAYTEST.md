@@ -46,3 +46,13 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 | MAP007 | vent dialog at x 1700–1800 | trigger, which of the 2 position variants |
 | MAP001 / 002 / 004 | HintMan / HintVideo / HintDenser dialogs when you walk up to the NPC | trigger box 80×100; Denser frames 940–952 skipped |
 | MAP000 / 001 | Trash1 paper scraps lying on the floor, coloured by variant, flutter 14-frame loop (needs game4.pack) | per-scrap phase offset; no fall/wind |
+
+## v4.75–v4.79 체크리스트
+| 버전 | 확인할 것 |
+|---|---|
+| v4.75 점프 | JUMP 버튼: 정점 48px/32틱, 점프 중 이동, 구덩이 위 통과, 구덩이/벽 위 착지 시 도약 전 위치로 복귀, 피격 시 취소, 점프 효과음(JUMPS1) |
+| v4.76 Stage 4 | 시작방에서 구덩이(96px)를 건너 바깥으로 나가는지, BigRock(560,1168)까지 도달 |
+| v4.77 CaveGate | 동굴 문(744,864) 앞 x 744–784 / y 880–900 에서 60틱 서 있으면 Boss 3, 클리어 후 Stage 4 (764,900) 복귀 |
+| v4.78 SpecialKey | Stage 4 바위를 부수면 HUD "KEY1" (임시 표시) |
+| v4.79 TelephoneCard | Stage 4 (1164,2226) 카드 애니메이션, 습득 시 "CARD1" |
+| 미해결 | SunkBlock(프레임 번호 396/605/668/747 이 BACKST4 109프레임 밖 — 전역 프레임 테이블 미해독), 바닥 높이 차, 추락 데미지, SpecialKey 스프라이트 |

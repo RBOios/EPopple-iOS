@@ -8,6 +8,7 @@ struct ArenaView: View {
     @State private var mix = ""
     @State private var stage = ""
     @State private var sfx = true
+    @State private var heights = false
     @State private var glove = false
     @State private var debug = false
     @State private var stick = CGSize.zero
@@ -31,6 +32,7 @@ struct ArenaView: View {
                     .onChange(of: mix) { v in scene.stageMix = v }
                 Toggle("Glove x2", isOn: $glove).onChange(of: glove) { scene.glove = $0 }
                 Toggle("Debug", isOn: $debug).onChange(of: debug) { scene.showDebug = $0 }
+                Toggle("Heights", isOn: $heights).onChange(of: heights) { scene.heights = $0 }
                 Toggle("SFX", isOn: $sfx).onChange(of: sfx) { Sfx.enabled = $0 }
             }.padding(.horizontal)
             HStack(spacing: 30) {

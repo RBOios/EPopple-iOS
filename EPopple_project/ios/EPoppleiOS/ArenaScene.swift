@@ -135,6 +135,9 @@ final class ArenaScene: SKScene {
     private static let jumpDZ: [CGFloat] = [0,0,5,4,6,6,3,5,2,4,2,2,2,3,0,4,0,0,-4,0,-3,-2,-2,-2,-4,-2,-5,-3,-6,-6,-4,-5]
     private static let jumpFrame: [Int] = [148,149,150,151,152,153,153,154,154,155,155,156,156,157,157,158,158,158,157,157,156,156,155,155,154,154,153,153,152,151,150,150]
     private var jumpT = -1, pz: CGFloat = 0
+    /// Height model (exe: actor z +0x2d vs FLOOR heights; move needs z+6 >= floor, fall table DS 0x44b8). Off = old flat stage mode.
+    var heights = false { didSet { jumpT = -1; fallT = -1; pz = 0; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 } } }
+    private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
     private var lastGood = CGPoint(x: 120, y: 110)
     private var pHP = 50, maxHP = 50
     private var invuln = 0
@@ -165,7 +168,7 @@ final class ArenaScene: SKScene {
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
     private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
         // v4.43: frame bases/counts from the items' process (ITEM17): SpeedGlove1 0x10f/20, Roller1 0x70/8, JumpShoes 0x79/12, TimeWatch1 0x86/44
-        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1)]
+        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24)]
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -344,8 +347,10 @@ final class ArenaScene: SKScene {
             }
         }
     }
+    private var specialKey = 0, cards = 0
     private func breakRock(_ i: Int) {
         rocks[i].brk = 0
+        if stage == "MAP004" { specialKey += 1; Sfx.play("LEVELUP"); onStatus?("SpecialKey \(specialKey)") }   // rock hides SpecialKey 0x33 (sprite set unknown -> granted directly)
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
     /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
@@ -451,7 +456,9 @@ final class ArenaScene: SKScene {
         for it in items { it.node?.removeFromParent() }
         items = []
         guard inStage else { return }
+        var cardSeen = false
         for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil {
+            if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
             let n = ActorNode(set: "ITEM17")
             n.show(Self.itemAnim[sp.cls]!.base)
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
@@ -479,6 +486,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemTimeWatch1" { freezeTimer = 1000 }
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
+            else if it.cls == "TelephoneCard" { cards += 1 }
             Sfx.play(it.cls == "ItemBonus" ? "LEVELUP" : "PICKITEM")
             it.node?.removeFromParent(); items.remove(at: i)
         }
@@ -491,8 +499,13 @@ final class ArenaScene: SKScene {
     private var gateGrace = 0
     private var carry = false
 
+    private var caveT = 0
     private func stepGates() {
         if gateGrace > 0 { gateGrace -= 1; return }
+        if stage == "MAP004" {   // CaveGate (0x39650/0x39ab0): stand in x (744,784), map y (887,896) for 60 ticks -> NextStage 8 (Boss 3)
+            if px > 744, px < 784, sceneY(py) > 880, sceneY(py) < 900, jumpT < 0 { caveT += 1 } else { caveT = 0 }
+            if caveT > 60 { caveT = 0; arrivedFromCode = 7; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); return }
+        }
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
             guard let code = g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
@@ -521,6 +534,7 @@ final class ArenaScene: SKScene {
     private func stageStart() -> CGPoint {
         if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
         // arrive at the gate of the new stage that leads back to the stage we came from
+        if stage == "MAP004", arrivedFromCode == 8 { return CGPoint(x: 764, y: sceneY(900)) }   // back from Boss 3: beside the cave gate (exe StartPoint 3, position guessed)
         if arrivedFromCode != 0, let g = Self.gateTable[stage]?.first(where: { $0.codes.contains(arrivedFromCode) }) {
             return CGPoint(x: CGFloat(g.x) + (g.face == 1 ? -40 : 40), y: sceneY(CGFloat(g.y)))
         }
@@ -532,14 +546,14 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
-        jumpT = -1; pz = 0
+        jumpT = -1; pz = 0; fallT = -1
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
-            let s = stageStart(); px = s.x; py = s.y
+            let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
         } else { px = 120; py = 110 }
         enemies = []; bossClearTimer = 0
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
@@ -576,7 +590,7 @@ final class ArenaScene: SKScene {
         if dialogActive { advanceDialog(); return }
         let combo = chr?.attacks.count ?? 0
         switch pstate {
-        case .idle: startAttack(0)
+        case .idle: if jumpT < 0, fallT < 0 { startAttack(0) }
         case .attack(let m, let t) where t >= 2 && m < combo - 1: queuedNext = true
         case .dead:
             if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
@@ -588,7 +602,7 @@ final class ArenaScene: SKScene {
 
     func jumpPressed() {
         if dialogActive || bossWalk { return }
-        if case .idle = pstate, jumpT < 0 { jumpT = 0; pz = 0; lastGood = CGPoint(x: px, y: py); Sfx.play("JUMPS1") }
+        if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.play("JUMPS1") }
     }
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
@@ -764,6 +778,8 @@ final class ArenaScene: SKScene {
         if heat > 0 { t += " HEAT \(heat)" }
         if rockets > 0 { t += " RKT \(rockets)" }
         t += " x\(lives)"
+        if cards > 0 { t += " CARD\(cards)" }
+        if specialKey > 0 { t += " KEY\(specialKey)" }
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         hud.text = t
@@ -810,6 +826,7 @@ final class ArenaScene: SKScene {
             } else { pstate = .attack(m, t + 1) }
         case .idle:
             heatCool += 1; if heatCool % 16 == 0 { heatPending -= 1 }   // standing/walking cools the gauge: -1 every 16 ticks
+            if heights, inStage, floorMap != nil { stepPlayerHeights(); break }
             if jumpT >= 0 {                                   // airborne: z follows the exe table; pit cells (floor value 1) may be crossed
                 pz += Self.jumpDZ[min(jumpT, 31)]
                 jumpT += 1
@@ -832,6 +849,45 @@ final class ArenaScene: SKScene {
                 walkTick += 1
             } else { walkTick = 0 }
         }
+    }
+
+
+    private func floorH(_ x: CGFloat, _ y: CGFloat) -> Int { floorMap?.z(Int(x), Int(mapH - y)) ?? 0 }
+    /// Height-model step (idle state only): z from the exe tables, moves need z+6 >= floor, edges make the player fall (-1,-2,-3.. per tick).
+    private func stepPlayerHeights() {
+        guard let f = floorMap else { return }
+        let h0 = floorH(px, py)
+        var dz: CGFloat = 0
+        if jumpT >= 0 { dz = Self.jumpDZ[min(jumpT, 31)]; jumpT += 1; if jumpT >= 32 { jumpT = -1; fallT = 0 } }
+        else if fallT >= 0 { dz = -CGFloat(min(fallT + 1, 32)); fallT += 1 }
+        else if f.isReal(h0), zAbs > CGFloat(h0) { fallT = 0 }            // walked off an edge
+        zAbs += dz
+        let air = jumpT >= 0 || fallT >= 0
+        if hypot(move.dx, move.dy) > 0.15 {
+            let k: CGFloat = air ? 1.3 : 1
+            let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * k))
+            let ny = py + move.dy * walkSpeed * speedMul * 0.6 * k
+            func go(_ x: CGFloat, _ y: CGFloat) -> Bool {
+                if !rocks.isEmpty && rockBlocks(x, y) { return false }
+                let h = floorH(x, y)
+                if f.isReal(h) { return zAbs + 6 >= CGFloat(h) }
+                return air && h == 1 && x >= 0 && x < CGFloat(f.w * 8)
+            }
+            if go(nx, py) { px = nx }
+            if go(px, ny) { py = ny }
+            if abs(move.dx) > 0.15 { player.facingLeft = move.dx < 0 }
+            walkTick += 1
+        } else { walkTick = 0 }
+        let h = floorH(px, py)
+        let descending = fallT >= 0 || jumpT >= 18
+        if air {
+            if f.isReal(h) {
+                if descending, zAbs <= CGFloat(h) { zAbs = CGFloat(h); jumpT = -1; fallT = -1 }
+            } else if fallT > 40 {                                         // fell into a pit: back to the take-off point (guess; the exe handles the fall)
+                px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ; jumpT = -1; fallT = -1
+            }
+        } else if f.isReal(h), zAbs < CGFloat(h) { zAbs = CGFloat(h) }       // stepped up (<= 6)
+        pz = f.isReal(h) ? max(0, zAbs - CGFloat(h)) : max(0, zAbs - lastGoodZ)
     }
 
     private func box(_ kind: String) -> (hw: CGFloat, h: CGFloat, depth: CGFloat) {
@@ -1300,7 +1356,8 @@ final class ArenaScene: SKScene {
     }
 
     private func hurtPlayer(_ dmg: Int) {
-        if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y } }
+        if heights, inStage, let f = floorMap { if jumpT >= 0 || fallT >= 0 { jumpT = -1; fallT = -1; let h = f.z(Int(px), Int(mapH - py)); if f.isReal(h) { zAbs = CGFloat(h) } else { px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ }; pz = 0 } }
+        else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y } }
         if godTimer > 0 { return }
         pHP -= dmg; invuln = 40
         player.flash()
@@ -1334,7 +1391,7 @@ final class ArenaScene: SKScene {
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 ? 0.5 : 1
         switch pstate {
-        case .idle where jumpT >= 0: player.show(Self.jumpFrame[min(jumpT, 31)])
+        case .idle where jumpT >= 0 || fallT >= 0: player.show(jumpT >= 0 ? Self.jumpFrame[min(jumpT, 31)] : 150)
         case .idle: player.show(walkTick > 0 ? c.walkBase + (walkTick / 2) % max(1, c.walkMod) : c.idle)
         case .attack(let m, let t): player.show(attackFrame(m, t))
         case .hurt(let t): player.show(c.hurtBase + min(t, 19))

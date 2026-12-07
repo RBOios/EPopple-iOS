@@ -22,7 +22,7 @@ final class FloorMap {
     /// both sides within `bridgeGap` px (horizontally or vertically) counts as walkable. 0 = off.
     var bridgeGap = 0
     private var bridgeCache: [Int: Bool] = [:]
-    private func isReal(_ v: Int) -> Bool { !(v == 0 || v == 1 || v == 999 || v == 1999 || v == 3333 || v == 9999 || v == 0x270f) }
+    func isReal(_ v: Int) -> Bool { !(v == 0 || v == 1 || v == 999 || v == 1999 || v == 3333 || v == 9999 || v == 0x270f) }
     private func bridgeable(_ x: Int, _ y: Int) -> Bool {
         let key = (y >> 2) * 100_000 + (x >> 2)
         if let c = bridgeCache[key] { return c }
