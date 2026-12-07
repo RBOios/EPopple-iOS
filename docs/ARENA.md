@@ -219,3 +219,7 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - 분석(FLOOR4.DAT flood fill): 시작 게이트(54,2336)의 방은 폭 96px 구덩이로 둘러싸여 있고 1999 벽을 열어도 막힘(855칸). bridgeGap 48/64/80 → 751칸 그대로, 100 → 33,827칸 + BigRock(560,1168) 도달, 128 → 36,289칸. CaveGate(744,864)는 아직 미도달.
 - 적용: MAP004 만 bridgeGap 100 (추측: 원작은 SunkBlock/점프로 건넘). 점프 중 수평 속도 ×1.3 (추측, 80→104px 도달).
 - 미해결: CaveGate 도달 경로, SunkBlock 실제 구현.
+
+### v4.76b — CaveGate 정정
+- 위 "CaveGate 미도달"은 오판: bridgeGap 100 flood fill 에서 게이트(744,864) 바로 아래(y≥872)까지 닿음. 게이트 칸 자체는 1999 알코브(6~10칸 폭).
+- CaveGate(ct 0x395f0 / process 0x39650) 는 상태기계: 1(열림 대기, 0x39ab0 조건) → 2(대기, 60틱 카운트) → 3/4(플로어에 값 +0x2a 를 써서 통로 개방, 플레이어 2명 위치 확인) → 5… 이후 NextStage 8. 즉 문을 열고 들어가는 동굴 출구이며, 포팅하려면 trigger 조건(0x39ab0)과 NextStage 8 의 목적지 확인이 필요 (미해결).
