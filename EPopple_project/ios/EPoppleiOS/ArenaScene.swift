@@ -513,6 +513,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
+        bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
         if inStage {
@@ -697,13 +698,26 @@ final class ArenaScene: SKScene {
         while acc >= 1.0 / tickRate { acc -= 1.0 / tickRate; step() }
     }
 
+    /// Control2Boss3 (exe 0xA69F0): once the camera passes x 1200 the players are walked through the wall line at x 1248 (floor value 999, solid for normal
+    /// movement) to (1502,188) / (1480,212), then the TalkBox script runs. P1 target used here.
+    private var bossWalk = false, bossWalkDone = false
+    private func stepBossWalk() {
+        let tx: CGFloat = 1502, ty = sceneY(188)
+        let dx = tx - px, dy = ty - py
+        let d = hypot(dx, dy)
+        if d <= 2.5 { px = tx; py = ty; bossWalk = false; startDialog("MAPBOSS3"); return }
+        px += dx / d * 2.5; py += dy / d * 2.5
+        player.facingLeft = false; walkTick += 1
+    }
+
     private func step() {
+        if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }
         stepPlayer()
         stepEnemies()
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
-        if inStage, stage == "MAPBOSS3" { stepCoolers(); if px > 1450 { startDialog("MAPBOSS3") } }
+        if inStage, stage == "MAPBOSS3" { stepCoolers(); if px > 1225, !bossWalkDone, !dialogActive { bossWalk = true; bossWalkDone = true } }
         if inStage, !dialogActive, !dlgSeen.contains(stage), Self.dialogs[stage] != nil, stage.hasPrefix("MAP00"), stage != "MAP007",
            let h = Library.spawns(stage).first(where: { $0.cls.hasPrefix("Hint") }),
            abs(CGFloat(h.x) - px) < 80, abs(sceneY(CGFloat(h.y)) - py) < 100 { startDialog(stage) }   // HintMan/Video/Denser: talk when the player walks up to the NPC
