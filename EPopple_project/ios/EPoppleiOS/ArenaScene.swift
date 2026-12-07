@@ -241,7 +241,12 @@ final class ArenaScene: SKScene {
         arenaFloor?.isHidden = false
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
         guard !stage.isEmpty else { return }
-        let n = stage.hasPrefix("MAPBOSS") ? stage.replacingOccurrences(of: "MAPBOSS", with: "FLOORBS") : stage.replacingOccurrences(of: "MAP", with: "FLOOR")
+        // MAP000..MAP007 -> FLOOR0..FLOOR7 (no leading zeros), MAPBOSSn -> FLOORBSn, MAPOCK -> FLOOROCK
+        let tail = String(stage.dropFirst(3))
+        let n: String
+        if stage.hasPrefix("MAPBOSS") { n = "FLOORBS" + String(stage.dropFirst(7)) }
+        else if let k = Int(tail) { n = "FLOOR\(k)" }
+        else { n = "FLOOR" + tail }
         guard let f = FloorMap(name: n) else { return }
         guard let (ui, _) = Library.stageImage(stage) else { return }
         let img = SKTexture(image: ui)
