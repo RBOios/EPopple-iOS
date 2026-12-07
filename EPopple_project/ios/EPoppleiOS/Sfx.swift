@@ -10,7 +10,8 @@ enum Sfx {
     static func play(_ file: String) {
         guard enabled else { return }
         if !sessionReady {
-            try? AVAudioSession.sharedInstance().setCategory(.ambient)
+            // .playback plays through the hardware silent switch (volume buttons control the level); mixWithOthers keeps music apps playing
+            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
             try? AVAudioSession.sharedInstance().setActive(true)
             sessionReady = true
         }
