@@ -131,6 +131,11 @@ final class ArenaScene: SKScene {
     private var hitThisAttack = Set<Int>()   // enemy ids already hit by the current swing
     private var coolerSeen = false
     private var px: CGFloat = 120, py: CGFloat = 110
+    // jump (A_Jump tables at DS 0x4408 / 0x43e8): z delta per tick, 32 ticks, peak 48 px, symmetric
+    private static let jumpDZ: [CGFloat] = [0,0,5,4,6,6,3,5,2,4,2,2,2,3,0,4,0,0,-4,0,-3,-2,-2,-2,-4,-2,-5,-3,-6,-6,-4,-5]
+    private static let jumpFrame: [Int] = [148,149,150,151,152,153,153,154,154,155,155,156,156,157,157,158,158,158,157,157,156,156,155,155,154,154,153,153,152,151,150,150]
+    private var jumpT = -1, pz: CGFloat = 0
+    private var lastGood = CGPoint(x: 120, y: 110)
     private var pHP = 50, maxHP = 50
     private var invuln = 0
     private var walkTick = 0
@@ -229,6 +234,13 @@ final class ArenaScene: SKScene {
 
     /// Maps a stage-map pixel (y down) to scene coordinates (y up).
     private func sceneY(_ mapY: CGFloat) -> CGFloat { mapH - mapY }
+    /// Airborne passability: a pit cell (value 1 inside the map) can be crossed; walls/markers/outside still block.
+    private func airOK(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        if !rocks.isEmpty && rockBlocks(x, y) { return false }
+        guard let f = floorMap else { return true }
+        let mx = Int(x), my = Int(mapH - y)
+        return f.walkable(mx, my) || (f.z(mx, my) == 1 && mx >= 0 && mx < f.w * 8)
+    }
     private func walkable(_ x: CGFloat, _ y: CGFloat) -> Bool {
         if !rocks.isEmpty && rockBlocks(x, y) { return false }
         guard let f = floorMap else { return true }
@@ -520,6 +532,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
+        jumpT = -1; pz = 0
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -573,6 +586,10 @@ final class ArenaScene: SKScene {
         }
     }
 
+    func jumpPressed() {
+        if dialogActive || bossWalk { return }
+        if case .idle = pstate, jumpT < 0 { jumpT = 0; pz = 0; lastGood = CGPoint(x: px, y: py); Sfx.play("JUMPS1") }
+    }
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
     func rocketPressed() { startUse(2) }
@@ -793,12 +810,20 @@ final class ArenaScene: SKScene {
             } else { pstate = .attack(m, t + 1) }
         case .idle:
             heatCool += 1; if heatCool % 16 == 0 { heatPending -= 1 }   // standing/walking cools the gauge: -1 every 16 ticks
+            if jumpT >= 0 {                                   // airborne: z follows the exe table; pit cells (floor value 1) may be crossed
+                pz += Self.jumpDZ[min(jumpT, 31)]
+                jumpT += 1
+                if jumpT >= 32 {
+                    jumpT = -1; pz = 0
+                    if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y }   // landed on a pit/wall: back to take-off point (guess)
+                }
+            }
             if hypot(move.dx, move.dy) > 0.15 {
                 let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul))
                 let ny = py + move.dy * walkSpeed * speedMul * 0.6
                 if inStage {
-                    if walkable(nx, py) { px = nx }
-                    if walkable(px, ny) { py = ny }
+                    if walkable(nx, py) || (jumpT >= 0 && airOK(nx, py)) { px = nx }
+                    if walkable(px, ny) || (jumpT >= 0 && airOK(px, ny)) { py = ny }
                 } else {
                     px = nx
                     py = max(floorMin, min(floorMax, ny))
@@ -1275,6 +1300,7 @@ final class ArenaScene: SKScene {
     }
 
     private func hurtPlayer(_ dmg: Int) {
+        if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y } }
         if godTimer > 0 { return }
         pHP -= dmg; invuln = 40
         player.flash()
@@ -1299,7 +1325,7 @@ final class ArenaScene: SKScene {
 
     private func refreshPlayer() {
         guard let c = chr else { return }
-        player.position = CGPoint(x: px, y: py)
+        player.position = CGPoint(x: px, y: py + pz)
         if inStage {
             let cx = max(size.width / 2, min(mapW - size.width / 2, px))
             let cy = max(size.height / 2, min(mapH - size.height / 2, py + 40))
@@ -1308,6 +1334,7 @@ final class ArenaScene: SKScene {
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 ? 0.5 : 1
         switch pstate {
+        case .idle where jumpT >= 0: player.show(Self.jumpFrame[min(jumpT, 31)])
         case .idle: player.show(walkTick > 0 ? c.walkBase + (walkTick / 2) % max(1, c.walkMod) : c.idle)
         case .attack(let m, let t): player.show(attackFrame(m, t))
         case .hurt(let t): player.show(c.hurtBase + min(t, 19))

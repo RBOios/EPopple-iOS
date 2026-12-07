@@ -208,3 +208,9 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - v4.72: Arena sound effects (new Sfx.swift, SFX toggle next to Debug). Mapping is a GUESS from the file names (Resources/Audio, 38 FLAC; the exe's sound ids are not mapped): enemy kill ENEMYDIE, player hurt HITH, player death DIE1P, pickup PICKITEM (1UP LEVELUP), bomb/mine throw BOMBTHR1, rocket ROCKET, blast EXPLODE. No BGM exists in the resources.
 - v4.73: SFX use AVAudioSession .playback + mixWithOthers so they play with the silent switch on (volume buttons control the level).
 - v4.74: melee hit sound on a connecting hit that does not kill: HITS (dmg<8) / HITM (<16) / HITB (guess from file names).
+
+## v4.75 — 기본 점프 (z 모델 1단계)
+- EXE 근거: A_Jump/A_JumpFall 계열이 데이터 테이블을 사용 — z 증감 `DS 0x4408`(32틱, 0,0,5,4,6,6,3,5,2,4,2,2,2,3,0,4,0,0,-4,0,-3,-2,-2,-2,-4,-2,-5,-3,-6,-6,-4,-5; 합계 정점 48px, 착지 시 0), 스프라이트 `DS 0x43e8`(148→158→150). 낙하(A_Fall)는 `0x44b8` = -1,-2,-3… 가속. z+6 ≥ 바닥 높이 규칙은 기존 문서 참조.
+- 구현: JUMP 버튼, 정지/이동 중 점프(idle 상태에서만), 공중에서는 구덩이 칸(값 1) 통과 가능, 벽/마커는 그대로 막힘.
+- 추측: 착지 지점이 구덩이/벽이면 도약 전 위치로 복귀(EXE는 추락 처리), 피격 시 점프 취소, 점프 중 공격 불가, 효과음 JUMPS1, 다른 캐릭터 점프 프레임(148–158은 CPULV1X 기준).
+- 미구현: 바닥 높이 차(계단/플랫폼 위 착지), 추락 데미지, 점프 공격(A_JumpAttack), JumpShoes 아이템 조건(A_Jump 는 JumpShoestime과 무관해 보이나 미확인).
