@@ -37,3 +37,12 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 | any | **ItemBonus** = 1UP (HUD ` xN`); death → ATTACK revives in place while lives > 0 | 60 tick invulnerability after revive; the exe revives automatically |
 | Stage 4 boss / Ock | see BOSS4.md (Ock loop, transform, heat) | Ock speeds, lift, weights, slam damage |
 | Flat arena | Banana (BANANAX, speed 256/64) chases; Diod in the Enemy mix | Banana HP 30, damage 4 |
+
+## v4.57–v4.65 checklist
+| Where | What to check | Guessed values |
+|---|---|---|
+| Boss 1 / Ock stage | intro (and Ock ending) dialogs; ATTACK advances, first press finishes typing | bubble screen position (320×200 centred in 480×270) |
+| MAPBOSS3 | Boss 3 corridor dialog when you reach x≈1450 | trigger x, no scripted walk/camera |
+| MAP007 | vent dialog at x 1700–1800 | trigger, which of the 2 position variants |
+| MAP001 / 002 / 004 | HintMan / HintVideo / HintDenser dialogs when you walk up to the NPC | trigger box 80×100; Denser frames 940–952 skipped |
+| MAP000 / 001 | Trash1 paper scraps lying on the floor, coloured by variant, flutter 14-frame loop (needs game4.pack) | per-scrap phase offset; no fall/wind |
