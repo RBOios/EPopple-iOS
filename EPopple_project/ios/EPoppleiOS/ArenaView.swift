@@ -26,7 +26,7 @@ struct ArenaView: View {
                 .pickerStyle(.segmented).padding(.horizontal)
                 .onChange(of: level) { v in scene.level = v; scene.reset() }
             Picker("Mode", selection: $stage) { ForEach(stages, id: \.0) { Text($0.1).tag($0.0) } }
-                .pickerStyle(.menu).onChange(of: stage) { v in scene.stage = v }
+                .pickerStyle(.menu).onChange(of: stage) { v in scene.pickStage(v) }
             HStack {
                 Picker("Enemy mix", selection: $mix) { ForEach(mixes, id: \.0) { Text($0.1).tag($0.0) } }
                     .onChange(of: mix) { v in scene.stageMix = v }

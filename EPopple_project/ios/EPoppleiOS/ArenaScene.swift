@@ -706,6 +706,8 @@ final class ArenaScene: SKScene {
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
     private var dlgNode: ActorNode?
     private var dlgSeen: Set<String> = []
+    /// Stage picked from the UI menu = fresh start: dialogs may play again, no gate arrival.
+    func pickStage(_ v: String) { dlgSeen.removeAll(); arrivedFromCode = 0; stage = v }
     private static let lateDialogs: Set<String> = ["MAPBOSS3", "MAP007", "MAP001", "MAP002", "MAP004"]   // started by position (Control2Boss3: camera x > 1200, players walk to x 1502), not on arrival
     private var dialogActive: Bool { dlgIdx >= 0 }
     private func startDialog(_ key: String? = nil) {

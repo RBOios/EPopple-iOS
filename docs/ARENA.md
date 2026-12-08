@@ -292,3 +292,7 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - 스페셜 룸 스테이지: 리소스 MAPSPCL / FLOORSP 존재, 객체는 ControlSpecialRoomEvent 하나 + ItemSelectScreen(process/process2/show), 플레이어 HUD(heat gauge, energy bar, gem 레벨). SpecialKey(0x33)·TelephoneCard(0x34–0x36) 가 쓰이는 ItemSelectScreen 의 보유 수량(getNumberKey/add 0x88cf0)과 같은 계열 → 카드/열쇠를 쓰는 상점/아이템 선택 방으로 추정(추측).
 - SpecialRoom 종료 시 NextStage 10 (Stage 6) 으로 복귀.
 - 다음 작업 후보: ControlSpecialRoomEvent 와 ItemSelectScreen 해독 → MAPSPCL 에 진입/복귀 구현. 현재 데이터(_spawns/_gates)에는 MAPSPCL 항목이 없음.
+
+## v4.84 — 대화 재생 초기화 / 스페셜 룸 이벤트 규모
+- 메뉴에서 스테이지를 직접 고르면(pickStage) dlgSeen 을 비우고 게이트 도착 코드를 0 으로 초기화 → 같은 앱 세션에서도 대화를 다시 볼 수 있음. 게이트/보스 이동은 기존대로 유지(대화 1회).
+- ControlSpecialRoomEvent (ctor 0x116E40, process 0x116ED0–0x118330, 약 5 KB): 2인 플레이어 전제의 12상태 연출(상태 1–7, 10–12). 1P/2P 활성 플래그 0x7a89/0x7a8a 에 따라 분기, 상태 2 에서 두 플레이어를 (210,220)/(120,220) 로 이동, 상태 3 에서 프레임 카운트로 대기, 상태 4 이후 setSpecialRoomPalette 로 팔레트 전환. 대사/그래픽 구조 미해독 → 별도 큰 작업으로 보류.
