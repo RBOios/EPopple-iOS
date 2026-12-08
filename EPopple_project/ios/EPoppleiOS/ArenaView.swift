@@ -30,10 +30,10 @@ struct ArenaView: View {
             HStack {
                 Picker("Enemy mix", selection: $mix) { ForEach(mixes, id: \.0) { Text($0.1).tag($0.0) } }
                     .onChange(of: mix) { v in scene.stageMix = v }
-                Toggle("Glove x2", isOn: $glove).onChange(of: glove) { scene.glove = $0 }
-                Toggle("Debug", isOn: $debug).onChange(of: debug) { scene.showDebug = $0 }
-                Toggle("Heights", isOn: $heights).onChange(of: heights) { scene.heights = $0 }
-                Toggle("SFX", isOn: $sfx).onChange(of: sfx) { Sfx.enabled = $0 }
+                Toggle("Glove x2", isOn: $glove).toggleStyle(.button).onChange(of: glove) { scene.glove = $0 }
+                Toggle("Debug", isOn: $debug).toggleStyle(.button).onChange(of: debug) { scene.showDebug = $0 }
+                Toggle("Heights", isOn: $heights).toggleStyle(.button).onChange(of: heights) { scene.heights = $0 }
+                Toggle("SFX", isOn: $sfx).toggleStyle(.button).onChange(of: sfx) { Sfx.enabled = $0 }
             }.padding(.horizontal)
             HStack(spacing: 30) {
                 ZStack {

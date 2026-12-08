@@ -301,3 +301,40 @@ Fix: Boss 4 player start (80,340) was outside the floor (player stuck, camera ne
 - 문제: v4.80 에서 구덩이(바닥값 1)는 공중에서만 통과 가능하고 걸어서는 투명 벽이라 "안 떨어짐".
 - EXE: 이동 판정은 바닥값 ≤ z 이므로 값 1 은 통과, 이후 canFall(z−6 > 바닥) 로 낙하 시작. 포팅: Heights ON 에서 구덩이 칸에 걸어 들어가면 낙하(-1,-2,-3…/틱), 스프라이트가 아래로 가라앉고, 40틱 후 마지막으로 서 있던 단단한 바닥으로 복귀(추측: EXE 의 추락 처리—피해/목숨 감소 여부 미확인, 피해 없음).
 - Heights OFF 에서는 변경 없음(48px 이하 틈은 자동 다리).
+
+## v4.86
+- UI: Glove x2 / Debug / Heights / SFX toggles now use `.toggleStyle(.button)` (a lit button = ON) so each switch sits with its own name; the old switch-right-of-label layout was confusing (Debug ON was mistaken for Heights ON).
+- Verified by user: v4.85 pit falling works with Heights ON.
+
+## v4.87 (analysis only) — ControlSpecialRoomEvent / Special Event stage
+EXE-derived:
+- `ControlSpecialRoomEvent::process` (0x116ed0..0x118330) is a 16-state scripted sequence (state byte at +0x20, sub-state +0x22, timer +0x10, script index +0x23). 1P/2P presence flags are 0x7a89/0x7a8a; player objects 0x7a68/0x7a6c (their +0x42 is set to 1/2 = cutscene lock). Players are placed at (0xd2,0xdc) and (0x78,0xdc) in state 2.
+- States 1-4 gather the players, 5-8 run a timeline whose script index +0x23 steps through values 0x0c,0x18,0x27,0x31,0x43,0x4e,0x53,0xd4,0xe3,0xed,0xff,0x37,0x104,0x138,0x147,0x151,... (calls 0x120e0/0x120d0 are dialog/anim helpers, still undecoded). State 9 flashes the room palette: `setSpecialRoomPalette(50 + t/2)` for t<100 (0x13490), ends after t>0x96. States 10/11/12 are the 2P/1P-only variants of the closing dialog (cmp 0x8c / 0x126 / 0x170 ticks). State 13 locks players again, 14 waits 100 ticks, 15 fades for 98 ticks (0x124d0 / 0x12510), 16 finishes.
+- On finish it sets `0x8d38=1`, `0x7bb1=1`, `0x7bb2=0` and returns 0. `playStageSpecial_Event` then sets next-stage code `[0x7ab8]=0xa` (Stage 6 / MAP006) when 0x8d38==1 (matches the earlier "returns to Stage 6").
+- `0x7bb1` is READ by every `PlayerCPU/FANLevel1..4::A_LevelUpStart` (and cleared elsewhere), so the special room is a LEVEL-UP ceremony: after the event the player starts the level-up animation/transition. `0x7bb2` is initialised by ControlSpecialOpenDoor's ctor.
+Guess / not done: exact dialog text per script index, what each Level class switches to in A_LevelUpStart, MAPSPCL/FLOORSP spawn data. Not ported (no data); Arena unchanged.
+Next candidate: decode A_LevelUpStart (Level1) to see what the flag triggers, then add a "level up" step after the key door.
+
+## v4.88 (analysis only) — A_LevelUpStart
+EXE-derived (PlayerCPU/FANLevel1..5, all identical in structure):
+- `A_LevelUpStart` is the level-up animation state: it sets 0x7a88=1, runs a counter at +0x12e (it ends at 0x99 then continues until the effect timeline is over), spawns `EffectLevelUpLetter`, `EffectLevelUpGem` and a burst of 8x `EffectEnemyDie`, and plays two sounds chosen by flag 0x7bb1 (set: SFX group 0x19/0x13/0x7, clear: 0x17/0xb).
+- At the end it replaces the player object with a NEW player class: if `0x7bb1==1` → next level class (Level1→Level2→Level3→Level4→Level5); otherwise → `LevelSp` (the "Sp" form). Level5 can only go to Sp. The new object is built with the old one's position/state (x,y,z, facing, hp field, 0xc8, ItemSelectScreen pointer).
+- Therefore: the Stage-6 special room (ControlSpecialRoomEvent sets 0x7bb1=1) = "promote to the next normal Level", while a level-up without that flag makes the Sp form.
+Not yet known: who starts A_LevelUpStart in normal play (gem/exp threshold?) and the exact meaning of 0x7bb1 in that case.
+Implementation idea (not done): after the key-door event, play level-up effect and switch Arena's level picker to level+1 (Lv5 → Sp).
+
+## v4.89 (analysis only) — who starts the level-up
+EXE-derived:
+- `A_PickUpGem` (PlayerCPU 0x6bcc0 / PlayerFAN 0x76040) runs ~34 ticks (counter +0x132, ends when counter/2 > 16), then sets player state byte +0x42=1, action id `[+0x128]=0x2e`, clears +0x40 and the action timer +0x12e, and sets +0x129=1. The value 0x2e is written ONLY by these two functions (no code compares +0x128 with immediates; actions are dispatched through a table).
+- `CPU_LevelUpStart/FAN_LevelUpStart` (0x63710/0x63c10) just call vtable slot +0x34 on the player (0x7a68); nothing in the code calls these wrappers (they appear only in the debug-symbol table), so the real trigger is the action id route above.
+- `Gemstatus` (0x574d0, setMaxGem 0x57510) and the `Gem` item (0x4f670) belong to this chain: picking up a Gem leads into the level-up state.
+Interpretation (GUESS, not proven): a normal Gem pick-up starts A_LevelUpStart with 0x7bb1==0 → player becomes the `LevelSp` ("Sp") form; the Stage-6 special room sets 0x7bb1=1 → player becomes the next normal Level (1→2→3→4→5). Still unverified: that action id 0x2e is exactly LevelUpStart, the Gem drop conditions, and how long Sp lasts.
+Not implemented in Arena (needs the action-table decode to be sure).
+
+## v4.90 (analysis only) — CORRECTION of v4.89
+EXE-derived:
+- Player byte `+0x42` is the CURRENT state id and `+0x128` is the PREVIOUS action id (e.g. `A_Stand` compares +0x128 with 0x1e/0x1f = run-left/right to allow a quick re-run; `A_PickUpGem` ends with +0x42=1 (Stand) and +0x128=0x2e = "previous action was PickUpGem").
+- So `0x2e` is the PickUpGem action id itself, NOT LevelUpStart, and a Gem pick-up simply returns to Stand. The v4.89 guess "Gem pick-up starts the level-up" is NOT supported; treat it as wrong.
+- State dispatch in `PlayerCPU::process` is `call [state*4 + DS:0x7fac]` (0x5dfb2); that table is filled at run time (it is not in obj2.bin, whose size is only 0x7000), so the state-id → function mapping (and the id of LevelUpStart) is still unknown. The immediates written to 0x7fb0/0x7fb4/0x8168/0x816c by StageGate/CaveGate/ControlSpecialRoomEvent (0x537f0/0x537e0/0x53cf0/0x53ce0 ...) are not state handlers but frame/animation pointers (cutscene poses for player 1/2).
+- Still true from v4.88: A_LevelUpStart ends by building the next Level class when 0x7bb1==1, otherwise LevelSp; the special room sets 0x7bb1=1.
+Open: who sets the state to LevelUpStart in normal play; find the run-time initialiser of the table at DS:0x7fac (look for stores via registers, e.g. `mov [reg+disp],imm` in a Player/Game init function).
