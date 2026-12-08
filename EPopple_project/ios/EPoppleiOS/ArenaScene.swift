@@ -135,6 +135,10 @@ final class ArenaScene: SKScene {
     private static let jumpDZ: [CGFloat] = [0,0,5,4,6,6,3,5,2,4,2,2,2,3,0,4,0,0,-4,0,-3,-2,-2,-2,-4,-2,-5,-3,-6,-6,-4,-5]
     private static let jumpFrame: [Int] = [148,149,150,151,152,153,153,154,154,155,155,156,156,157,157,158,158,158,157,157,156,156,155,155,154,154,153,153,152,151,150,150]
     private var jumpT = -1, pz: CGFloat = 0
+    /// Running jump (exe A_LongRunJump: horizontal 0x400/256 = 4 px/tick vs short 3 px/tick). Long jump length is a guess (40 ticks => 160 px).
+    private var jumpRun = false, jumpLen = 32
+    private var jumpIdx: Int { min(31, max(0, jumpT) * 32 / jumpLen) }
+    private var airMul: CGFloat { jumpRun ? 1.6 : 1.3 }
     /// Height model (exe: actor z +0x2d vs FLOOR heights; move needs z+6 >= floor, fall table DS 0x44b8). Off = old flat stage mode.
     var heights = false { didSet { jumpT = -1; fallT = -1; pz = 0; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 } } }
     private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
@@ -605,7 +609,7 @@ final class ArenaScene: SKScene {
 
     func jumpPressed() {
         if dialogActive || bossWalk { return }
-        if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.play("JUMPS1") }
+        if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; jumpRun = hypot(move.dx, move.dy) > 0.5; jumpLen = jumpRun ? 40 : 32; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.play("JUMPS1") }
     }
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
@@ -832,16 +836,16 @@ final class ArenaScene: SKScene {
             heatCool += 1; if heatCool % 16 == 0 { heatPending -= 1 }   // standing/walking cools the gauge: -1 every 16 ticks
             if heights, inStage, floorMap != nil { stepPlayerHeights(); break }
             if jumpT >= 0 {                                   // airborne: z follows the exe table; pit cells (floor value 1) may be crossed
-                pz += Self.jumpDZ[min(jumpT, 31)]
+                pz += Self.jumpDZ[jumpIdx] * 32 / CGFloat(jumpLen)
                 jumpT += 1
-                if jumpT >= 32 {
+                if jumpT >= jumpLen {
                     jumpT = -1; pz = 0
                     if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y }   // landed on a pit/wall: back to take-off point (guess)
                 }
             }
             if hypot(move.dx, move.dy) > 0.15 {
-                let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * (jumpT >= 0 ? 1.3 : 1)))
-                let ny = py + move.dy * walkSpeed * speedMul * 0.6 * (jumpT >= 0 ? 1.3 : 1)
+                let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * (jumpT >= 0 ? airMul : 1)))
+                let ny = py + move.dy * walkSpeed * speedMul * 0.6 * (jumpT >= 0 ? airMul : 1)
                 if inStage {
                     if walkable(nx, py) || (jumpT >= 0 && airOK(nx, py)) { px = nx }
                     if walkable(px, ny) || (jumpT >= 0 && airOK(px, ny)) { py = ny }
@@ -905,13 +909,13 @@ final class ArenaScene: SKScene {
         guard let f = floorMap else { return }
         let h0 = floorH(px, py)
         var dz: CGFloat = 0
-        if jumpT >= 0 { dz = Self.jumpDZ[min(jumpT, 31)]; jumpT += 1; if jumpT >= 32 { jumpT = -1; fallT = 0 } }
+        if jumpT >= 0 { dz = Self.jumpDZ[jumpIdx] * 32 / CGFloat(jumpLen); jumpT += 1; if jumpT >= jumpLen { jumpT = -1; fallT = 0 } }
         else if fallT >= 0 { dz = -CGFloat(min(fallT + 1, 32)); fallT += 1 }
         else if f.isReal(h0), zAbs > CGFloat(h0) { fallT = 0 }            // walked off an edge
         zAbs += dz
         let air = jumpT >= 0 || fallT >= 0
         if hypot(move.dx, move.dy) > 0.15 {
-            let k: CGFloat = air ? 1.3 : 1
+            let k: CGFloat = air ? airMul : 1
             let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * k))
             let ny = py + move.dy * walkSpeed * speedMul * 0.6 * k
             func go(_ x: CGFloat, _ y: CGFloat) -> Bool {
@@ -926,7 +930,7 @@ final class ArenaScene: SKScene {
             walkTick += 1
         } else { walkTick = 0 }
         let h = floorH(px, py)
-        let descending = fallT >= 0 || jumpT >= 18
+        let descending = fallT >= 0 || jumpT >= jumpLen * 18 / 32
         if air {
             if f.isReal(h) {
                 if descending, zAbs <= CGFloat(h) { zAbs = CGFloat(h); jumpT = -1; fallT = -1 }
@@ -1438,7 +1442,7 @@ final class ArenaScene: SKScene {
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 ? 0.5 : 1
         switch pstate {
-        case .idle where jumpT >= 0 || fallT >= 0: player.show(jumpT >= 0 ? Self.jumpFrame[min(jumpT, 31)] : 150)
+        case .idle where jumpT >= 0 || fallT >= 0: player.show(jumpT >= 0 ? Self.jumpFrame[jumpIdx] : 150)
         case .idle: player.show(walkTick > 0 ? c.walkBase + (walkTick / 2) % max(1, c.walkMod) : c.idle)
         case .attack(let m, let t): player.show(attackFrame(m, t))
         case .hurt(let t): player.show(c.hurtBase + min(t, 19))
