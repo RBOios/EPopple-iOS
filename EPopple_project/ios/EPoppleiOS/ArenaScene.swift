@@ -924,7 +924,7 @@ final class ArenaScene: SKScene {
                 if !rocks.isEmpty && rockBlocks(x, y) { return false }
                 let h = floorH(x, y)
                 if f.isReal(h) { return zAbs + 6 >= CGFloat(h) }
-                return air && h == 1 && x >= 0 && x < CGFloat(f.w * 8)
+                return h == 1 && x >= 0 && x < CGFloat(f.w * 8)      // pit: passable (exe: floor 1 <= z), the actor then falls
             }
             if go(nx, py) { px = nx }
             if go(px, ny) { py = ny }
@@ -939,8 +939,9 @@ final class ArenaScene: SKScene {
             } else if fallT > 40 {                                         // fell into a pit: back to the take-off point (guess; the exe handles the fall)
                 px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ; jumpT = -1; fallT = -1
             }
-        } else if f.isReal(h), zAbs < CGFloat(h) { zAbs = CGFloat(h) }       // stepped up (<= 6)
-        pz = f.isReal(h) ? max(0, zAbs - CGFloat(h)) : max(0, zAbs - lastGoodZ)
+        } else if h == 1 { fallT = 0 }                                       // walked into a pit: start falling
+        else if f.isReal(h) { if zAbs < CGFloat(h) { zAbs = CGFloat(h) }; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs }   // stepped up (<= 6); remember the last solid spot
+        pz = f.isReal(h) ? max(0, zAbs - CGFloat(h)) : zAbs - lastGoodZ
     }
 
     private func box(_ kind: String) -> (hw: CGFloat, h: CGFloat, depth: CGFloat) {
