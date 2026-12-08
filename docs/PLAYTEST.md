@@ -56,3 +56,13 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 | v4.78 SpecialKey | Stage 4 바위를 부수면 HUD "KEY1" (임시 표시) |
 | v4.79 TelephoneCard | Stage 4 (1164,2226) 카드 애니메이션, 습득 시 "CARD1" |
 | 미해결 | SunkBlock(프레임 번호 396/605/668/747 이 BACKST4 109프레임 밖 — 전역 프레임 테이블 미해독), 바닥 높이 차, 추락 데미지, SpecialKey 스프라이트 |
+
+## v4.80–v4.84 체크리스트
+| 버전 | 확인할 것 |
+|---|---|
+| v4.80 Heights | "Heights" 스위치 ON: MAP002 에서 점프로 높은 곳 오르기, 가장자리에서 낙하, 높은 칸 위 착지, 구덩이 40틱 낙하 시 도약 지점 복귀. 점프/낙하 중 공격 불가. **OFF 일 때 4.79 와 동일해야 함** |
+| v4.81 Elevator | Heights ON: MAP001 (448,1080), MAP002 (1008,1016)/(616,896) 발판이 40px 왕복, 올라타면 같이 이동. 항상 움직임(KeyDisk 조건 미구현) |
+| v4.82 SunkBlock | Heights ON: MAP004 블록 위에 서면 틱당 1px 가라앉고(하한 lo), 내려오면 복귀. 시작방(54,2336)에서 블록을 이용해 이동 가능한지 |
+| v4.83 달리기 점프 | 이동키 누른 채 JUMP = 약 160px(추측) / 서서 JUMP = 약 100px. MAP000 서쪽 136px 구덩이(맵 y≈1092, x 2536–2670)를 건널 수 있는지 |
+| v4.84 대사 | 메뉴에서 스테이지를 다시 고르면 대사 재생 / 게이트·보스 이동 후에는 1회만 |
+| 보류 | 스페셜 룸(MAPSPCL) 진입, Stage 6 열쇠 문, 발판/블록 스프라이트, 적·아이템의 높이 |
