@@ -24,7 +24,7 @@ struct ArenaView: View {
                 .onChange(of: character) { v in scene.character = v }
             Picker("Level", selection: $level) { ForEach(levels, id: \.self) { Text($0).tag($0) } }
                 .pickerStyle(.segmented).padding(.horizontal)
-                .onChange(of: level) { v in scene.level = v; scene.reset() }
+                .onChange(of: level) { v in if scene.level != v { scene.level = v; scene.reset() } }
             Picker("Mode", selection: $stage) { ForEach(stages, id: \.0) { Text($0.1).tag($0.0) } }
                 .pickerStyle(.menu).onChange(of: stage) { v in scene.pickStage(v) }
             HStack {
@@ -63,6 +63,6 @@ struct ArenaView: View {
                 .font(.caption2).foregroundColor(.secondary).padding(.horizontal)
             Spacer()
         }
-        .onAppear { scene.level = level; scene.onStageChange = { stage = $0 } }
+        .onAppear { scene.level = level; scene.onStageChange = { stage = $0 }; scene.onLevelChange = { level = $0 } }
     }
 }

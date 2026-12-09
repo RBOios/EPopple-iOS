@@ -66,3 +66,14 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 | v4.83 달리기 점프 | 이동키 누른 채 JUMP = 약 160px(추측) / 서서 JUMP = 약 100px. MAP000 서쪽 136px 구덩이(맵 y≈1092, x 2536–2670)를 건널 수 있는지 |
 | v4.84 대사 | 메뉴에서 스테이지를 다시 고르면 대사 재생 / 게이트·보스 이동 후에는 1회만 |
 | 보류 | 스페셜 룸(MAPSPCL) 진입, Stage 6 열쇠 문, 발판/블록 스프라이트, 적·아이템의 높이 |
+
+## v4.93 gems / level-up
+- Kill enemies: about 2 of 3 kills leave coloured discs (cyan 1, green 2, yellow 3, magenta 4); walk over them after a moment to collect. HUD shows `GEM n/50` at Lv1.
+- Picking gems also eases the heat gauge a little (-10 each).
+- At 50 gems (Lv1) the level becomes 2 (picker follows), HP kept; 130 / 280 / 500 for the next ones. At Lv5 / Sp the GEM text disappears.
+- Strong enemies (Chip, Mouse, Enter, Piano, Motor) leave a ring of small gems around a big one.
+- Changing the Level picker by hand still resets the fight as before.
+
+## v4.94 random item drops
+- About 1 in 3 kills drops an item instead of gems: mostly Bomb/Mine/Drink, rarely Energy, sometimes Power/Speed Glove, Rocket, Roller.
+- Pick up in the flat arena too (items now work outside stage mode). "Hot" drink raises the heat gauge by 80 (guess).

@@ -172,7 +172,7 @@ final class ArenaScene: SKScene {
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
     private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
         // v4.43: frame bases/counts from the items' process (ITEM17): SpeedGlove1 0x10f/20, Roller1 0x70/8, JumpShoes 0x79/12, TimeWatch1 0x86/44
-        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24)]
+        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemDrinkHot": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24)]
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -354,6 +354,61 @@ final class ArenaScene: SKScene {
             }
         }
     }
+    // MARK: gems (exe: processItemCreate 0x4e920, Gem 0x4f670/0x4f770, level-up check in Player::process 0x5e2fd)
+    /// Gem value of each enemy (ctor field +0x53). Unknown arena kinds use 2 (guess); Trans1 varies by variant (guess 3).
+    private static let gemValue: [String: Int] = ["Disc1": 1, "Bolt1": 2, "Condens": 2, "Tracer1": 2, "WalkBomb": 2, "Monitor": 3, "Roach": 3, "Snow": 3,
+        "Key2": 4, "Nut1": 4, "Piano": 5, "Motor": 6, "Mouse": 7, "Chip1": 8, "Chip2": 8, "Enter": 8, "Trans1": 3]
+    /// Gems needed per level (initLevel +0x84): Lv1 50, Lv2 130, Lv3 280, Lv4 500; Lv5/Sp 100000 (never).
+    private static let gemNeed: [String: Int] = ["1": 50, "2": 130, "3": 280, "4": 500, "5": 100000, "Sp": 100000]
+    private static let gemOffsets: [(Int, Int)] = [(-5, 4), (3, 5), (-3, -4), (5, 3), (-2, -1), (2, 1), (1, -5), (-1, 3)]
+    private var gems = 0
+    private var gemDrops: [(x: CGFloat, y: CGFloat, v: Int, age: Int, node: SKShapeNode)] = []
+    var onLevelChange: ((String) -> Void)?
+    private func addGem(_ x: CGFloat, _ y: CGFloat, _ v: Int) {
+        let n = SKShapeNode(circleOfRadius: CGFloat(2 + v))   // sprite unknown (global frame table undecoded): coloured disc, size = value
+        let cols: [Int: SKColor] = [1: SKColor.cyan, 2: SKColor.green, 3: SKColor.yellow, 4: SKColor.magenta]
+        n.fillColor = cols[v] ?? SKColor.white; n.strokeColor = SKColor.white; n.lineWidth = 0.5
+        n.position = CGPoint(x: x, y: y + 6); n.zPosition = 2000 - y; addChild(n)
+        gemDrops.append((x, y, v, 0, n))
+    }
+    /// processItemCreate: 33% a random item (cascade below), else gems worth the enemy's value.
+    private func dropGems(_ i: Int) {
+        let g = Self.gemValue[enemies[i].kind] ?? 2, x = enemies[i].x, y = enemies[i].y
+        if Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(x, y); return }
+        if g < 5 { addGem(x, y, g); return }
+        addGem(x, y, 4)
+        var spots = Self.gemOffsets.map { CGPoint(x: x + CGFloat($0.0), y: y - CGFloat($0.1)) }
+        if inStage { spots = spots.filter { walkable($0.x, $0.y) } }
+        if g >= 8 { for p in spots { addGem(p.x, p.y, 4) } }
+        else { for p in spots.prefix(g - 4) { addGem(p.x, p.y, 1) } }
+    }
+    /// Random item cascade of processItemCreate: r = rand & 0x7f against the upper bounds below (names from the vtable each branch installs).
+    private static let itemCascade: [(upTo: Int, cls: String)] = [(2, "ItemEnergy3"), (9, "ItemEnergy1"), (0x1e, "ItemDrink"), (0x2f, "ItemDrinkHot"), (0x43, "ItemBomb"),
+        (0x57, "ItemMine1"), (0x62, "ItemPowerGlove1"), (0x6d, "ItemSpeedGlove1"), (0x78, "ItemRocketPunch"), (0x80, "ItemRoller1")]
+    private func dropRandomItem(_ x: CGFloat, _ y: CGFloat) {
+        let r = Int.random(in: 0..<128, using: &rng)
+        guard let c = Self.itemCascade.first(where: { r < $0.upTo }) else { return }
+        if c.cls == "ItemPowerGlove1", glove { return }   // guess: avoid stacking a second glove
+        dropItem(c.cls, n: 1, x: x, y: y)
+    }
+    private func stepGems() {
+        for i in gemDrops.indices.reversed() {
+            gemDrops[i].age += 1
+            let g = gemDrops[i]
+            gemDrops[i].node.position.y = g.y + 6 + (g.age / 4 % 2 == 0 ? 0 : 1)
+            guard g.age > 8, !playerDead, abs(g.x - px) < 16, abs(g.y - py) < 12 else { continue }   // pickable after 8 ticks (Gem +0x2c > 7)
+            gems += g.v; heatPending -= 10                                                              // each pickup: gauge +0x9a -= 10
+            Sfx.play("PICKITEM")
+            g.node.removeFromParent(); gemDrops.remove(at: i)
+        }
+        if let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
+            gems = 0; invuln = max(invuln, 120)       // exe: state 0x3f locks the player for the level-up animation (length guessed)
+            Sfx.play("LEVELUP"); onStatus?("LEVEL UP -> \(n + 1)")
+            level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP)
+        }
+    }
+    private func clearGems() { for g in gemDrops { g.node.removeFromParent() }; gemDrops = [] }
+
     private var specialKey = 0, cards = 0
     private func breakRock(_ i: Int) {
         rocks[i].brk = 0
@@ -373,7 +428,7 @@ final class ArenaScene: SKScene {
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
                 enemies[i].state = st; enemies[i].stun = 14; enemies[i].node.flash()
-                if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i) } }
+                if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
                 done = true
             }
             if done { r.node.removeFromParent() } else { keep.append(r) }
@@ -487,6 +542,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemPowerGlove1" { glove = true }
             else if it.cls == "ItemRocketPunch" { rockets = min(99, rockets + n) }
             else if it.cls == "ItemBonus" { lives = min(99, lives + 1) }
+            else if it.cls == "ItemDrinkHot" { heatPending += 80 }   // random-drop variant: ctor value +0x50 (sign opposite to the -0x50 Drink)
             else if it.cls == "ItemDrink" { heatPending -= 80 }   // drains 1/tick via the pending mechanism   // all stage Drinks are -80 (ctor value) on the fatigue gauge +0x9a
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
             else if it.cls == "ItemSpeedGlove1" || it.cls == "ItemRoller1" { speedMul = min(1.8, speedMul + 0.4) }
@@ -557,6 +613,8 @@ final class ArenaScene: SKScene {
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
+        clearGems()
+        if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
@@ -578,7 +636,7 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
+        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; for r in rocketFlying { r.node.removeFromParent() }; rocketFlying = []; pstate = .idle; score = 0; spawnTimer = 30
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
@@ -632,7 +690,7 @@ final class ArenaScene: SKScene {
             enemies[i].state = st
             enemies[i].stun = 10
             enemies[i].node.flash()
-            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i) } }
+            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
         }
         if kind == 0 || any {
             Sfx.play("EXPLODE")
@@ -776,8 +834,9 @@ final class ArenaScene: SKScene {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
             if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
             if bossClearTimer > 240 && !dialogActive { finishBoss() }
-        } else if inStage { stageSpawn(); stepItems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }
+        } else if inStage { stageSpawn(); stepItems(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
+        if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
         updateDebug()
         let clearTag = bossClearTimer > 0 ? "  STAGE CLEAR" : ""
@@ -788,6 +847,7 @@ final class ArenaScene: SKScene {
         if heat > 0 { t += " HEAT \(heat)" }
         if rockets > 0 { t += " RKT \(rockets)" }
         t += " x\(lives)"
+        if (Self.gemNeed[level] ?? 0) < 100000 { t += " GEM \(gems)/\(Self.gemNeed[level] ?? 0)" }
         if cards > 0 { t += " CARD\(cards)" }
         if specialKey > 0 { t += " KEY\(specialKey)" }
         if speedMul > 1 { t += " SPD" }
@@ -969,7 +1029,7 @@ final class ArenaScene: SKScene {
             enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
             if st.hp > 0 { Sfx.play(dmg < 8 ? "HITS" : (dmg < 16 ? "HITM" : "HITB")) }   // guess: S/M/B = small/medium/big hit
-            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i) } }
+            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
         }
     }
 
