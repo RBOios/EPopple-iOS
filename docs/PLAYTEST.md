@@ -80,3 +80,7 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 
 ## v4.97 gem lifetime
 - Uncollected gems flicker after ~2.7 s and vanish ~0.7 s later (102 ticks at 30 fps in total). Gems collected in time still count.
+
+## v4.98 level-up animation
+- At 50 gems (Lv1) you stop for ~5 s: "LEVEL UP!" floats above you, rings pop around you, then the level changes. Controls are ignored meanwhile; you are not hurt.
+- If you are jumping/attacking when the gems reach the need, the animation starts as soon as you are idle on the ground.

@@ -404,10 +404,34 @@ final class ArenaScene: SKScene {
             Sfx.play("PICKITEM")
             g.node.removeFromParent(); gemDrops.remove(at: i)
         }
-        if let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
-            gems = 0; invuln = max(invuln, 120)       // exe: state 0x3f locks the player for the level-up animation (length guessed)
-            Sfx.play("LEVELUP"); onStatus?("LEVEL UP -> \(n + 1)")
-            level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP)
+        if levelUpT == 0, jumpT < 0, fallT < 0, case .idle = pstate, let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
+            gems = 0; levelUpT = 1; Sfx.play("LEVELUP"); onStatus?("LEVEL UP -> \(n + 1)")   // exe: state 0x3f (A_LevelUpStart), gems reset on entry
+        }
+    }
+    // MARK: level-up animation (A_LevelUpStart of Level1 0x4b150: timer +0x43; Letter+Gem effects at tick 20, EnemyDie bursts every 6 ticks
+    // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
+    private var levelUpT = 0
+    private var lvLabel: SKLabelNode?
+    private func stepLevelUp() {
+        levelUpT += 1
+        invuln = max(invuln, 2)
+        let t = levelUpT
+        if t == 20 {
+            let l = SKLabelNode(text: "LEVEL UP!"); l.fontName = "Menlo-Bold"; l.fontSize = 14; l.fontColor = .yellow
+            l.position = CGPoint(x: px, y: py + 64); l.zPosition = 5000; addChild(l); lvLabel = l
+            l.run(.repeatForever(.sequence([.moveBy(x: 0, y: 3, duration: 0.15), .moveBy(x: 0, y: -3, duration: 0.15)])))
+        }
+        if t > 35, t % 6 == 0 {
+            let ring = SKShapeNode(circleOfRadius: 4); ring.strokeColor = .orange; ring.fillColor = .yellow; ring.lineWidth = 1
+            let a = CGFloat((t % 48) / 6) * .pi / 4
+            ring.position = CGPoint(x: px + cos(a) * 18, y: py + 20 + sin(a) * 18); ring.zPosition = 4900; addChild(ring)
+            ring.run(.sequence([.group([.scale(to: 3, duration: 0.3), .fadeOut(withDuration: 0.3)]), .removeFromParent()]))
+            Sfx.play("ENEMYDIE")
+        }
+        if t >= 154 {
+            levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil
+            if let n = Int(level), n < 5 { level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) }
+            invuln = max(invuln, 60)
         }
     }
     private func clearGems() { for g in gemDrops { g.node.removeFromParent() }; gemDrops = [] }
@@ -616,7 +640,7 @@ final class ArenaScene: SKScene {
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
-        clearGems()
+        clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
@@ -656,6 +680,7 @@ final class ArenaScene: SKScene {
     // MARK: input
     func attackPressed() {
         if dialogActive { advanceDialog(); return }
+        if levelUpT > 0 { return }
         let combo = chr?.attacks.count ?? 0
         switch pstate {
         case .idle: if jumpT < 0, fallT < 0 { startAttack(0) }
@@ -669,13 +694,14 @@ final class ArenaScene: SKScene {
     }
 
     func jumpPressed() {
-        if dialogActive || bossWalk { return }
+        if dialogActive || bossWalk || levelUpT > 0 { return }
         if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; jumpRun = hypot(move.dx, move.dy) > 0.5; jumpLen = jumpRun ? 40 : 32; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.play("JUMPS1") }
     }
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
     func rocketPressed() { startUse(2) }
     private func startUse(_ k: Int) {
+        if levelUpT > 0 { return }
         guard case .idle = pstate, let ua = Self.useAnim[character], k < ua.count, (k == 0 ? bombs : (k == 1 ? mines : rockets)) > 0 else { return }
         pstate = .item(k, 0)
         Sfx.play(k == 2 ? "ROCKET" : "BOMBTHR1")
@@ -824,7 +850,7 @@ final class ArenaScene: SKScene {
         if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }
         stepElevators(); stepSunk()
-        stepPlayer()
+        if levelUpT > 0 { stepLevelUp() } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
