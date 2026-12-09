@@ -415,3 +415,11 @@ Flood fill from the Stage 6 start (gate at 1606,1712; see tools/reach_heights.py
 - Heights OFF (default; only walls/pits block, step height unlimited): (303,1550) is reachable (all gates too) -> the v4.100 door chain works in the default mode.
 - Heights ON: not reachable with the jump model (step <= 54 px, pit hop <= 104 px): the door plateau (floor 700) sits above the surrounding 596/420 floors; it only connects when steps of >= 300 are allowed. MAP006 has no Elevator/SunkBlock data, so the exe's route to the door in the real height model is still unknown (candidates: BigRock walls at (192,1552),(264,1712),(280,1688), the Megatron warp, or heights simply not blocking walking in the original).
 Arena keeps the default (Heights OFF) as the supported way to reach the door.
+
+## v4.102 — BigRock::changeHeight 해독 (분석 전용, 코드 변경 없음)
+EXE 사실 (0x36990 / ctor 0x364e0 디스어셈블):
+- 바닥 배열은 DS:[0x7a58], 폭(셀 수)은 DS:[0x7a5c], 셀 크기 7바이트, 값은 16비트. 바위 위치 (x-0x20, y)/8 에서 8×3 셀을 씀.
+- ctor가 먼저 0x16d10(바닥 조회)으로 원래 높이를 +0x2a에 저장한 뒤 changeHeight(1)을 호출.
+- changeHeight(1, 생성): 각 셀에 (원래높이 + 0x8000 [+0x3e8 if byte+0x4c==0]) + 가로 프로파일 오프셋(0x22,0x28,0x2e,0x34,0x38,0x30,0x1a,0x10) 기록 → 둥근 혹 모양. +0x4c==0이면 +1000이라 사실상 벽.
+- changeHeight(0, 파괴): 8×3 셀 전체에 (원래높이 + 0x8000) 평평하게 기록 = 생성 전 값으로 복원.
+결론: 바위 파괴는 새 높이를 만들지 않고 원래 바닥으로 되돌릴 뿐 → Heights ON에서 Stage 6 문 고원(700)으로 가는 새 길을 열지 않음. 문 챕터는 Heights OFF 전제 유지. (0x8000 비트의 의미는 미확정 추정.)
