@@ -409,3 +409,9 @@ Ported chain (exe: ControlSpecialOpenDoor 0xF9ED0 -> flag 0x7cf5 -> NextStage 14
 - Level-up inside the room gives the next level (Lv5/Sp stay); whether the exe gives Sp there is unresolved (0x7bb1 is still 0 at that moment).
 Guesses: trigger zone (the exe's trigger is the player using the key via ItemSelectScreen, whose UI is not ported), door wall opening is not drawn, sound, fade lengths before state 9, return position, no other objects in the room.
 Also reachable manually: pick MAPSPCL in the Stage menu to watch the room event (then it returns to MAP006).
+
+## v4.101 — is the Stage 6 door trigger reachable? (tools/reach_heights.py now checks it)
+Flood fill from the Stage 6 start (gate at 1606,1712; see tools/reach_heights.py `TARGETS`):
+- Heights OFF (default; only walls/pits block, step height unlimited): (303,1550) is reachable (all gates too) -> the v4.100 door chain works in the default mode.
+- Heights ON: not reachable with the jump model (step <= 54 px, pit hop <= 104 px): the door plateau (floor 700) sits above the surrounding 596/420 floors; it only connects when steps of >= 300 are allowed. MAP006 has no Elevator/SunkBlock data, so the exe's route to the door in the real height model is still unknown (candidates: BigRock walls at (192,1552),(264,1712),(280,1688), the Megatron warp, or heights simply not blocking walking in the original).
+Arena keeps the default (Heights OFF) as the supported way to reach the door.

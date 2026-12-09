@@ -89,3 +89,5 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 - Needs a SpecialKey (break the Stage 4 rock, v4.78 checklist). In Stage 6 walk to x~303, map y~1550 (the door wall at x 48-220 is the blocked 1999 line next to it): controls lock ~6 s, screen goes to the special room, fades in, the white flash pulses and "LEVEL UP!" plays, fade to black and you are back in Stage 6 one level higher.
 - Stage menu -> MAPSPCL also plays the room and returns to Stage 6.
 - Report: is (303,1550) reachable? Does the camera show the small room centred?
+
+(v4.101) The key-door spot in Stage 6 is reachable with Heights OFF (default). With Heights ON the cliff stops you - if you test that, report where you get stuck.

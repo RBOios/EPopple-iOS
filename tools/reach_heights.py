@@ -15,6 +15,7 @@ def load(n):
         wv=d[o+i*2]|d[o+i*2+1]<<8
         return wv&(0x3fff if (v>>8)&0x40 else 0x1fff)
     return w,h,z
+TARGETS=[('MAP006',303,1550)]   # Stage 6 key door trigger (v4.100)
 real=lambda v: v not in(0,1,999,1999,3333,9999,0x270f)
 def run(st,fl,up,gap):
     w,h,z0=load(fl)
@@ -58,9 +59,10 @@ def run(st,fl,up,gap):
                     if mz!=1: break
     tot=sum(1 for y in range(0,h*8,4) for x in range(0,w*8,4) if real(z(x,y)))
     gr=[(g['x'],g['y'],g['codes'],((g['x']+40)//4,g['y']//4) in seen or any(((g['x']+dx)//4,(g['y']+dy)//4) in seen for dx in range(0,56,8) for dy in(-8,0,8,16)) ) for g in gs]
-    return len(seen),tot,gr
+    tg=[(tx,ty,any(((tx+dx)//4,(ty+dy)//4) in seen for dx in range(-24,25,8) for dy in range(-16,17,8))) for (st2,tx,ty) in TARGETS if st2==st]
+    return len(seen),tot,gr,tg
 for st,fl in [('MAP000','FLOOR0'),('MAP001','FLOOR1'),('MAP002','FLOOR2'),('MAP003','FLOOR3'),('MAP004','FLOOR4'),('MAP005','FLOOR5'),('MAP006','FLOOR6'),('MAP007','FLOOR7')]:
     try:
         for up,gap in((6,0),(54,104)):
-            r=run(st,fl,up,gap); print(st,up,gap,r and r[:2], r and [(a,b,c) for a,b,c,d in r[2] if not d])
+            r=run(st,fl,up,gap); print(st,up,gap,r and r[:2], r and [(a,b,c) for a,b,c,d in r[2] if not d], r and r[3])
     except Exception as e: print(st,'err',e)
