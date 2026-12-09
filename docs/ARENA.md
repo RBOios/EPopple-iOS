@@ -377,3 +377,10 @@ EXE-derived, all verified:
 - Consequence if nothing runtime-only intervenes: a gem level-up in normal play (flag 0) would build the Sp form, and the special-room level-up also builds Sp (it finishes before the flag becomes 1); Level N+1 would be reachable only after one special room has completed. That contradicts the 130/280/500 gem thresholds of Levels 2-4 (they would never be used) so either those classes are entered some other way (e.g. a level chosen at game start / saved game via `Player::setLoadData`, which stores +0x53) or a runtime path I cannot see statically sets the flag.
 - Arena keeps "gems -> next level" (the only reading that uses all thresholds); treat Sp as unresolved.
 Next possibilities: decode `Player::setLoadData` / the title-menu level selection to see how Level2..5 are normally entered; check ItemSelectScreen's use of 0x7bb0 area.
+
+## v4.96 (analysis only) — how Level 2..5 are entered
+EXE-derived:
+- `PlayerCPULevel2/3/4/5` constructors are called from exactly one place each: the `A_LevelUpStart` of the previous level (the `0x7bb1 == 1` branch). `PlayerCPULevelSp` is called from the 5 `A_LevelUpStart` functions (the `!= 1` branch). No title/continue code builds Level2+ directly.
+- `Player::setLoadData` (0x17b10, called only by `playLoadScreen1P/2P`) writes level index +0x88 (dl), gem count +0x53, +0x36, then re-adds 6 inventory items (`addItem`) and the keys (`addKey`, skipping value 0x32) from the saved record; it does not create a different Level class. The level index shown by `Gemstatus::LevelShow` is that byte.
+- Symbol sizes around `SpecialStageOver` (0x18d38..0x1b9d0) are wrong: that range is Enemy code, so its +0x88 stores belong to an Enemy field, not the player's level.
+Conclusion: statically, a permanent Level 2+ only appears if 0x7bb1 is 1 at level-up time; the only code that sets it is the end of ControlSpecialRoomEvent. Either (a) the very first level-up of a run must be done through the special room, or (b) a runtime path outside the code I can see sets the byte. Arena keeps gems -> next level.
