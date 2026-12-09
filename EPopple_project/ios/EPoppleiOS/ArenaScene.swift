@@ -412,6 +412,23 @@ final class ArenaScene: SKScene {
     // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
     private var levelUpT = 0
     private var lvLabel: SKLabelNode?
+    private static let fxClips: [EffectClip] = Library.effects()
+    /// One-shot effect clip from Resources/Effects at a scene position with the clip's own frame times. Returns false when the clip is missing.
+    @discardableResult
+    private func playFX(_ name: String, at p: CGPoint, scale: CGFloat = 1, z: CGFloat = 4900) -> Bool {
+        guard let clip = Self.fxClips.first(where: { $0.name == name }), !clip.frames.isEmpty else { return false }
+        let sp = SKSpriteNode(); sp.position = p; sp.zPosition = z; sp.setScale(scale); addChild(sp)
+        var acts: [SKAction] = []
+        for (i, fr) in clip.frames.enumerated() {
+            let next = i + 1 < clip.frames.count ? clip.frames[i + 1].time : fr.time + 1.0 / max(1.0, clip.fps)
+            let item = Library.textureWithSize("Effects/\(fr.file).png")
+            acts.append(SKAction.run { if let (t, size) = item { sp.texture = t; sp.size = size } })
+            acts.append(SKAction.wait(forDuration: max(0.001, next - fr.time)))
+        }
+        acts.append(.removeFromParent())
+        sp.run(.sequence(acts))
+        return true
+    }
     private func stepLevelUp() {
         levelUpT += 1
         invuln = max(invuln, 2)
@@ -422,10 +439,13 @@ final class ArenaScene: SKScene {
             l.run(.repeatForever(.sequence([.moveBy(x: 0, y: 3, duration: 0.15), .moveBy(x: 0, y: -3, duration: 0.15)])))
         }
         if t > 35, t % 6 == 0 {
-            let ring = SKShapeNode(circleOfRadius: 4); ring.strokeColor = .orange; ring.fillColor = .yellow; ring.lineWidth = 1
             let a = CGFloat((t % 48) / 6) * .pi / 4
-            ring.position = CGPoint(x: px + cos(a) * 18, y: py + 20 + sin(a) * 18); ring.zPosition = 4900; addChild(ring)
-            ring.run(.sequence([.group([.scale(to: 3, duration: 0.3), .fadeOut(withDuration: 0.3)]), .removeFromParent()]))
+            let p = CGPoint(x: px + cos(a) * 18, y: py + 20 + sin(a) * 18)
+            if !playFX("DieEffectSmall", at: p) {      // EffectEnemyDie stand-in (the real clip of that class is not identified)
+                let ring = SKShapeNode(circleOfRadius: 4); ring.strokeColor = .orange; ring.fillColor = .yellow; ring.lineWidth = 1
+                ring.position = p; ring.zPosition = 4900; addChild(ring)
+                ring.run(.sequence([.group([.scale(to: 3, duration: 0.3), .fadeOut(withDuration: 0.3)]), .removeFromParent()]))
+            }
             Sfx.play("ENEMYDIE")
         }
         if t >= 154 {
