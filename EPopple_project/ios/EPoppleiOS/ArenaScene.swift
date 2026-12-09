@@ -396,7 +396,10 @@ final class ArenaScene: SKScene {
             gemDrops[i].age += 1
             let g = gemDrops[i]
             gemDrops[i].node.position.y = g.y + 6 + (g.age / 4 % 2 == 0 ? 0 : 1)
-            guard g.age > 8, !playerDead, abs(g.x - px) < 16, abs(g.y - py) < 12 else { continue }   // pickable after 8 ticks (Gem +0x2c > 7)
+            // exe Gem::process: rests 80 ticks (state 0xb, timer +0x2c), then 22 ticks of the break animation (state 0xc, flicker) and is deleted
+            if g.age > 102 { g.node.removeFromParent(); gemDrops.remove(at: i); continue }
+            g.node.alpha = g.age > 80 && g.age / 2 % 2 == 0 ? 0.25 : 1
+            guard g.age > 8, !playerDead, abs(g.x - px) < 16, abs(g.y - py) < 12 else { continue }   // pickable after 8 ticks (Gem +0x2c > 7), also while breaking (guess)
             gems += g.v; heatPending -= 10                                                              // each pickup: gauge +0x9a -= 10
             Sfx.play("PICKITEM")
             g.node.removeFromParent(); gemDrops.remove(at: i)

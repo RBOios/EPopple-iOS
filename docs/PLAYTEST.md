@@ -77,3 +77,6 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 ## v4.94 random item drops
 - About 1 in 3 kills drops an item instead of gems: mostly Bomb/Mine/Drink, rarely Energy, sometimes Power/Speed Glove, Rocket, Roller.
 - Pick up in the flat arena too (items now work outside stage mode). "Hot" drink raises the heat gauge by 80 (guess).
+
+## v4.97 gem lifetime
+- Uncollected gems flicker after ~2.7 s and vanish ~0.7 s later (102 ticks at 30 fps in total). Gems collected in time still count.

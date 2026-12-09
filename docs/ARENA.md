@@ -384,3 +384,12 @@ EXE-derived:
 - `Player::setLoadData` (0x17b10, called only by `playLoadScreen1P/2P`) writes level index +0x88 (dl), gem count +0x53, +0x36, then re-adds 6 inventory items (`addItem`) and the keys (`addKey`, skipping value 0x32) from the saved record; it does not create a different Level class. The level index shown by `Gemstatus::LevelShow` is that byte.
 - Symbol sizes around `SpecialStageOver` (0x18d38..0x1b9d0) are wrong: that range is Enemy code, so its +0x88 stores belong to an Enemy field, not the player's level.
 Conclusion: statically, a permanent Level 2+ only appears if 0x7bb1 is 1 at level-up time; the only code that sets it is the end of ControlSpecialRoomEvent. Either (a) the very first level-up of a run must be done through the special room, or (b) a runtime path outside the code I can see sets the byte. Arena keeps gems -> next level.
+
+## v4.97 — gem lifetime (Gem::process decoded)
+EXE-derived (`Gem::process` 0x4f770, state byte +0x23 dispatched through a code-segment jump table at CS:0x3f734):
+- Ctor (0x4f670): z argument 0 -> state 0xb (placed on the floor, z = getZHeight), otherwise state 0xf (falling from z). Gem value 1/2/3/4/10 -> kind +0x38 = 0/1/2/4/5. Frame = anim table DS:0x3e2a[(timer % 0x50)] (10 frames x 8 ticks over 80 ticks, base 319..328) + kind*10.
+- State 0xf/0x11/0x12: fall with gravity (+2 per tick on the speed +0x2c), on landing the speed is halved and it bounces (several decaying bounces, then state 0xb).
+- State 0xb (rest): timer +0x2c counts up to 0x50 = 80 ticks while the x/y wobble tables (DS 0x3f6a / 0x400a) move it by 1 px; pickup is allowed when the timer > 7. At 80 it goes to state 0xc.
+- State 0xc (break): 22 ticks (0x16) of the break animation (frame table DS 0x40aa, x/y motion tables 0x40da/0x410a over 24 steps, alternating frames 0x10b/0x10c every 2 ticks), then the gem is deleted. So an uncollected gem lives ~80 + 22 ticks.
+Arena: gems now disappear after 102 ticks (flicker from tick 80, still pickable while flickering = guess). Falling bounce and the exact break motion are not drawn (ground drops only, as processItemCreate uses z = 0).
+Files: ArenaScene.swift, docs.
