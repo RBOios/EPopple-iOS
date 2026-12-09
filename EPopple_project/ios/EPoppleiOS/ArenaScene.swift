@@ -264,6 +264,7 @@ final class ArenaScene: SKScene {
         let tail = String(stage.dropFirst(3))
         let n: String
         if stage.hasPrefix("MAPBOSS") { n = "FLOORBS" + String(stage.dropFirst(7)) }
+        else if stage == "MAPSPCL" { n = "FLOORSP" }   // special room: MAPSPCL.png + FLOORSP.DAT (336x240)
         else if let k = Int(tail) { n = "FLOOR\(k)" }
         else { n = "FLOOR" + tail }
         guard let f = FloorMap(name: n) else { return }
@@ -406,6 +407,41 @@ final class ArenaScene: SKScene {
         }
         if levelUpT == 0, jumpT < 0, fallT < 0, case .idle = pstate, let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
             gems = 0; levelUpT = 1; Sfx.play("LEVELUP"); onStatus?("LEVEL UP -> \(n + 1)")   // exe: state 0x3f (A_LevelUpStart), gems reset on entry
+        }
+    }
+    // MARK: Stage 6 key door -> special room -> level up -> back (exe: ControlSpecialOpenDoor 0xF9ED0, playStage6 flag 0x7cf5 -> stage 14, ControlSpecialRoomEvent 0x116ed0)
+    private var doorT = 0, spclT = 0
+    private var spclReturn: CGPoint?
+    private var spclOverlay: SKSpriteNode?
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 }
+    /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
+    private func stepDoor() {
+        doorT += 1
+        invuln = max(invuln, 2)
+        if doorT == 101 { Sfx.play("LEVELUP") }       // playSound(0x42): which file that is was not matched -> stand-in
+        if doorT >= 190 {
+            doorT = 0; arrivedFromCode = 10; carry = true
+            stage = "MAPSPCL"; onStageChange?("MAPSPCL")
+        }
+    }
+    private func overlay(_ color: SKColor, _ alpha: CGFloat) {
+        if spclOverlay == nil { let o = SKSpriteNode(color: .black, size: CGSize(width: 480, height: 270)); o.zPosition = 9000; cam.addChild(o); spclOverlay = o }
+        spclOverlay?.color = color; spclOverlay?.alpha = max(0, min(1, alpha))
+    }
+    /// ControlSpecialRoomEvent timeline (state numbers/lengths from the exe, dialog text not ported): gather + wait, palette flash
+    /// (setSpecialRoomPalette(50 + t/2) for t < 100) while the player is forced into state 0x3f (level-up), closing wait 100, fade 98, back to Stage 6.
+    private func stepSpecialRoom() {
+        spclT += 1; invuln = max(invuln, 2)
+        let t = spclT
+        if t <= 60 { overlay(.black, 1 - CGFloat(t) / 60) }                       // fade in (guess)
+        else if t < 160 { overlay(.black, 0) }                                    // players gather / dialog (not ported)
+        else if t == 160 { levelUpT = 1; Sfx.play("LEVELUP"); onStatus?("LEVEL UP (special room)") }
+        else if t < 260 { overlay(.white, CGFloat(50 + (t - 160) / 2 - 50) / 100) } // flash: 0 .. 0.5
+        else if t < 360 { overlay(.white, max(0, 0.5 - CGFloat(t - 260) / 200)) }
+        if t >= 360, levelUpT == 0 {
+            let f = CGFloat(t - 360) / 98                                          // 98-tick fade (state 15)
+            overlay(.black, f)
+            if t >= 360 + 98 { spclT = 0; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006") }
         }
     }
     // MARK: level-up animation (A_LevelUpStart of Level1 0x4b150: timer +0x43; Letter+Gem effects at tick 20, EnemyDie bursts every 6 ticks
@@ -616,6 +652,9 @@ final class ArenaScene: SKScene {
             if px > 744, px < 784, sceneY(py) > 880, sceneY(py) < 900, jumpT < 0 { caveT += 1 } else { caveT = 0 }
             if caveT > 60 { caveT = 0; arrivedFromCode = 7; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); return }
         }
+        if stage == "MAP006", specialKey > 0, doorT == 0, spclT == 0, jumpT < 0, abs(px - 303) < 40, abs(sceneY(py) - 1550) < 30 {
+            specialKey -= 1; doorT = 1; spclReturn = CGPoint(x: px, y: py); onStatus?("SpecialKey used")   // ControlSpecialOpenDoor (0xF9E50): key door, players locked
+        }
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
             guard let code = g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
@@ -644,6 +683,8 @@ final class ArenaScene: SKScene {
     private func stageStart() -> CGPoint {
         if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
         // arrive at the gate of the new stage that leads back to the stage we came from
+        if stage == "MAPSPCL" { return CGPoint(x: 210, y: sceneY(220)) }   // ControlSpecialRoomEvent state 2 puts player 1 at (0xd2, 0xdc)
+        if stage == "MAP006", arrivedFromCode == 14, let r = spclReturn { return r }
         if stage == "MAP004", arrivedFromCode == 8 { return CGPoint(x: 764, y: sceneY(900)) }   // back from Boss 3: beside the cave gate (exe StartPoint 3, position guessed)
         if arrivedFromCode != 0, let g = Self.gateTable[stage]?.first(where: { $0.codes.contains(arrivedFromCode) }) {
             return CGPoint(x: CGFloat(g.x) + (g.face == 1 ? -40 : 40), y: sceneY(CGFloat(g.y)))
@@ -661,6 +702,7 @@ final class ArenaScene: SKScene {
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil
+        doorT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
@@ -700,7 +742,7 @@ final class ArenaScene: SKScene {
     // MARK: input
     func attackPressed() {
         if dialogActive { advanceDialog(); return }
-        if levelUpT > 0 { return }
+        if locked { return }
         let combo = chr?.attacks.count ?? 0
         switch pstate {
         case .idle: if jumpT < 0, fallT < 0 { startAttack(0) }
@@ -714,14 +756,14 @@ final class ArenaScene: SKScene {
     }
 
     func jumpPressed() {
-        if dialogActive || bossWalk || levelUpT > 0 { return }
+        if dialogActive || bossWalk || locked { return }
         if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; jumpRun = hypot(move.dx, move.dy) > 0.5; jumpLen = jumpRun ? 40 : 32; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.play("JUMPS1") }
     }
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
     func rocketPressed() { startUse(2) }
     private func startUse(_ k: Int) {
-        if levelUpT > 0 { return }
+        if locked { return }
         guard case .idle = pstate, let ua = Self.useAnim[character], k < ua.count, (k == 0 ? bombs : (k == 1 ? mines : rockets)) > 0 else { return }
         pstate = .item(k, 0)
         Sfx.play(k == 2 ? "ROCKET" : "BOMBTHR1")
@@ -870,7 +912,8 @@ final class ArenaScene: SKScene {
         if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }
         stepElevators(); stepSunk()
-        if levelUpT > 0 { stepLevelUp() } else { stepPlayer() }
+        if spclT > 0 { stepSpecialRoom() }
+        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
@@ -1547,8 +1590,8 @@ final class ArenaScene: SKScene {
         guard let c = chr else { return }
         player.position = CGPoint(x: px, y: py + pz)
         if inStage {
-            let cx = max(size.width / 2, min(mapW - size.width / 2, px))
-            let cy = max(size.height / 2, min(mapH - size.height / 2, py + 40))
+            let cx = mapW <= size.width ? mapW / 2 : max(size.width / 2, min(mapW - size.width / 2, px))     // small map (special room 336x240): centred
+            let cy = mapH <= size.height ? mapH / 2 : max(size.height / 2, min(mapH - size.height / 2, py + 40))
             cam.position = CGPoint(x: cx, y: cy)
         }
         player.zPosition = 2000 - py

@@ -84,3 +84,8 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 ## v4.98 level-up animation
 - At 50 gems (Lv1) you stop for ~5 s: "LEVEL UP!" floats above you, rings pop around you, then the level changes. Controls are ignored meanwhile; you are not hurt.
 - If you are jumping/attacking when the gems reach the need, the animation starts as soon as you are idle on the ground.
+
+## v4.100 special room
+- Needs a SpecialKey (break the Stage 4 rock, v4.78 checklist). In Stage 6 walk to x~303, map y~1550 (the door wall at x 48-220 is the blocked 1999 line next to it): controls lock ~6 s, screen goes to the special room, fades in, the white flash pulses and "LEVEL UP!" plays, fade to black and you are back in Stage 6 one level higher.
+- Stage menu -> MAPSPCL also plays the room and returns to Stage 6.
+- Report: is (303,1550) reachable? Does the camera show the small room centred?
