@@ -1,7 +1,33 @@
 import SwiftUI
 import SpriteKit
 
+/// v4.131: a start request from the title screen (1P GAME -> character select).
+/// The App owns one and bumps `token` on every Start; ArenaView applies it once
+/// (fresh game: chosen character, Lv1, Stage 0 / MAP000) and ignores repeats.
+struct ArenaStartRequest: Equatable {
+    var character = "CPU"
+    var stage = ""
+    var token = 0
+}
+
 struct ArenaView: View {
+    @Binding var startRequest: ArenaStartRequest
+    var onEnding: (() -> Void)?
+    @State private var appliedToken = 0
+    init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil) {
+        _startRequest = startRequest
+        self.onEnding = onEnding
+    }
+    /// Apply a title-screen Start once: character + Lv1 + stage, via the same
+    /// @State setters the pickers use (so their onChange handlers drive the scene).
+    /// If the stage is already selected the onChange would not fire, so pick it directly.
+    private func applyStartRequest(_ r: ArenaStartRequest) {
+        appliedToken = r.token
+        scene.character = r.character; scene.level = "1"
+        character = r.character; level = "1"
+        if stage == r.stage { scene.pickStage(r.stage) } else { stage = r.stage }
+        GameLog.log("TITLE start applied char=\(r.character) stage=\(r.stage) token=\(r.token)")
+    }
     @State private var scene = ArenaScene(size: CGSize(width: 480, height: 270))
     @State private var character = "CPU"
     @State private var level = "1"
@@ -66,6 +92,14 @@ struct ArenaView: View {
             Spacer()
         }
         .onDisappear { Bgm.stop() }
-        .onAppear { scene.level = level; scene.syncBgm(); scene.onStageChange = { stage = $0 }; scene.onLevelChange = { level = $0 } }
+        .onAppear {
+            scene.level = level; scene.syncBgm()
+            scene.onStageChange = { stage = $0 }; scene.onLevelChange = { level = $0 }
+            scene.onEnding = { onEnding?() }
+            if startRequest.token != appliedToken { applyStartRequest(startRequest) }
+        }
+        .onChange(of: startRequest.token) { _ in
+            if startRequest.token != appliedToken { applyStartRequest(startRequest) }
+        }
     }
 }

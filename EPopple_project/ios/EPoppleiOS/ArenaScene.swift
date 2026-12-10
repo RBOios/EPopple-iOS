@@ -83,6 +83,10 @@ final class ArenaScene: SKScene {
     var stageMix = "" { didSet { if oldValue != stageMix { buildPool(); reset() } } }
     var onStatus: ((String) -> Void)?
     var onStageChange: ((String) -> Void)?
+    /// v4.131: fired once when the final boss (Ock, MAPOCK) is cleared, after the
+    /// MAPOCK_END dialog has finished (finishBoss is only reached when
+    /// bossClearTimer > 240 && !dialogActive). The app shows the ending, then the title.
+    var onEnding: (() -> Void)?
     /// "" = flat arena; "MAP001".. = stage mode (scrolling map, FLOOR collision, spawn list).
     var stage = "" { didSet { if oldValue != stage { GameLog.log("STAGE \(oldValue.isEmpty ? "flat" : oldValue) -> \(stage.isEmpty ? "flat" : stage) char=\(character) level=\(level) code=\(arrivedFromCode)"); buildStage(); reset(); syncBgm() } } }
 
@@ -791,9 +795,20 @@ final class ArenaScene: SKScene {
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
     private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 450, 330, 150, 340), "MAPOCK": ("Ocking2", 350, 220, 60, 320)]
     private var bossClearTimer = 0
+    /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
+    /// does not re-fire onEnding every tick while the ending is showing (or after
+    /// it, until a new stage resets it).
+    private var endingFired = false
     /// Boss end flow (exe): Boss1 (BossEndControl 0x85780) -> NextStage 6 (Stage3), Boss3 (ControlEndBoss3 0xB7425) -> 7 (Stage4, start point 3), Boss2 -> 12 (Stage7).
     private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007"), "MAPBOSS4": (13, "MAP006")]
     private func finishBoss() {
+        if stage == "MAPOCK" {
+            guard !endingFired else { return }
+            endingFired = true
+            GameLog.log("BOSS clear stage=MAPOCK -> ENDING")
+            onEnding?()
+            return
+        }
         guard let n = Self.bossNext[stage] else { reset(); return }
         GameLog.log("BOSS clear stage=\(stage) -> \(n.1) code=\(n.0)")
         arrivedFromCode = n.0; carry = true
@@ -831,7 +846,7 @@ final class ArenaScene: SKScene {
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
         } else { px = 120; py = 110 }
         spawnPoint = CGPoint(x: px, y: py)
-        enemies = []; bossClearTimer = 0
+        enemies = []; bossClearTimer = 0; endingFired = false
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))

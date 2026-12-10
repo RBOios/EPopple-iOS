@@ -85,24 +85,55 @@ struct LazyTab<Content: View>: View {
 @main
 struct EPoppleApp: App {
     @State private var sel = 0
+    /// v4.131: DOS order is logo -> intro -> title -> game -> ending -> exit.
+    /// The title is the first screen; Start opens the Arena tab; the ending returns
+    /// to the title (DOS exits the program instead, which iOS cannot reproduce).
+    @State private var showTitle = true
+    @State private var showIntro = true
+    @State private var showEnding = false
+    @State private var startRequest = ArenaStartRequest()
     init() {
         Breadcrumb.log("launch; resources=\(Library.root.path) exists=\(FileManager.default.fileExists(atPath: Library.root.path))")
-        GameLog.log("LAUNCH v4.128")
+        GameLog.log("LAUNCH v4.131")
         Library.logInventory()
     }
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $sel) {
-                LazyTab(tag: 0, selection: $sel, name: "Frames") { FramesView() }
-                    .tabItem { Label("Frames", systemImage: "figure.walk") }.tag(0)
-                LazyTab(tag: 1, selection: $sel, name: "Stage") { StagesView() }
-                    .tabItem { Label("Stage", systemImage: "photo") }.tag(1)
-                LazyTab(tag: 2, selection: $sel, name: "Arena") { ArenaView() }
-                    .tabItem { Label("Arena", systemImage: "gamecontroller") }.tag(2)
-                LazyTab(tag: 3, selection: $sel, name: "Combat") { CombatView() }
-                    .tabItem { Label("Combat", systemImage: "bolt") }.tag(3)
-                LazyTab(tag: 4, selection: $sel, name: "Effects") { EffectsView() }
-                    .tabItem { Label("Effects", systemImage: "sparkles") }.tag(4)
+            Group {
+                if showTitle {
+                    if showIntro {
+                        IntroView(onDone: { showIntro = false; GameLog.log("INTRO done -> TITLE") })
+                    } else {
+                        TitleView(
+                            onStart: { ch in
+                                startRequest = ArenaStartRequest(character: ch, stage: "MAP000", token: startRequest.token + 1)
+                                sel = 2; showTitle = false
+                            },
+                            onReplayIntro: { showIntro = true }
+                        )
+                    }
+                } else {
+                    TabView(selection: $sel) {
+                        LazyTab(tag: 0, selection: $sel, name: "Frames") { FramesView() }
+                            .tabItem { Label("Frames", systemImage: "figure.walk") }.tag(0)
+                        LazyTab(tag: 1, selection: $sel, name: "Stage") { StagesView() }
+                            .tabItem { Label("Stage", systemImage: "photo") }.tag(1)
+                        LazyTab(tag: 2, selection: $sel, name: "Arena") {
+                            ArenaView(startRequest: $startRequest, onEnding: {
+                                GameLog.log("ENDING trigger from Arena (MAPOCK clear)")
+                                showEnding = true
+                            })
+                        }
+                            .tabItem { Label("Arena", systemImage: "gamecontroller") }.tag(2)
+                        LazyTab(tag: 3, selection: $sel, name: "Combat") { CombatView() }
+                            .tabItem { Label("Combat", systemImage: "bolt") }.tag(3)
+                        LazyTab(tag: 4, selection: $sel, name: "Effects") { EffectsView() }
+                            .tabItem { Label("Effects", systemImage: "sparkles") }.tag(4)
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showEnding) {
+                EndingView(onDone: { showEnding = false; showTitle = true; showIntro = false; GameLog.log("ENDING done -> TITLE") })
             }
         }
     }

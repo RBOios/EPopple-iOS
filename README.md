@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.130)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.131)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.131은 아직 빌드·테스트 전입니다. 변경분: 타이틀·인트로·엔딩 흐름 추가 (앱 첫 화면 = 로고+인트로 슬라이드쇼 → 타이틀 → 1P GAME 캐릭터 선택 → Stage 0, 최종 보스 Ock 클리어 후 엔딩 FLI+스틸 12장 → 타이틀로 복귀; CONTINUE은 세이브가 없어 v4.132에서 연결, 2P GAME은 iOS 2인 입력이 없어 미지원).
 v4.130은 아직 빌드·테스트 전입니다. 변경분: FAN Attack2 소리를 THROW1로 교체 (원작은 미로드 id 9라 점프 소리가 났음).
 v4.129는 아직 빌드·테스트 전입니다. 변경분: 워프 화면 에셋 export + 팩 포함, SFX exe ID 매핑 확정 + 호출 지점 수정(문·워프·FAN 사망·HQ·Piano 발소리) + 효과음 6개 추가, Piano/HighQuality/Motor 상태머신 포팅.
 
@@ -18,7 +19,8 @@ v4.129는 아직 빌드·테스트 전입니다. 변경분: 워프 화면 에셋
 - 플레이 기록은 기기의 파일 앱 → EPopple → `launch.log`에 남습니다. 일일이 체크리스트를 확인할 필요 없이 평소대로 플레이하세요.
 - 뭔가 이상하면 `launch.log`를 보내주세요. 로그만으로 원인을 찾습니다. 로그는 1MB가 넘으면 오래된 앞부분을 잘라 최근 ~500KB만 유지합니다.
 
-## 현재 앱 기능 (5개 탭)
+## 현재 앱 기능 (타이틀 + 5개 탭)
+- 타이틀: 앱 첫 화면. 로고+인트로 슬라이드쇼(탭 스킵, 트랙 2) → 타이틀(POP?TB/TT 원작 합성) → 1P GAME 캐릭터 선택(CPU/FAN) → Arena Stage 0. 최종 보스 Ock 클리어 후 엔딩 FLI+스틸 12장(트랙 17) → 타이틀로 복귀. CONTINUE은 세이브가 없어 v4.132에서 연결, 2P GAME은 iOS 2인 입력이 없어 미지원, OPTION/CREDIT/README/EXIT는 이번 버전에서 생략.
 - Frames: 캐릭터 60세트 프레임 탐색, 걷기/공격 구간 지정 -> Save JSON (파일 앱의 앱 폴더에 저장)
 - Stage: 배경 14개 + 스폰/트리거 표시
 - Arena: 본격 전투·스테이지 모드. 평지·스테이지 0~7·보스 5종(HDD/Motor/Roach/Megatron/Ock), 캐릭터 CPU/FAN, 레벨 1~5/Sp, 가상 스틱·JUMP·BOMB·ROCKET·MINE·ATTACK 버튼, 젬 레벨업, 스페셜 룸, 워프, 달리기 점프(장/단)
@@ -27,7 +29,7 @@ v4.129는 아직 빌드·테스트 전입니다. 변경분: 워프 화면 에셋
 
 ## 아직 모르는 것 / 미확정
 - 레벨업 사운드(포트는 레벨업 연출 사운드 없음 — 원작도 WAV 효과음 없이 CD 트랙 8/9만 재생; SBSTOP/SBPLAY만 호출), 점프 이륙 시 걷기/달리기 구분(포트는 jumpRun으로 대체 — 진짜 걷기 점프는 원작에서 0/2 재생), 효과음 파일 46개 미포함(`Sfx.byId`에 있으나 번들에 없음 — 해당 사운드는 무음, 로그에 남음)
-- 워프 화면 선택 UI 미연결(에셋만 팩에 있음), 스페셜 룸 대화 텍스트, 타이틀·인트로·엔딩 흐름 (미포팅)
+- 워프 화면 선택 UI 미연결(에셋만 팩에 있음), 스페셜 룸 대화 텍스트, 세이브·Continue (v4.132 예정)
 - v4.127에서 새로 그린 SunkBlock·Elevator의 화면상 위치가 원작과 같은지 (배경에 발판이 정적으로 그려져 있을 수 있음), MAP001/002 엘리베이터 종류(+23/+27), Sp 상태로 스페셜 룸 재진입 시 멈추는지 — 기기 테스트 필요 (docs/PLAYTEST.md v4.127 항목)
 
 v4.127에서 해소된 것: 젬 레벨업 Sp/다음 레벨 분기(`0x7bb1` — 원작 코드대로: 방 완료 전에는 Sp, 방 완료 뒤에는 다음 레벨), SunkBlock 프레임(396/605/668/747은 높이지 프레임이 아님; 진짜 프레임 MAP004=13, MAP007=109), SpecialKey·보석 스프라이트(ITEM17에 이미 있음)
@@ -53,12 +55,13 @@ exe 안에 Watcom 디버그 심볼이 남아 있어 애니메이션 테이블과
 ## 분석 문서 요약
 - docs/SPAWNS.md, EVENTS.md: 스테이지 배치/이벤트(카메라 트리거)
 - docs/ENEMIES.md, HITBOX.md, BOSS_RULES.md, TTK.md: 적 HP, 판정, 피해량, 보스 규칙
-- docs/ARENA.md: 위 규칙을 쓰는 Arena 모드 (v4.128까지 개발, 미컴파일)
+- docs/ARENA.md: 위 규칙을 쓰는 Arena 모드 (v4.131까지 개발, 미컴파일)
 - docs/FLOOR.md, GATES.md, HEAT.md, DIALOGS.md: 높이 필드, 게이트→스테이지 코드표, 히트 게이지, 대화 호출 위치
 
 ## 압축 파일 구성 (용량 제한 때문에 분할)
 리소스는 팩 형태로 들어 있습니다. v4.126부터 `game1.pack` + `game2.pack` + `hd1.pack` 3개로 합쳐졌습니다
 (예전 game3/game4.pack의 내용은 game1/game2.pack에 합쳐졌습니다).
+타이틀·인트로·엔딩 아트는 팩이 아닌 loose 파일(`Resources/Title/`, 84개, 3.2MB)로 들어 있습니다 — 번들에 폴더째 포함되고, `Library.data()`가 팩에 없으면 loose 파일을 읽습니다.
 
 > 빌드 참고: 앱 번들 루트에 `Resources`라는 이름의 폴더가 있으면 iOS가 번들 ID를 못 읽습니다. 그래서 CI(build-ios.yml)가 빌드 직전에 `ios/Resources` 를 `ios/GameData` 로 이름을 바꿉니다. 로컬 Xcode 빌드 시에도 같은 이름 변경이 필요합니다(`mv Resources GameData`).
 
