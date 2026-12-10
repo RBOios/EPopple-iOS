@@ -976,7 +976,7 @@ final class ArenaScene: SKScene {
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
         stepBanner(); stepGemFX()
-        if dropT >= 0 { dropT += 1; dropZ -= CGFloat(min(dropT, 35)); invuln = max(invuln, 2); if dropZ <= 0 { dropZ = 0; dropT = -1 } }
+        if dropT >= 0 { dropT += 1; dropZ -= CGFloat(min(dropT, 35)); invuln = max(invuln, 2); if dropZ <= 0 { dropZ = 0; dropT = -1; invuln = max(invuln, 200) } }    // landing: +0x13e = 0xc8 = the invincibility/blink timer (process 0x5e063: decremented per tick, blink every 4)
         if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
@@ -1661,6 +1661,7 @@ final class ArenaScene: SKScene {
         }
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1
+        if dropT >= 0 { player.show(0); return }      // state 0x41 (0x6e961): frame 0 while dropping in
         if levelUpT > 0 {       // A_LevelUpStart 0x4b212: player frame = 0x361 + counter (+0x12e, 0..0x99), same numbering in every level set
             player.show(0x361 + min(levelUpT - 1, 0x99)); return
         }
