@@ -483,5 +483,9 @@ EXE 사실:
 포트(ArenaScene): 글자 라벨이 위 이동 규칙대로 화면 상단 y 40 에서 왼쪽 밖(-100)에서 가속해 들어와 목표(320 뷰 기준 114)에 멈췄다가 v > 130 에서 오른쪽으로 날아가 사라짐. 라벨은 레벨업 잠금과 별개로 계속 진행. 글자 스프라이트: 슬롯 4 = loadSprite(0x5a) = da4 의 ITEM17.PSP(해독됨), 프레임 0x1bf~0x1c6 을 렌더해 L E V E L U P ! 글리프(폭 8/12/12/12/8/12/12/4, 높이 12)임을 확인 → 포트는 실제 ITEM17 프레임으로 그림(v4.111). 보석 애니메이션(ItemFrame 0x264.. 은 리소스에 없음) 미구현. 목표 x 는 플레이어 화면 x 를 160(중앙)으로 가정한 값.
 
 ## v4.111 — 레벨업 글자를 실제 스프라이트로
-EXE: putFixedSprite2 의 세트 인자 4 는 loadSprite(id 0x5a, 슬롯 4) 로 적재된 스프라이트 = da4 의 90번 ITEM17.PSP. 프레임 447~454 를 렌더하면 글자 L,E,V,E,L,U,P,! 가 나옴 → 포트의 라벨을 ITEM17 프레임 0x1bf+k 8개(x +0,10,20,30,40,55,65,75)로 교체. 프레임 원점 처리는 ActorNode 기본값을 따름(세로 위치 미세 차이는 미검증).
+EXE: putFixedSprite2 의 세트 인자 4 는 loadSprite(id 0x5a, 슬롯 4) 로 적재된 스프라이트 = da4 의 90번 ITEM17.PSP. 프레임 447~454 를 렌더하면 글자 L,E,V,E,L,U,P,! 가 나옴 → 포트의 라벨을 ITEM17 프레임 0x1bf+k 8개(x +0,10,20,30,40,55,65,75)로 교체. (수정 v4.112: 처음에 NFS 프레임 0x1bf 으로 그리려 했으나 putFixedSprite2 는 PSP 스프라이트 번호를 직접 쓰므로 Library.partTexture 로 스프라이트 PNG 를 왼쪽 위 기준으로 그림.)
 미구현: EffectLevelUpGem (ItemFrame ITEM17.NFS 0x264.. 은 이 PSP 와 별개의 NFS 프레임 세트).
+
+## v4.112 — 글자 스프라이트 수정 + EffectLevelUpGem 포팅
+수정: v4.111 은 글자를 ITEM17 NFS **프레임** 0x1bf.. 로 그렸지만, putFixedSprite2 는 **PSP 스프라이트** 번호를 직접 쓰고 ITEM17 의 프레임 447 ≠ 스프라이트 447 이다 → 스프라이트 PNG(ITEM17_0447..0454)를 왼쪽 위 기준으로 배치하도록 바로잡음. 글자 목표 x 는 EXE 처럼 플레이어 화면 x(160 + px − cam.x) − 0x2e 로 계산(10..240 제한). (EXE: A_LevelUpStart 0x4b220 에서 ctor 인자 x = 플레이어 x − 뷰 x.)
+EffectLevelUpGem 포팅 (EXE ctor 0x324e0, process 0x32580, show 0x325a0; 생성 지점 A_LevelUpStart tick 20(0x14) 직후 0x4b27b..): 플레이어 위치에서 발 아래 기준 20 px 위에 ITEM17 NFS 프레임을 `시작 + 2t/3` 로 재생, 시작 = 레벨 1/2/3/4/그 외 → 0x264/0x2f3/0x382/0x411/0x4a0, 2t/3 > 0x8d(141) 에서 종료(약 212틱, 레벨업 잠금 154틱보다 길어 잠금 후에도 이어짐). 인자 레벨(1)은 Level1 의 A_LevelUpStart 에서 확인; 다른 레벨의 인자는 같은 구조라는 가정(미확인). 프레임 그림 자체는 렌더로 검증하지 않음 → 체크리스트에서 확인.

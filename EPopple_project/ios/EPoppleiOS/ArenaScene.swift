@@ -460,6 +460,14 @@ final class ArenaScene: SKScene {
     // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
     private var levelUpT = 0
     private var lvLabel: SKNode?
+    private var lvGem: ActorNode?, lvGemT = 0, lvGemBase = 0x264
+    /// EffectLevelUpGem (exe 0x324e0..0x325a0): ITEM17 NFS frames start + 2t/3 for 142 frames, start by level 1..4 = 0x264/0x2f3/0x382/0x411, else 0x4a0; drawn at the player, 20 px above the feet. Ends when 2t/3 > 0x8d.
+    private func stepGemFX() {
+        guard let g = lvGem else { return }
+        let f = lvGemT * 2 / 3
+        if f > 0x8d { g.removeFromParent(); lvGem = nil; return }
+        g.show(lvGemBase + f); lvGemT += 1
+    }
     private var lvBannerX: CGFloat = 0, lvBannerV = 0, lvBannerTarget: CGFloat = 114
     /// Banner motion (exe EffectLevelUpLetter::process 0x323d0): x starts at -100; while x < target it advances by the tick counter v (accelerating);
     /// once v > 0x82 it also advances by v-0x78 (flies off right); v++ each tick; the effect ends when x > 320. Runs independently of the level-up lock.
@@ -496,12 +504,15 @@ final class ArenaScene: SKScene {
         if t == 20 {
             // EffectLevelUpLetter (exe 0x32350/0x323d0): 8 glyph sprites (ITEM17 frames 0x1bf..0x1c6) at x +0,10,20,30,40,55,65,75, screen y 40 of a 320-wide view. Motion: see stepBanner.
             let l = SKNode(); l.zPosition = 5000
-            for (k, dx) in [0, 10, 20, 30, 40, 55, 65, 75].enumerated() {   // ITEM17 frames 0x1bf.. = L E V E L U P !  (checked by rendering them)
-                let g = ActorNode(set: "ITEM17"); g.show(0x1bf + k); g.position = CGPoint(x: CGFloat(dx), y: 0); l.addChild(g)
+            for (k, dx) in [0, 10, 20, 30, 40, 55, 65, 75].enumerated() {   // ITEM17.PSP sprites 0x1bf.. = L E V E L U P !  (sprites, not NFS frames; drawn top-left at (x, 40))
+                guard let (tex, sz) = Library.partTexture(set: "ITEM17", index: 0x1bf + k) else { continue }
+                let g = SKSpriteNode(texture: tex, size: sz); g.anchorPoint = CGPoint(x: 0, y: 1); g.position = CGPoint(x: CGFloat(dx), y: 0); l.addChild(g)
             }
             cam.addChild(l); lvLabel = l
+            let gem = ActorNode(set: "ITEM17"); gem.position = CGPoint(x: px, y: py + 20); gem.zPosition = 4950; addChild(gem)
+            lvGem = gem; lvGemT = 0; lvGemBase = [1: 0x264, 2: 0x2f3, 3: 0x382, 4: 0x411][Int(level) ?? 1] ?? 0x4a0
             lvBannerX = -100; lvBannerV = 0
-            lvBannerTarget = min(240, max(10, 160 - 0x2e))   // exe: target = player screen x - 0x2e clamped to 10..240 (player centred in the 320 view -> 114)
+            lvBannerTarget = min(240, max(10, 160 + (px - cam.position.x) - 0x2e))   // exe: target = player screen x - 0x2e clamped to 10..240 (screen x in the 320 view)
         }
         if t > 35, t % 6 == 0 {
             let a = CGFloat((t % 48) / 6) * .pi / 4
@@ -734,7 +745,7 @@ final class ArenaScene: SKScene {
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
-        clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil
+        clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
         doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
@@ -946,7 +957,7 @@ final class ArenaScene: SKScene {
         if dialogActive { stepDialog(); return }
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
-        stepBanner()
+        stepBanner(); stepGemFX()
         if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
