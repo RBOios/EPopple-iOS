@@ -128,3 +128,9 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 
 ## v4.119 체크리스트
 - [ ] 부활하면 시작 위치 위쪽 화면 밖에서 캐릭터가 가속하며 떨어져 들어와 착지한 뒤에야 조작 가능하다.
+
+## v4.125 run jumps
+- Walk ~0.3 s then jump: short jump (low arc, ~78 px forward). Walk > ~0.3 s (17 ticks) then jump: long jump (high arc, ~132 px). Standing jump unchanged.
+- Run jumps cannot be steered in the air and do not move up/down on screen (only facing direction).
+- MAP001/MAP004 40-50 px pits (Heights ON): a short run is enough to clear them; check you land on the far side.
+- Report if the jump frames look wrong for FAN (frame offset +5 is a guess from the exe table base).
