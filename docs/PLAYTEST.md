@@ -91,3 +91,8 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 - Report: is (303,1550) reachable? Does the camera show the small room centred?
 
 (v4.101) The key-door spot in Stage 6 is reachable with Heights OFF (default). With Heights ON the cliff stops you - if you test that, report where you get stuck.
+
+## v4.106 체크리스트 (Megatron 워프 발판)
+- [ ] Stage 6(MAP006) 지도 (584~632, 1144~1160) 계단식 단상 맨 위에 오르면 "WARP -> Boss 4" 표시, 조작 잠김, 약 1.5초 뒤 검게 페이드 후 Boss 4 방으로 이동한다.
+- [ ] Boss 4 클리어 후 Stage 6 으로 돌아온다.
+- [ ] 단상 아랫단(1292 이하)에서는 발동하지 않는다.

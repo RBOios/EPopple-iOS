@@ -440,3 +440,38 @@ EXE 사실/데이터 확인:
 - 즉 워프는 "계단식 단상의 맨 윗단(1311)에 서면" 발동. 단상 중앙 부근이 보스4(Megatron) 쪽 워프 입구로 추정(이름에서의 추정, EXE 미확인).
 미확정: 도착 스테이지(워프 번호 → WarpStage 테이블 0x17c14는 BSS라 정적 해독 불가, 채우는 코드 필요), 발동 후 연출(state 0x4f 의 A_Warp 0x6e190).
 이번에도 포팅 안 함(도착지 미확정).
+
+## v4.105 — 워프 화면(playWarp) = 스테이지 선택 화면 (분석 전용, 코드 변경 없음)
+EXE 사실 (playWarp 0x484f0 선택 결과 분기 0x48c91~0x48d02, 점프 테이블 obj1+0x384d0):
+- 워프 화면은 WARP PCX 위에서 번호 1~6을 고르는 스테이지 선택 화면. 번호는 DS:0x7c10, 항목은 25바이트 단위 테이블(DS:0x7c14 + n*25; +0 = 활성 플래그, +9/+0xd = 화면 좌표, +0x11/+0x15 = 스프라이트/이미지 포인터). 커서(DS:0x5d72/0x5d76)는 0..0x140 × 0..0xc8 안에서 움직이고, 방향키로 번호 이동(활성 항목만; 예: 3번은 DS:0x7c5f, 2번은 0x7c46 플래그 확인), 확정 키(0x1c Enter / 0x39 Space)로 종료.
+- 번호 → 다음에 실행할 스테이지 로더(DS:0x6bdc 에 저장, DS:0x7aac = 2):
+  1 → loadStage1 (0x494d0), 2 → loadStage2 (0xa3110), 3 → loadStage3 (0x4a020), 4 → loadStage4 (0xb5a80), 5 → loadStage6 (0xca7d0), 6 → loadStage7 (0xe2c00).
+  (loadStage5 는 목록에 없음 = 번호 5가 Stage 6, 번호 6이 Stage 7.)
+- 팔레트도 번호별로 0x15~0x1a 6종. 화면 진입 시 1P/2P 플레이어 state(+0x42)=1 로 초기화(initWarp 0x483f0).
+- Megatron 발판(v4.103/104)은 이 화면으로 이어지는 입구: 발판에 서면 플레이어가 워프 state 0x4f 로 들어가고 플레이어 조작으로 위 6곳 중 한 곳을 고르는 것으로 보임(발판→playWarp 호출 경로는 A_Warp 0x6e190 해독 필요, 추정).
+미확정: 각 항목 활성 플래그를 채우는 코드(진행도 기반 추정), 번호→게임 내 Stage 코드 매핑(loadStageN 은 EXE 내 Stage N 로더; 포트의 MAP 코드와는 별도 대응 필요), A_Warp 연출. 포팅은 안 함.
+
+## v4.106 — Megatron 워프 발판 → Boss 4 (포팅)
+EXE 사실 (A_Warp 0x6e190): 워프 state 0x4f 진입 시 사운드 0x18, 프레임 0x7bd + 2t/3 로 사라지는 연출, 2t/3 > 0x39 (t≈88)에서 종료. 종료 때 플레이어 +0xa6 값으로 다음 스테이지 코드(DS:0x7ab8)가 정해짐: 0x34→1, 0x32→0x12, **0x64→0xd(13)**. Megatron 발판은 +0xa6=100 → 코드 13 = Boss4Stage(MAPBOSS4). 종료 후 플레이어 state=1, +0x128=0x4f.
+포트: MAP006에서 x 590~635, 맵 y 1145~1165, 바닥 높이 1311 위에 서면 88틱 워프 → MAPBOSS4 (arrivedFromCode 10). Boss 4 클리어 시 기존 bossNext(13→MAP006)로 복귀.
+추정(코드에 반영): 페이드(58~88틱 검은 페이드), 사운드 LEVELUP 대체, 도착 위치는 기존 Boss 4 시작점. 소멸 프레임 애니메이션과 사운드 0x18 은 미구현. Heights 설정과 무관하게 바닥 데이터로 판정.
+
+## v4.107 — 워프 카드 규칙과 워프 속성 셀 위치 (분석 전용, 코드 변경 없음)
+EXE 사실 (ItemSelectScreen::process2 0x88850~0x88934, A_Warp 0x6e190):
+- 선택 화면에서 아이템 종류 0x34 또는 0x32 를 사용하면, 플레이어가 서 있는 바닥 셀의 워프 속성(getAttrWarp = 셀 +6 바이트 >> 2)이 **1** 일 때만 발동: 플레이어 +0x41 = 0x4e(워프 시작 state), +0xa6 = 아이템 종류, +0x35 = 4. 그렇지 않으면 아무 일도 안 일어남(아이템 소모 없음; 0x34 는 사용 후 수량 처리 코드가 이어짐).
+- A_Warp 종료 시 다음 스테이지 코드: 0x34 → 1, 0x32 → 0x12(18), Megatron 발판(0x64) → 0xd(13). 0x34 = TelephoneCard(종류 0x34, MAP004 (1164,2226) 에 1장). 코드 1 은 워프 선택 화면(playWarp, v4.105)으로 추정(미확인), 코드 0x12 는 미해독.
+- 워프 속성 1 인 바닥 셀(8px 셀, 맵 좌표) — 카드 사용 지점: MAP000/001 x232~264 y1080~1088 (속성 2 가 x464~480 y1080~1088, 3 이 x160~176 y736~744, 5 가 x872~896 y968~976; MAP001 에는 4 가 x2768~2784 y992~1000), MAP002 x1376~1408 y992, MAP003 x752~784 y872, MAP004 x544~576 y1656, MAP006 x1240~1272 y1312~1320, MAP007 x24~56 y1104. 큰 값(8, 32, 60 등)은 같은 바이트의 다른 속성(Spark/Convey 등)과 겹치는 값으로 워프가 아님. MAP006 의 속성 63 셀(x288~312 y1552~1560) 은 Stage 6 문 자리(303,1550) 와 일치 → 문 트리거 셀일 가능성(추정).
+- 값 2~12 는 워프 선택 화면의 번호/도착 표식(해당 맵의 "도착 지점" 셀)으로 추정(미확인).
+포팅 보류: 선택 화면(ItemSelectScreen) UI 가 없어 카드 사용 입력을 만들 수 없음. 만들 경우 '워프 속성 1 셀 위에서 버튼' 같은 임시 입력이 필요(추정).
+
+## v4.108 — 스테이지 코드 → 로더 표 확정 (분석 전용, 코드 변경 없음)
+EXE 사실: 각 스테이지 루프가 끝날 때 DS:0x7ab8(다음 스테이지 코드)로 DS 테이블 0x32b0(4바이트 함수 포인터, obj2 직접 오프셋 + 0x10000)을 인덱싱해 DS:0x6bdc(다음 실행 함수)에 넣는다.
+코드 → 로더: 1 loadWarp(워프 선택 화면) · 2 loadStage0 (MAP000) · 3 loadStage1 (MAP001) · 4 loadStage2 (MAP002) · 5 loadBoss1Stage · 6 loadStage3 (MAP003) · 7 loadStage4 (MAP004) · 8 loadBoss3Stage · 9 loadBoss2Stage · 10 loadStage6 (MAP006) · 11 loadStage3Event · 12 loadStage7 (MAP007) · 13 loadBoss4Stage · 14 loadStageSpecial_Event · 15 loadBossOckStage · **18(0x12) loadSaveZone** · 20 Screenshot. (0, 16, 17, 19, 21~ 은 비어 있음.)
+따라서: 텔레폰 카드(0x34) → 코드 1 = 워프 선택 화면(v4.107 의 추정 확정), 아이템 0x32 → 코드 18 = **세이브 존**. 워프 선택 화면 번호 1~6 은 코드 3,4,6,7,10,12 = MAP001, MAP002, MAP003, MAP004, MAP006, MAP007 (MAP000 은 선택 불가). Stage 로더가 코드 1(워프)로 나갈 때 DS:0x7c10=1(선택 번호) 및 DS:0x7c2d=1(1번 항목 활성)을 쓰고, 코드 4 로 나갈 때도 0x7c2d=1 을 씀 → 항목 활성 플래그는 스테이지 진입/이탈 시 채워진다(추정: 도달한 스테이지가 선택 가능해짐).
+미확정: loadSaveZone(0xe5da0) 내용(FLOORE3? 세이브/컨티뉴 방), 활성 플래그 전체 규칙. 포팅 보류.
+
+## v4.109 — 세이브 존 = 저장/불러오기 화면 (분석 전용, 코드 변경 없음)
+EXE 사실 (loadSaveZone 0xe5da0, initSaveZone 0xe5f50, playSaveZone 0xe63d0, deleteSaveZone 0xe8430, loadSavedData 0xe9860, initSaveSlot 0xec140, loadSaveZoneBack 0xe97a0):
+- 코드 18(아이템 0x32 로 진입)은 맵 스테이지가 아니라 **저장 슬롯 화면**: 검은 페이드 → 배경(SaveZoneScreenPTR, FileMerg 로 읽은 PCX 데이터, 64000 바이트 한 화면 분량 검사 0xfa00) 로드 → 슬롯 5개에 대해 loadSavedData(슬롯, …) + initSaveSlot(슬롯) 을 호출해 슬롯 요약을 구성, 이후 playSaveZone 이 메뉴를 진행. 항목 수 비교(0x88b80 getNumberItem 결과 vs 8)로 보유 아이템 표시.
+- 이 화면의 불러오기가 이전에 해독한 `Player::setLoadData`(0x17b10)로 이어져 레벨/젬/아이템/열쇠를 복원하는 경로로 보임(추정 — 호출 연결은 playLoadScreen 쪽에서 확인됐음, 슬롯 UI 는 미확인).
+- 결론: 워프 카드(코드 1)와 달리 저장 화면은 게임플레이 규칙이 아니라 메뉴이므로 Arena 포팅 대상이 아님. 필요하면 나중에 iOS 용 간단한 저장/불러오기(UserDefaults) 로 대체 가능.

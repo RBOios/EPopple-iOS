@@ -410,10 +410,10 @@ final class ArenaScene: SKScene {
         }
     }
     // MARK: Stage 6 key door -> special room -> level up -> back (exe: ControlSpecialOpenDoor 0xF9ED0, playStage6 flag 0x7cf5 -> stage 14, ControlSpecialRoomEvent 0x116ed0)
-    private var doorT = 0, spclT = 0
+    private var doorT = 0, spclT = 0, warpT = 0
     private var spclReturn: CGPoint?
     private var spclOverlay: SKSpriteNode?
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 }
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 }
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -422,6 +422,18 @@ final class ArenaScene: SKScene {
         if doorT >= 190 {
             doorT = 0; arrivedFromCode = 10; carry = true
             stage = "MAPSPCL"; onStageChange?("MAPSPCL")
+        }
+    }
+    /// Megatron warp pad (exe ControlWarp_Megatron 0xFA130 + A_Warp 0x6E190): standing on floor height 1311 inside x 590..635, map y 1145..1165 starts the
+    /// warp state; A_Warp runs the dematerialise frames (0x7bd + 2t/3) until 2t/3 > 0x39 (~88 ticks) and sets next-stage code 0xd (= Boss 4, MAPBOSS4) since player +0xa6 = 100.
+    private func stepWarp() {
+        warpT += 1
+        invuln = max(invuln, 2)
+        if warpT == 2 { Sfx.play("LEVELUP") }                 // playSound(0x18): file not matched -> stand-in
+        if warpT > 58 { overlay(.black, CGFloat(warpT - 58) / 30) }   // fade length is a guess; the exe's frame animation is not drawn
+        if warpT >= 88 {
+            warpT = 0; arrivedFromCode = 10; carry = true
+            stage = "MAPBOSS4"; onStageChange?("MAPBOSS4")
         }
     }
     private func overlay(_ color: SKColor, _ alpha: CGFloat) {
@@ -655,6 +667,10 @@ final class ArenaScene: SKScene {
         if stage == "MAP006", specialKey > 0, doorT == 0, spclT == 0, jumpT < 0, abs(px - 303) < 40, abs(sceneY(py) - 1550) < 30 {
             specialKey -= 1; doorT = 1; spclReturn = CGPoint(x: px, y: py); onStatus?("SpecialKey used")   // ControlSpecialOpenDoor (0xF9E50): key door, players locked
         }
+        if stage == "MAP006", warpT == 0, doorT == 0, spclT == 0, levelUpT == 0, jumpT < 0, fallT < 0, px > 590, px < 635, let f = floorMap {
+            let my = Int(mapH - py)
+            if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpT = 1; onStatus?("WARP -> Boss 4") }
+        }
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
             guard let code = g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
@@ -702,7 +718,7 @@ final class ArenaScene: SKScene {
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil
-        doorT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil
+        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
@@ -913,7 +929,7 @@ final class ArenaScene: SKScene {
         if dialogActive { stepDialog(); return }
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
-        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
+        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
