@@ -1,9 +1,10 @@
-일렉트로닉 퍼블(Electronic Popple) iOS 리메이크 (v4.129)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.130)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.130은 아직 빌드·테스트 전입니다. 변경분: FAN Attack2 소리를 THROW1로 교체 (원작은 미로드 id 9라 점프 소리가 났음).
 v4.129는 아직 빌드·테스트 전입니다. 변경분: 워프 화면 에셋 export + 팩 포함, SFX exe ID 매핑 확정 + 호출 지점 수정(문·워프·FAN 사망·HQ·Piano 발소리) + 효과음 6개 추가, Piano/HighQuality/Motor 상태머신 포팅.
 
 ## 빌드 (GitHub Actions, 서명 없는 IPA)

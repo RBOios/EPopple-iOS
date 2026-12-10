@@ -954,6 +954,10 @@ final class ArenaScene: SKScene {
 
     private func startAttack(_ m: Int) {
         pstate = .attack(m, 0); queuedNext = false; hitThisAttack = []
+        // v4.130: exe FAN A_Attack2/A_Catch calls playSound(9), which is an unloaded slot -> sample-0 fallback (JUMPS1).
+        // Product decision (user, 2026-12-10): play THROW1 (id 8) instead, so FAN's 2nd combo swing does not make a jump sound.
+        // The port's combo chain is Attack1 (m=0) -> Attack2 (m=1) -> Attack3 (m=2); there is no separate Catch move in the port.
+        if character == "FAN", m == 1 { Sfx.playSound(8) }
         heatPending += 1                                         // every attack start adds 1 (A_Stand/A_Walk/A_Run)
     }
 
