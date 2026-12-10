@@ -5,7 +5,7 @@ import AVFoundation
 enum Bgm {
     static var enabled = true { didSet { if !enabled { stop() } } }
     /// exe cdPlay arguments per stage loop: playStage0/1 = 3, Stage2 = 4, Boss1 = 5, Stage3 = 6, Stage4 = 7, Boss2 = 12, Stage6 = 13, Boss4 = 14, Stage7 = 15, BossOck = 16.
-    /// Boss3 uses a variable (DS:0x6bb2, not resolved): 10 is a guess (Control2Boss3 itself plays 11).
+    /// Boss3 = 10 (initBoss3Stage 0xb8088 `mov dh,0xa` -> DS:0x6bb2); Control2Boss3 switches to 11 (not modelled). Stage3Event/SpecialEvent store track 1 = no music.
     static let stageTrack: [String: Int] = ["MAP000": 3, "MAP001": 3, "MAP002": 4, "MAPBOSS1": 5, "MAP003": 6, "MAP004": 7, "MAPBOSS3": 10,
                                             "MAPBOSS2": 12, "MAP006": 13, "MAPBOSS4": 14, "MAP007": 15, "MAPOCK": 16]
     private static var player: AVAudioPlayer?

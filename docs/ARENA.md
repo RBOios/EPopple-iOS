@@ -505,3 +505,25 @@ EXE: A_LevelUpStart 0x4b200~0x4b212 가 매 틱 플레이어 프레임(+0x15)을
 변환: ffmpeg 로 raw CD 섹터 → AAC 64 kbps 32 kHz (트랙당 0.05~1.9 MB, 합계 약 18 MB). 파일: Resources/Audio/BGM/t02~t17.m4a.
 포트: Bgm.swift (AVAudioPlayer, 스테이지 트랙 루프 / 레벨업 징글 1회), ArenaScene.syncBgm() (stage 변경·레벨업 종료 시), ArenaView 에 BGM 토글, 화면 이탈 시 정지. 평지 Arena 와 특수 방(MAPSPCL)은 무음. 징글이 없으면 기존 LEVELUP 효과음 사용.
 미구현/추정: EXE 의 특수 방·Ock 이벤트 트랙, 보스 전투 중 트랙 전환, 루프 지점(CD 는 끝에서 처음으로 단순 반복 가정), 인트로/엔딩 트랙 연결(타이틀 흐름 미포팅).
+
+## v4.115 — BGM 트랙 확정 (Boss3 = 10)
+EXE: 현재 트랙 변수 DS:0x6bb2 의 쓰기 지점 전부 확인. initBoss3Stage(0xb8088 `mov dh,0xa` → 0xb80ba)에서 10 이 저장되어 Boss3 = 10 **확정**(v4.114 의 추정 해소). Control2Boss3.process(0xb6ac5/0xb71d5)는 11 을 저장 → 보스3 특정 구간(후반 추정)에서 곡 전환. initStage3Event(0xccd04)·initStageSpecial_Event(0x11686d)는 트랙 1(= 데이터 트랙, 곧 음악 없음)을 저장 → 특수 방/Stage3 이벤트는 무음이라는 뜻으로 현재 포트(MAPSPCL 무음)와 일치.
+코드 변경은 주석뿐(Bgm.swift). 보스3 후반 트랙 11 전환 조건은 Control2Boss3 해독 필요(미포팅).
+
+## v4.116 — Control2Boss3 = 보스3 이벤트 연출, 트랙 11 의 정체
+EXE (process 0xb69f0, 관련 지점 0xb6a60~0xb6af0, 0xb7170~0xb7237): Control2Boss3 는 **보스가 아닌 연출 컨트롤러**. 진입 시 플레이어들을 state 1(대기)로 놓거나, 조건이 맞으면 플레이어 state(+0x41)를 0x56 으로 보내고 상태 함수 포인터(DS:0x7fb0/b4, 0x8168/6c)를 0x53370/0x53380, 0x538a0/0x538b0 로 교체, 이어서 cdStopPlay → 트랙 **11** 로 바꿔 재생(cdSeek(11, 위치) — 위치는 DS:0x8554 가 가리키는 객체의 두 필드 차이 ÷ 0x4b × DS:0x6be4 로 계산되는 재생 위치 동기화값). 즉 11번은 보스3 후반이 아니라 이벤트(대화/연출) 구간 음악으로 보이며 Arena 의 보스3 전투에는 필요 없음.
+따라서 v4.114~115 의 "보스3 후반 11 전환" 표현은 취소: Boss3 전투 = 10, 연출 구간 = 11(추정). 코드 변경 없음.
+
+## v4.117 — 구덩이 추락 = 사망 (CPU_DeadFall)
+EXE: A_Fall(0x69520 CPU / 0x735d0 FAN)은 매 틱 중력 하강 후 `canStandGround`(0x177d0)가 참이면 state 1(서기)로 착지하고, 거짓인 채로 화면 좌표(y − z + DS:0x7a64 − 뷰 기준)가 DS:0x7a3c(화면 아래 한계)를 넘으면 state **0x3d = CPU_DeadFall**(0x63690, 상태표 시뮬레이션으로 확인: 0x3d DeadFall, 0x3e DecideDead, 0x3f LevelUpStart)로 간다. A_DeadFall(0x6e650)은 첫 틱에 playSoundStereo, 30틱 경과 후 state 0x3e(DecideDead)로 → 남은 목숨에 따라 부활/게임 오버(또는 state 0x51), ItemSelectScreen::setDie 호출. 즉 값 1(구덩이) 바닥으로 600px 가까이 떨어지면 화면 밖으로 나가 **사망 처리**.
+포트(v4.85 의 "40틱 후 복귀" 추측 대체): fallT > 40 에서 pHP=0, .dead(기존 A_Dead 규칙: 목숨 -1 후 제자리 부활, 없으면 reset)로 처리하고 FALLDIE1(CPU)/FALLDIE2(FAN) 효과음 재생(어느 사운드 id 인지는 미매칭 → 이름 추측). 부활 위치는 v4.118 에서 EXE 규칙(생성 위치)으로 교정.
+영향: Heights ON 에서만 해당(구덩이 낙하는 Heights ON 한정).
+
+## v4.118 — 부활 위치 = 플레이어 생성 위치 (A_DecideDead)
+EXE: A_DecideDead (PlayerCPU 0x6e7e0): (+0x8a,+0x8e) 에 저장된 위치로 이동(2P 협동에서 상대가 살아 있으면 상대의 저장 위치를 복사), getZHeight 로 z 설정, 좌우 ±8 의 바닥 높이가 같고 Convey 속성이 없고 직전 행동(+0x128)이 0x42 면 그 행동으로 복귀, 아니면 state **0x41**(위에서 떨어져 들어오는 등장: 시작 z = 화면 위쪽 +30, DS:0x44b8 표로 −1,−2,…−35 가속 하강, canStandGround 가 참이면 state 1, +0x128=0x41, +0x13e=0xc8). +0x8a/+0x8e 의 쓰기는 플레이어 위치 초기화 함수(0x17a41, SDPosition 로 심볼 오표기) 하나뿐 → **스테이지/게이트 진입 때 만들어진 위치**가 부활 지점. 마지막 단단한 바닥이 아님.
+포트: reset() 이 정한 시작 위치를 spawnPoint 로 저장하고 A_Dead 부활 시 그 위치로 이동(바닥 높이 재계산). 구덩이 추락 사망(v4.117)도 같은 경로. 위에서 떨어지며 등장하는 연출과 +0x13e=0xc8(200, 용도 미확인 — 무적 시간일 수 있음)은 미구현(무적 60 유지).
+
+## v4.119 — 부활 등장 연출 (state 0x41)
+EXE A_DecideDead 0x6e8e4~0x6e91a, 0x6e950: 부활 때 z(+0x2d) = 플레이어 화면 y + 0x1e(30) → 화면 맨 위 바로 밖. 이후 매 틱 z += DS:0x44b8[+0x136++] (−1, −2, … −35, 이후 0) 로 가속 하강하며 canStandGround 가 참이 되면 state 1 로 착지. 이 동안 조작 없음.
+포트: dropZ = (카메라 위쪽 − 플레이어 y) + 30 에서 시작, 매 틱 1,2,3…(최대 35)씩 줄여 0 이 되면 착지. 중에는 입력/이동/공격 잠금(locked), 프레임은 기존 idle 프레임(EXE 의 state 0x41 전용 프레임은 미확인), 무적 유지.
+미확인: 0x41 상태의 프레임 번호, 착지 후 +0x13e = 200 의 의미(무적 60 그대로).

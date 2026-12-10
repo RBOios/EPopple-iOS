@@ -143,6 +143,8 @@ final class ArenaScene: SKScene {
     var heights = false { didSet { jumpT = -1; fallT = -1; pz = 0; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 } } }
     private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
     private var lastGood = CGPoint(x: 120, y: 110)
+    private var dropT = -1, dropZ: CGFloat = 0    // revive drop-in (state 0x41): z starts above the screen top, falls 1,2,3.. (cap 35) per tick until grounded
+    private var spawnPoint = CGPoint(x: 120, y: 110)    // exe Player +0x8a/+0x8e: the position the player was created at; A_DecideDead respawns there
     private var pHP = 50, maxHP = 50
     private var invuln = 0
     private var walkTick = 0
@@ -418,7 +420,7 @@ final class ArenaScene: SKScene {
     private var doorT = 0, spclT = 0, warpT = 0
     private var spclReturn: CGPoint?
     private var spclOverlay: SKSpriteNode?
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 }
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 }
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -752,7 +754,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
-        jumpT = -1; pz = 0; fallT = -1
+        dropT = -1; jumpT = -1; pz = 0; fallT = -1
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -764,6 +766,7 @@ final class ArenaScene: SKScene {
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
         } else { px = 120; py = 110 }
+        spawnPoint = CGPoint(x: px, y: py)
         enemies = []; bossClearTimer = 0
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
@@ -805,6 +808,10 @@ final class ArenaScene: SKScene {
         case .dead:
             if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
                 lives -= 1; pHP = maxHP; heatPending = -108; invuln = 60; pstate = .idle
+                // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
+                px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pz = 0
+                dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
+                if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             } else { reset() }
         default: break
         }
@@ -969,7 +976,8 @@ final class ArenaScene: SKScene {
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
         stepBanner(); stepGemFX()
-        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
+        if dropT >= 0 { dropT += 1; dropZ -= CGFloat(min(dropT, 35)); invuln = max(invuln, 2); if dropZ <= 0 { dropZ = 0; dropT = -1 } }
+        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
@@ -1144,8 +1152,9 @@ final class ArenaScene: SKScene {
         if air {
             if f.isReal(h) {
                 if descending, zAbs <= CGFloat(h) { zAbs = CGFloat(h); jumpT = -1; fallT = -1 }
-            } else if fallT > 40 {                                         // fell into a pit: back to the take-off point (guess; the exe handles the fall)
-                px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ; jumpT = -1; fallT = -1
+            } else if fallT > 40 {                                         // fell far below the map: A_Fall (0x69520) -> state 0x3d CPU_DeadFall = death (see ARENA.md v4.117)
+                jumpT = -1; fallT = -1
+                pHP = 0; pstate = .dead; invuln = 0; Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell")
             }
         } else if h == 1 { fallT = 0 }                                       // walked into a pit: start falling
         else if f.isReal(h) { if zAbs < CGFloat(h) { zAbs = CGFloat(h) }; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs }   // stepped up (<= 6); remember the last solid spot
@@ -1644,7 +1653,7 @@ final class ArenaScene: SKScene {
 
     private func refreshPlayer() {
         guard let c = chr else { return }
-        player.position = CGPoint(x: px, y: py + pz)
+        player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0))
         if inStage {
             let cx = mapW <= size.width ? mapW / 2 : max(size.width / 2, min(mapW - size.width / 2, px))     // small map (special room 336x240): centred
             let cy = mapH <= size.height ? mapH / 2 : max(size.height / 2, min(mapH - size.height / 2, py + 40))
