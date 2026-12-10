@@ -105,6 +105,8 @@ final class ArenaScene: SKScene {
         var dying = 0
         var s60 = 0, s64 = 0   // exe ctor speeds (+0x60, +0x64)
         var bs = 0, bt = 0     // MotorBoss approximate AI: state (0 idle, 1 show, 2 walk, 3 attack) and tick
+        var age = 0            // ticks since spawn (exe +0x10 object counter; Piano attack gate)
+        var hq8b = 0           // HighQuality +0x8b counter (state-1 timeouts)
         var fr: Int? = nil     // frame override
         var p2 = false         // Ock phase 2 (exe +0x84)
         var lockX: CGFloat = 0 // Diod dash target x
@@ -418,7 +420,8 @@ final class ArenaScene: SKScene {
     }
     /// processItemCreate: 33% a random item (cascade below), else gems worth the enemy's value.
     private func dropGems(_ i: Int) {
-        let g = Self.gemValue[enemies[i].kind] ?? 2, x = enemies[i].x, y = enemies[i].y
+        // Motor gem variant (ctor +0x53): MAP004's HP-100 variant drops 4 gems, the normal HP-147 one drops 6 (v4.129)
+        let g = enemies[i].kind == "Motor" && stage == "MAP004" ? 4 : (Self.gemValue[enemies[i].kind] ?? 2), x = enemies[i].x, y = enemies[i].y
         if Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(x, y); return }
         if g < 5 { addGem(x, y, g); return }
         addGem(x, y, 4)
@@ -447,7 +450,7 @@ final class ArenaScene: SKScene {
             guard g.age > 8, !playerDead, abs(g.x - px) < 16, abs(g.y - py) < 12 else { continue }   // pickable after 8 ticks (Gem +0x2c > 7), also while breaking (guess)
             gems += g.v; heatPending -= 10                                                              // each pickup: gauge +0x9a -= 10
             GameLog.log("GEM pickup v=\(g.v) total=\(gems)/\(Self.gemNeed[level] ?? 0) stage=\(stage.isEmpty ? "flat" : stage)", key: "gem")
-            Sfx.play("PICKITEM")
+            Sfx.playSound(40)   // exe: gem pickup -> PICKGEM (0x28); item pickup -> PICKITEM (0x27)
             g.node.removeFromParent(); gemDrops.remove(at: i)
         }
         if levelUpT == 0, jumpT < 0, fallT < 0, case .idle = pstate, let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
@@ -464,7 +467,7 @@ final class ArenaScene: SKScene {
     private func stepDoor() {
         doorT += 1
         invuln = max(invuln, 2)
-        if doorT == 101 { Sfx.play("LEVELUP") }       // playSound(0x42): which file that is was not matched -> stand-in
+        if doorT == 101 { Sfx.playSound(66, stage: stage) }   // exe playSound(0x42) = door sound: IRONDOOR on MAP004, SPDOOR on MAP006 (this door is MAP006 -> SPDOOR)
         if doorT >= 190 {
             doorT = 0; arrivedFromCode = 10; carry = true
             stage = "MAPSPCL"; onStageChange?("MAPSPCL")
@@ -476,7 +479,7 @@ final class ArenaScene: SKScene {
     private func stepWarp() {
         warpT += 1
         invuln = max(invuln, 2)
-        if warpT == 2 { Sfx.play("LEVELUP") }                 // playSound(0x18): file not matched -> stand-in
+        if warpT == 2 { Sfx.playSound(0x18) }             // exe A_Warp playSound(0x18) = WARPST (0x6E1A3 CPU / 0x78543 FAN)
         if warpT > 58 { overlay(.black, CGFloat(warpT - 58) / 30) }   // fade length is a guess; the exe's frame animation is not drawn
         if warpT >= 88 {
             warpT = 0; arrivedFromCode = 10; carry = true
@@ -585,7 +588,7 @@ final class ArenaScene: SKScene {
                 ring.position = p; ring.zPosition = 4900; addChild(ring)
                 ring.run(.sequence([.group([.scale(to: 3, duration: 0.3), .fadeOut(withDuration: 0.3)]), .removeFromParent()]))
             }
-            Sfx.play("ENEMYDIE")
+            // no sound here: the exe's A_LevelUpStart plays no WAV (SBSTOP at the start, SBPLAY at the end; the EffectEnemyDie burst is silent)
         }
         if t >= 154 {
             let from = level
@@ -602,7 +605,8 @@ final class ArenaScene: SKScene {
     private var specialKey = 0, cards = 0
     private func breakRock(_ i: Int) {
         rocks[i].brk = 0
-        if stage == "MAP004" { specialKey += 1; Sfx.play("LEVELUP"); onStatus?("SpecialKey \(specialKey)"); GameLog.log("ITEM SpecialKey rock-grant stage=MAP004 keys=\(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item
+        Sfx.playSound(64)   // exe: rock break -> ROCKBREK (0x40, Rock/BigRock.process)
+        if stage == "MAP004" { specialKey += 1; Sfx.playSound(35); onStatus?("SpecialKey \(specialKey)"); GameLog.log("ITEM SpecialKey rock-grant stage=MAP004 keys=\(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item; key pickup -> ITEMSELC (0x23, processItemKey)
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
     /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
@@ -743,7 +747,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "TelephoneCard" { cards += 1 }
             else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)") }
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
-            Sfx.play(it.cls == "ItemBonus" ? "LEVELUP" : "PICKITEM")
+            Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
             it.node?.removeFromParent(); items.remove(at: i)
         }
     }
@@ -881,7 +885,7 @@ final class ArenaScene: SKScene {
 
     func jumpPressed() {
         if dialogActive || bossWalk || locked { return }
-        if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; jumpRun = hypot(move.dx, move.dy) > 0.5; jumpKind = jumpRun ? (runT >= 17 ? 2 : 1) : 0; jumpLen = [32, 31, 39][jumpKind]; jumpDirX = player.facingLeft ? -1 : 1; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.play("JUMPS1") }
+        if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; jumpRun = hypot(move.dx, move.dy) > 0.5; jumpKind = jumpRun ? (runT >= 17 ? 2 : 1) : 0; jumpLen = [32, 31, 39][jumpKind]; jumpDirX = player.facingLeft ? -1 : 1; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.playSound(character == "FAN" ? (jumpRun ? 3 : 2) : (jumpRun ? 1 : 0)) }   // exe takeoff sound is played by the current action: A_Stand/A_Walk -> 0 JUMPS1 (CPU) / 2 JUMPS2 (FAN), A_Run/A_RunFast -> 1 JUMPR1 / 3 JUMPR2; the port has no walk/run speed distinction at takeoff, so jumpRun stands in for "run"
     }
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
@@ -890,7 +894,7 @@ final class ArenaScene: SKScene {
         if locked { return }
         guard case .idle = pstate, let ua = Self.useAnim[character], k < ua.count, (k == 0 ? bombs : (k == 1 ? mines : rockets)) > 0 else { return }
         pstate = .item(k, 0)
-        Sfx.play(k == 2 ? "ROCKET" : "BOMBTHR1")
+        Sfx.play(k == 2 ? "ROCKET" : (character == "FAN" ? "BOMBTHR2" : "BOMBTHR1"))   // exe: bomb throw CPU 0x12 BOMBTHR1 (A_ThrowBomb 0x6D65F) / FAN 0x13 BOMBTHR2 (0x779FF); rocket 0x1A both
     }
 
     /// Bomb: damage 16 to enemies within dx<40, depth<20 (ItemBomb.scanAttack). Mine: damage 12 within dx<20, depth<10 (ItemMine1.scanStepOn).
@@ -904,6 +908,12 @@ final class ArenaScene: SKScene {
             _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: type, rng: &rng)
             enemies[i].state = st
             enemies[i].stun = 10
+            // HighQuality setAttacked (0x2ADC0) + tail: bomb/mine damage (attack types 0x4C/0x4D) also sends a surviving
+            // HQ to the shield state 0x19 (95 ticks). No player stagger here: the exe's forced-stagger branch covers the
+            // melee setAttacked path (see applyPlayerHits), not the 0x4B..0x4E branch.
+            if enemies[i].kind == "HighQuality" && st.hp > 0 {
+                enemies[i].bs = 0x19; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].fr = 140
+            }
             enemies[i].node.flash()
             if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
         }
@@ -1326,9 +1336,15 @@ final class ArenaScene: SKScene {
             _ = Combat.hit(enemy: e.kind, state: &st, damage: dmg, attackType: mv.attackType, rng: &rng)
             enemies[i].state = st
             enemies[i].stun = 10
+            // HighQuality setAttacked (0x2ADC0) + tail: a surviving hit sends HQ to the shield state 0x19 (95 ticks)
+            // and forces the player into the hurt state (exe +0x41=0x0D) with no HP damage. Stun is cleared so the shield starts at once.
+            if e.kind == "HighQuality" && st.hp > 0 {
+                enemies[i].bs = 0x19; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].fr = 140
+                hurtPlayer(0)
+            }
             enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
-            if st.hp > 0 { Sfx.play(dmg < 8 ? "HITS" : (dmg < 16 ? "HITM" : "HITB")) }   // guess: S/M/B = small/medium/big hit
+            if st.hp > 0 { Sfx.play(dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB")) }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
             if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
         }
     }
@@ -1386,7 +1402,8 @@ final class ArenaScene: SKScene {
             }
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
-            if enemies[i].kind == "Piano" && enemies[i].bs >= 1 { stepPianoAttack(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Piano" { stepPiano(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "HighQuality" { stepHighQuality(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Monitor" && enemies[i].bs == 1 { stepMonitorAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Diod" { if stepDiodLunge(i, dx: dx, dy: dy) { continue } }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
@@ -1403,8 +1420,6 @@ final class ArenaScene: SKScene {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
             } else if Self.simpleAttack[enemies[i].kind] != nil {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
-            } else if enemies[i].kind == "Piano" {
-                if enemies[i].cooldown == 0 { enemies[i].bs = Int.random(in: 1...3, using: &rng); enemies[i].bt = 0 }
             } else if enemies[i].kind == "Monitor" {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
             } else if enemies[i].kind == "Diod" {
@@ -1430,6 +1445,13 @@ final class ArenaScene: SKScene {
         }
     }
 
+    /// Motor HP variant (Motor ctor 0xB0A00, docs/ENEMIES.md, v4.129): variant flag 0 -> HP 147 / gems 6 (MAP003, normal),
+    /// flag 1 -> HP 100 / gems 4 (MAP004). Other kinds use the config's first HP value.
+    private static func spawnHP(kind: String, stage: String, k: EnemyKind) -> Int {
+        if kind == "Motor" { return stage == "MAP004" ? 100 : 147 }
+        return k.hp.first ?? 1
+    }
+
     /// Spawns stage enemies (positions from the exe's spawn list) when the player comes near.
     private func stageSpawn() {
         guard let cfg = cfg else { return }
@@ -1449,7 +1471,7 @@ final class ArenaScene: SKScene {
             let node = ActorNode(set: k.set)
             addChild(node)
             nextID += 1
-            enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: p.x, y: p.y, strong: false))
+            enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
             let sv = speeds(p.cls, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
         }
         pending.removeAll { $0.t <= 0 }
@@ -1460,7 +1482,7 @@ final class ArenaScene: SKScene {
             let node = ActorNode(set: k.set)
             addChild(node)
             nextID += 1
-            enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: s.x, y: s.y, strong: false))
+            enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: s.cls, stage: stage, k: k)), x: s.x, y: s.y, strong: false))
             let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
         }
     }
@@ -1522,27 +1544,123 @@ final class ArenaScene: SKScene {
         if t > 89 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 60 }
     }
 
-    /// Piano attacks (Piano.process, docs/ENEMIES.md). bs 1 = state 0x14: frame 406+t, t<=26, hit while 411 < frame < 422 (8 damage);
-    /// bs 2 = state 0x15: frame 435+t, t<=51, 12 damage while 440 < frame < 448 or 455 < frame < 467 (in the exe it also lunges);
-    /// bs 3 = state 0x16: frame 489+t, t<=109, 12 damage while 524 < frame < 585.
-    /// Which attack is chosen, the trigger distance, the rest time and the hit box (|dx|<80, |dy|<14) are guesses.
+    /// Piano attack states (Piano.process, docs/ENEMIES.md). bs is the exe state: 0x14 = frame 406+t, t<=26, hit while 411 < frame < 422 (8 damage);
+    /// 0x15 = frame 435+t, t<=51, 12 damage while 440 < frame < 448 or 455 < frame < 467 (lunges with the per-frame x velocity);
+    /// 0x16 = frame 489+t, t<=109, 12 damage while 524 < frame < 585. All three end in the chase state 0x1E (v4.129).
     private func stepPianoAttack(_ i: Int, dx: CGFloat, dy: CGFloat) {
         enemies[i].bt += 1
         let t = enemies[i].bt
-        let (base, lastT): (Int, Int) = enemies[i].bs == 1 ? (406, 26) : (enemies[i].bs == 2 ? (435, 51) : (489, 109))
+        let (base, lastT): (Int, Int) = enemies[i].bs == 0x14 ? (406, 26) : (enemies[i].bs == 0x15 ? (435, 51) : (489, 109))
         let f = base + t
         enemies[i].fr = f
         if t == 1 { enemies[i].node.facingLeft = dx < 0 }
         lunge(i, frame: f)
         var dmg = 0
         switch enemies[i].bs {
-        case 1: if f > 411 && f < 422 { dmg = 8 }
-        case 2: if (f > 440 && f < 448) || (f > 455 && f < 467) { dmg = 12 }
+        case 0x14: if f > 411 && f < 422 { dmg = 8 }
+        case 0x15: if (f > 440 && f < 448) || (f > 455 && f < 467) { dmg = 12 }
         default: if f > 524 && f < 585 { dmg = 12 }
         }
         // the exe flags the attack as having hit (+0x85) so that a swing lands once; mimic that with the player's invulnerability frames
         if dmg > 0 && abs(dx) < 80 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(dmg) }
-        if t > lastT { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 60 }
+        if t > lastT { enemies[i].bs = 0x1E; enemies[i].bt = 0; enemies[i].fr = nil }
+    }
+
+    /// Piano state machine (Piano.process 0xDC770, docs/ENEMIES.md, v4.129). bs is the exe state: 1 idle, 0x10 show,
+    /// 0x1E chase, 0x1F fast return, 0x14/0x15/0x16 attacks. No random choice, no cooldown: the attack gate runs only
+    /// when age (+0x10, ticks since spawn) is a multiple of 35, and the distance band picks the attack (|dy|<=4 required;
+    /// |dx|<50 -> 0x14, 50..59 with age%70==0 -> 0x16, 60..109 -> 0x15). Attacks return to the chase state 0x1E.
+    /// States 4 (jump) and 0x0D (fall) are skipped: the port has no terrain height for enemies.
+    private func stepPiano(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        if enemies[i].bs == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+        enemies[i].age += 1
+        let age = enemies[i].age
+        enemies[i].node.facingLeft = dx < 0
+        switch enemies[i].bs {
+        case 0x14, 0x15, 0x16:
+            stepPianoAttack(i, dx: dx, dy: dy)
+            return
+        case 0x10:
+            enemies[i].bt += 1
+            enemies[i].fr = 25 + enemies[i].bt % 246
+            // exe footstep sounds (Piano.process 0xDC770, playSoundStereo): frame 126/186/203 -> 74 (PIANO2), 143/154/167 -> 73 (PIANO1)
+            switch enemies[i].fr {
+            case 126, 186, 203: Sfx.playSound(74)
+            case 143, 154, 167: Sfx.playSound(73)
+            default: break
+            }
+            if enemies[i].bt > 244 { enemies[i].bs = 1; enemies[i].bt = 0 }
+        case 0x1E:
+            enemies[i].fr = age % 24
+            let vx = CGFloat(enemies[i].s60) / 256, vy = CGFloat(enemies[i].s64) / 256   // exe x1, not the generic x4/x2
+            let nx = enemies[i].x + (abs(dx) > 10 ? (dx > 0 ? vx : -vx) : 0)
+            let ny = enemies[i].y + (abs(dy) > 1 ? (dy > 0 ? vy : -vy) : 0)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+            if abs(dx) > 200 { enemies[i].bs = 0x1F; enemies[i].bt = 0 }
+            else if age % 700 == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+        case 0x1F:
+            enemies[i].fr = 321 + age % 22
+            let vx = CGFloat(enemies[i].s60) * 3 / 256, vy = CGFloat(enemies[i].s64) / 256
+            let nx = enemies[i].x + (abs(dx) > 5 ? (dx > 0 ? vx : -vx) : 0)
+            let ny = enemies[i].y + (abs(dy) > 5 ? (dy > 0 ? vy : -vy) : 0)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+            if abs(dx) < 60 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        default: // state 1 (idle): frame 272+t%48
+            enemies[i].bt += 1
+            enemies[i].fr = 272 + enemies[i].bt % 48
+            if age % 500 == 100 { enemies[i].bs = 0x10; enemies[i].bt = 0 }
+            else if age % 300 == 200 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        }
+        // attack gate (states 1/0x10/0x1E, only on age%35==0 ticks)
+        guard (enemies[i].bs == 1 || enemies[i].bs == 0x10 || enemies[i].bs == 0x1E), age % 35 == 0, abs(dy) <= 4, !playerDead else { return }
+        let adx = abs(dx)
+        if adx < 50 { enemies[i].bs = 0x14; enemies[i].bt = 0 }
+        else if adx < 60 && age % 70 == 0 { enemies[i].bs = 0x16; enemies[i].bt = 0 }
+        else if adx < 110 { enemies[i].bs = 0x15; enemies[i].bt = 0 }
+    }
+
+    /// HighQuality state machine (process$:HighQuality 0x2A170, docs/ENEMIES.md, v4.129). bs is the exe state.
+    /// No scanAttack exists: the only damage is attack state 0x14 at t==5 (4 damage, once, box |dx|<55, |dy|<20).
+    /// States 1/2/0x1E are stationary waits (frames from the ActEnemy tables in docs/analysis/tables_by_class.json,
+    /// all identity tables, so frame = base + t: STAND 0..97, STAND2 240..279, SHIELD1 140..236). The +0x35=4 states
+    /// (0x0A..0x0F) are hit-reaction animations the player cannot reach, so they are not implemented. State 0x19 is the
+    /// shield the player triggers by hitting HQ (see applyPlayerHits). State 0x22 (runaway) has an unknown trigger.
+    private func stepHighQuality(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        if enemies[i].bs == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+        enemies[i].node.facingLeft = dx < 0
+        let near = abs(dx) < 65 && abs(dy) < 20
+        switch enemies[i].bs {
+        case 1:
+            enemies[i].bt += 1
+            enemies[i].fr = enemies[i].bt
+            if near { enemies[i].bs = 0x14; enemies[i].bt = 0 }
+            else if enemies[i].bt > 96 { enemies[i].hq8b += 1; enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        case 2:
+            enemies[i].bt += 1
+            enemies[i].fr = 240 + enemies[i].bt
+            if near { enemies[i].bs = 0x14; enemies[i].bt = 0 }
+            else if enemies[i].bt > 38 { enemies[i].hq8b = 0; enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        case 0x1E:
+            enemies[i].bt += 1
+            enemies[i].fr = 30
+            if near { enemies[i].bs = 0x14; enemies[i].bt = 0 }
+            else if enemies[i].bt > 30 { enemies[i].bs = enemies[i].hq8b > 5 ? 2 : 1; enemies[i].bt = 0 }
+        case 0x14:
+            enemies[i].bt += 1
+            let t = enemies[i].bt
+            enemies[i].fr = 100 + t
+            if t == 1 { Sfx.playSound(44) }   // exe t==0: playSound(44) = HQSWORD (0x2A3E3; t==1 here is the first attack tick)
+            if t == 5 && abs(dx) < 55 && abs(dy) < 20 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(4) }
+            if t > 36 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        case 0x19:
+            enemies[i].bt += 1
+            enemies[i].fr = 140 + enemies[i].bt
+            if enemies[i].bt > 95 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        default:
+            enemies[i].bs = 0x1E; enemies[i].bt = 0
+        }
     }
 
     /// Single-attack enemies (docs/ENEMIES.md): frame = base + t for t in 0..<len, the scan is live while the exe's per-tick
@@ -1775,7 +1893,7 @@ final class ArenaScene: SKScene {
         if godTimer > 0 { return }
         pHP -= dmg; invuln = 40
         player.flash()
-        if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play("DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=hit dmg=\(dmg) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage.isEmpty ? "flat" : stage)") } else { pstate = .hurt(0); Sfx.play("HITH") }
+        if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=hit dmg=\(dmg) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage.isEmpty ? "flat" : stage)") } else { pstate = .hurt(0); Sfx.play("HITH") }
     }
 
     private func spawn() {
