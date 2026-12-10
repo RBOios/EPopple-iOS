@@ -475,3 +475,9 @@ EXE 사실 (loadSaveZone 0xe5da0, initSaveZone 0xe5f50, playSaveZone 0xe63d0, de
 - 코드 18(아이템 0x32 로 진입)은 맵 스테이지가 아니라 **저장 슬롯 화면**: 검은 페이드 → 배경(SaveZoneScreenPTR, FileMerg 로 읽은 PCX 데이터, 64000 바이트 한 화면 분량 검사 0xfa00) 로드 → 슬롯 5개에 대해 loadSavedData(슬롯, …) + initSaveSlot(슬롯) 을 호출해 슬롯 요약을 구성, 이후 playSaveZone 이 메뉴를 진행. 항목 수 비교(0x88b80 getNumberItem 결과 vs 8)로 보유 아이템 표시.
 - 이 화면의 불러오기가 이전에 해독한 `Player::setLoadData`(0x17b10)로 이어져 레벨/젬/아이템/열쇠를 복원하는 경로로 보임(추정 — 호출 연결은 playLoadScreen 쪽에서 확인됐음, 슬롯 UI 는 미확인).
 - 결론: 워프 카드(코드 1)와 달리 저장 화면은 게임플레이 규칙이 아니라 메뉴이므로 Arena 포팅 대상이 아님. 필요하면 나중에 iOS 용 간단한 저장/불러오기(UserDefaults) 로 대체 가능.
+
+## v4.110 — EffectLevelUpLetter / EffectLevelUpGem 규칙 (포팅: 글자 이동)
+EXE 사실:
+- EffectLevelUpLetter ctor 0x32350(x,y) / process 0x323d0 / show 0x32410: x 는 -100 에서 시작, 목표 x = (인자 x − 0x2e)를 10..240 으로 제한, y 는 화면 고정 40. process: x < 목표인 동안 매 틱 x += v (v = +0x10 틱 카운터, 0부터 1씩 증가 → 가속), v > 0x82 이면 추가로 x += v − 0x78 (오른쪽으로 날아감), x > 320 이 되면 종료. show: 글자 스프라이트 8개(putFixedSprite2, 세트 4, 프레임 0x1bf~0x1c6)를 x +0,10,20,30,40,55,65,75 에 y=40 으로 그림 (5글자 + 간격 + 3글자 → "LEVEL" "UP!" 로 추정).
+- EffectLevelUpGem ctor 0x324e0(x,y,z,level): 레벨 1/2/3/4/그 외에 따라 ItemFrame 시작 프레임 0x264/0x2f3/0x382/0x411/0x4a0 (각 0x8f 프레임 간격), process 는 프레임 = 시작 + 2t/3 로 재생하다 2t/3 > 0x8d(141) 에서 종료, showItemFrame(x, y−?, 프레임)로 그림. 즉 레벨별 보석 회전 애니메이션 141프레임 ≈ 212틱.
+포트(ArenaScene): 글자 라벨이 위 이동 규칙대로 화면 상단 y 40 에서 왼쪽 밖(-100)에서 가속해 들어와 목표(320 뷰 기준 114)에 멈췄다가 v > 130 에서 오른쪽으로 날아가 사라짐. 라벨은 레벨업 잠금과 별개로 계속 진행. 글자 스프라이트(세트 4)는 해독 안 됨 → Menlo 글꼴 대체, 보석 애니메이션(ItemFrame 0x264.. 은 리소스에 없음) 미구현. 목표 x 는 플레이어 화면 x 를 160(중앙)으로 가정한 값.

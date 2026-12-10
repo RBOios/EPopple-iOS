@@ -460,6 +460,18 @@ final class ArenaScene: SKScene {
     // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
     private var levelUpT = 0
     private var lvLabel: SKLabelNode?
+    private var lvBannerX: CGFloat = 0, lvBannerV = 0, lvBannerTarget: CGFloat = 114
+    /// Banner motion (exe EffectLevelUpLetter::process 0x323d0): x starts at -100; while x < target it advances by the tick counter v (accelerating);
+    /// once v > 0x82 it also advances by v-0x78 (flies off right); v++ each tick; the effect ends when x > 320. Runs independently of the level-up lock.
+    private func stepBanner() {
+        guard let l = lvLabel else { return }
+        if lvBannerX < lvBannerTarget { lvBannerX += CGFloat(lvBannerV) }
+        if lvBannerV > 0x82 { lvBannerX += CGFloat(lvBannerV - 0x78) }
+        lvBannerV += 1
+        if lvBannerX > 320 { l.removeFromParent(); lvLabel = nil; return }
+        let ox = (size.width - 320) / 2                  // the exe view is 320 wide; centre it in ours
+        l.position = CGPoint(x: lvBannerX + ox - size.width / 2, y: size.height / 2 - 40 - (size.height - 240) / 2)
+    }
     private static let fxClips: [EffectClip] = Library.effects()
     /// One-shot effect clip from Resources/Effects at a scene position with the clip's own frame times. Returns false when the clip is missing.
     @discardableResult
@@ -482,9 +494,13 @@ final class ArenaScene: SKScene {
         invuln = max(invuln, 2)
         let t = levelUpT
         if t == 20 {
-            let l = SKLabelNode(text: "LEVEL UP!"); l.fontName = "Menlo-Bold"; l.fontSize = 14; l.fontColor = .yellow
-            l.position = CGPoint(x: px, y: py + 64); l.zPosition = 5000; addChild(l); lvLabel = l
-            l.run(.repeatForever(.sequence([.moveBy(x: 0, y: 3, duration: 0.15), .moveBy(x: 0, y: -3, duration: 0.15)])))
+            // EffectLevelUpLetter (exe 0x32350/0x323d0): 8 glyph sprites (frames 0x1bf..0x1c6) at x +0,10,20,30,40,55,65,75, screen y 40 of a 320-wide view; the glyph art is
+            // not decoded, so a monospaced label stands in. Motion below is exact (see stepBanner).
+            let l = SKLabelNode(text: "LEVEL UP!"); l.fontName = "Menlo-Bold"; l.fontSize = 16; l.fontColor = .yellow   // Menlo advance 0.6 em ~ the exe glyph pitch of 10 px
+            l.horizontalAlignmentMode = .left; l.verticalAlignmentMode = .center
+            l.zPosition = 5000; cam.addChild(l); lvLabel = l
+            lvBannerX = -100; lvBannerV = 0
+            lvBannerTarget = min(240, max(10, 160 - 0x2e))   // exe: target = player screen x - 0x2e clamped to 10..240 (player centred in the 320 view -> 114)
         }
         if t > 35, t % 6 == 0 {
             let a = CGFloat((t % 48) / 6) * .pi / 4
@@ -497,7 +513,7 @@ final class ArenaScene: SKScene {
             Sfx.play("ENEMYDIE")
         }
         if t >= 154 {
-            levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil
+            levelUpT = 0
             if let n = Int(level), n < 5 { level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) }
             invuln = max(invuln, 60)
         }
@@ -929,6 +945,7 @@ final class ArenaScene: SKScene {
         if dialogActive { stepDialog(); return }
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
+        stepBanner()
         if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
