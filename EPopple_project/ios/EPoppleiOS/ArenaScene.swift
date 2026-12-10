@@ -459,7 +459,7 @@ final class ArenaScene: SKScene {
     // MARK: level-up animation (A_LevelUpStart of Level1 0x4b150: timer +0x43; Letter+Gem effects at tick 20, EnemyDie bursts every 6 ticks
     // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
     private var levelUpT = 0
-    private var lvLabel: SKLabelNode?
+    private var lvLabel: SKNode?
     private var lvBannerX: CGFloat = 0, lvBannerV = 0, lvBannerTarget: CGFloat = 114
     /// Banner motion (exe EffectLevelUpLetter::process 0x323d0): x starts at -100; while x < target it advances by the tick counter v (accelerating);
     /// once v > 0x82 it also advances by v-0x78 (flies off right); v++ each tick; the effect ends when x > 320. Runs independently of the level-up lock.
@@ -494,11 +494,12 @@ final class ArenaScene: SKScene {
         invuln = max(invuln, 2)
         let t = levelUpT
         if t == 20 {
-            // EffectLevelUpLetter (exe 0x32350/0x323d0): 8 glyph sprites (frames 0x1bf..0x1c6) at x +0,10,20,30,40,55,65,75, screen y 40 of a 320-wide view; the glyph art is
-            // not decoded, so a monospaced label stands in. Motion below is exact (see stepBanner).
-            let l = SKLabelNode(text: "LEVEL UP!"); l.fontName = "Menlo-Bold"; l.fontSize = 16; l.fontColor = .yellow   // Menlo advance 0.6 em ~ the exe glyph pitch of 10 px
-            l.horizontalAlignmentMode = .left; l.verticalAlignmentMode = .center
-            l.zPosition = 5000; cam.addChild(l); lvLabel = l
+            // EffectLevelUpLetter (exe 0x32350/0x323d0): 8 glyph sprites (ITEM17 frames 0x1bf..0x1c6) at x +0,10,20,30,40,55,65,75, screen y 40 of a 320-wide view. Motion: see stepBanner.
+            let l = SKNode(); l.zPosition = 5000
+            for (k, dx) in [0, 10, 20, 30, 40, 55, 65, 75].enumerated() {   // ITEM17 frames 0x1bf.. = L E V E L U P !  (checked by rendering them)
+                let g = ActorNode(set: "ITEM17"); g.show(0x1bf + k); g.position = CGPoint(x: CGFloat(dx), y: 0); l.addChild(g)
+            }
+            cam.addChild(l); lvLabel = l
             lvBannerX = -100; lvBannerV = 0
             lvBannerTarget = min(240, max(10, 160 - 0x2e))   // exe: target = player screen x - 0x2e clamped to 10..240 (player centred in the 320 view -> 114)
         }

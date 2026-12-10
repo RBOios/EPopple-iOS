@@ -100,3 +100,6 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 ## v4.110 체크리스트 (레벨업 글자 이동)
 - [ ] 레벨업 시 LEVEL UP! 글자가 화면 위쪽 왼쪽 밖에서 가속해 들어와 중앙 왼쪽쯤에 멈추고, 레벨업 후반에 오른쪽으로 날아가 사라진다.
 - [ ] 글자는 플레이어를 따라다니지 않고 화면에 고정이다.
+
+## v4.111 체크리스트
+- [ ] 레벨업 글자가 노란 글꼴이 아니라 게임의 실제 "LEVEL UP!" 그림 글자로 보이고, 글자 간격이 고르다(LEVEL 과 UP! 사이는 조금 더 넓다).
