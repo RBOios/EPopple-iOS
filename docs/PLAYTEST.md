@@ -55,7 +55,7 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 | v4.77 CaveGate | 동굴 문(744,864) 앞 x 744–784 / y 880–900 에서 60틱 서 있으면 Boss 3, 클리어 후 Stage 4 (764,900) 복귀 |
 | v4.78 SpecialKey | Stage 4 바위를 부수면 HUD "KEY1" (임시 표시) |
 | v4.79 TelephoneCard | Stage 4 (1164,2226) 카드 애니메이션, 습득 시 "CARD1" |
-| 미해결 | SunkBlock(프레임 번호 396/605/668/747 이 BACKST4 109프레임 밖 — 전역 프레임 테이블 미해독), 바닥 높이 차, 추락 데미지, SpecialKey 스프라이트 |
+| 미해결 | ~~SunkBlock(프레임 번호 396/605/668/747 이 BACKST4 109프레임 밖 — 전역 프레임 테이블 미해독), 바닥 높이 차, 추락 데미지, SpecialKey 스프라이트~~ — v4.127에서 해소: 396/605/668/747은 프레임이 아니라 높이(hi)였고, 진짜 프레임은 MAP004=13, MAP007=109(PSP 스프라이트 인덱스). SpecialKey는 ITEM17 프레임 1491/1505/1519/1533/1547에 있음. 남은 미해결: 바닥 높이 차, 추락 데미지 |
 
 ## v4.80–v4.84 체크리스트
 | 버전 | 확인할 것 |
@@ -134,3 +134,13 @@ Attack spam should now tire the player: with 3-hit combos each combo adds about 
 - Run jumps cannot be steered in the air and do not move up/down on screen (only facing direction).
 - MAP001/MAP004 40-50 px pits (Heights ON): a short run is enough to clear them; check you land on the far side.
 - Report if the jump frames look wrong for FAN (frame offset +5 is a guess from the exe table base).
+
+## v4.127 체크리스트 (원작대로 레벨업 / SpecialKey·보석 그림 / 발판·블록 그리기)
+- [ ] 첫 젬 레벨업: 새 게임 Lv1에서 젬 50개를 모으면 레벨업 연출 뒤 레벨이 **Sp**가 된다 (예전처럼 Lv2가 되면 안 됨). Sp가 된 뒤에는 젬을 아무리 먹어도 다시 레벨업하지 않는다.
+- [ ] 스페셜 룸 안 레벨업: MAP004 바위에서 열쇠를 얻어 MAP006 문(303,1550)으로 들어가면, 방 안 레벨업 뒤에도 **Sp**가 된다. 방을 나온 뒤 Stage 6으로 돌아온다.
+- [ ] 방 완료 뒤 젬 레벨업 (2P 전용, 도달이 까다로움): 방에 들어갈 때 죽어 있던 쪽은 방 종료 뒤 부활해서 젬 레벨업을 하면 **다음 레벨**이 된다. 1P만으로는 이 분기를 볼 수 없다.
+- [ ] SpecialKey 그림: MAP001 (870,1010)과 MAP002 (1566,1300)에 열쇠 그림이 보이고, 먹으면 HUD KEY 수가 오른다. MAP004 바위(560,1168)를 부수면 열쇠가 바로 지급된다(필드 아이템이 따로 보이면 안 됨). 열쇠를 여러 개 가질수록 그림이 바뀐다(0~4개 단계).
+- [ ] 보석 그림: 적을 잡으면 색 원이 아니라 보석 그림이 떨어지고, 10프레임 애니메이션이 보인다.
+- [ ] SunkBlock 그림: MAP004 (1136,2216) 등 둥근 돌판이 보이고, 위에 서면 가라앉았다가 내려오면 올라온다. MAP007 (2120,912) 등도 마찬가지. 배경에 발판이 정적으로 그려져 있으면 돌판이 두 겹으로 보이는지 알려 주세요.
+- [ ] Elevator 그림: MAP001 (448,1080), MAP002 (1008,1016), MAP007 (624,1152) 등에 기둥이 위아래로 자랐다 줄었다 하며 보이고, 올라타면 같이 이동한다. MAP007 (424,968) 엘리베이터만 그림이 다른지(72x66 두 장) 확인해 주세요.
+- [ ] Sp 상태로 스페셜 룸에 다시 들어가면: 방이 정상 종료되는지, 아니면 레벨업 연출 뒤 멈추는지 알려 주세요 (원작 코드로는 멈출 것으로 예측됨).

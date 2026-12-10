@@ -88,10 +88,13 @@ enum Library {
     /// Trash1 ctor args per spawn, in spawn order: [variant 0-3, flip 0/1]
     static func trash(_ stage: String) -> [[Int]] { trashTable[stage] ?? [] }
     private static let elevatorTable: [String: [ElevatorJSON]] = load([String: [ElevatorJSON]].self, "Data/_elevators.json") ?? [:]
-    /// Elevator ctor args (0x59EC0): block x,y, height range lo..hi (exe +0x22/+0x26), frame, period
+    /// Elevator ctor args (0x59EC0): block x,y, height range lo..hi (exe +0x22/+0x26), frame, period.
+    /// v4.127: `base` = spawn z + hi (from docs/analysis/spawns.json); the sprite's top is drawn at DOS (x, base-h).
     static func elevators(_ stage: String) -> [ElevatorJSON] { elevatorTable[stage] ?? [] }
     private static let sunkTable: [String: [SunkJSON]] = load([String: [SunkJSON]].self, "Data/_sunk.json") ?? [:]
-    /// SunkBlock ctor args (0xC5A20): x,y, lo..hi height range, initial height
+    /// SunkBlock ctor args (0xC5A20): x,y, lo..hi height range, initial height.
+    /// v4.127: `frame` = PSP sprite index in the stage BACK set (MAP004=13, MAP007=109, from spawns.json args[2]);
+    /// `base` = spawn z + hi (event blocks: y+302, empirical — see NEXT_ANALYSIS §1).
     static func sunk(_ stage: String) -> [SunkJSON] { sunkTable[stage] ?? [] }
     static func spawns(_ stage: String) -> [SpawnJSON] { spawnTable[stage] ?? [] }
     static func triggers(_ stage: String) -> [TriggerJSON] { triggerTable[stage] ?? [] }
@@ -271,9 +274,9 @@ enum Library {
 
 struct SpawnJSON: Codable { let cls: String; let x: Int; let y: Int; let delay: Int?; let ev: Bool?; let n: Int?; let sp: [Int]? }
 
-struct ElevatorJSON: Codable { let x: Int; let y: Int; let lo: Int; let hi: Int; let frame: Int; let period: Int }
+struct ElevatorJSON: Codable { let x: Int; let y: Int; let lo: Int; let hi: Int; let frame: Int; let period: Int; let base: Int? }
 
-struct SunkJSON: Codable { let x: Int; let y: Int; let lo: Int; let hi: Int; let cur: Int }
+struct SunkJSON: Codable { let x: Int; let y: Int; let lo: Int; let hi: Int; let cur: Int; let frame: Int?; let base: Int? }
 
 struct GateJSON: Codable { let x: Int; let y: Int; let codes: [Int]; let start: Int; let face: Int }
 

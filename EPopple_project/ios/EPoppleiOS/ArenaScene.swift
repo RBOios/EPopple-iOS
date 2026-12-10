@@ -193,7 +193,12 @@ final class ArenaScene: SKScene {
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
     private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
         // v4.43: frame bases/counts from the items' process (ITEM17): SpeedGlove1 0x10f/20, Roller1 0x70/8, JumpShoes 0x79/12, TimeWatch1 0x86/44
-        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemDrinkHot": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24)]
+        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemDrinkHot": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24),
+        // v4.127: SpecialKey (ITEM17 frames 1491/1505/1519/1533/1547 by keys held, 13 frames; 4 keys = 1 frame). The base depends on
+        // specialKey, so rebuildItems/stepItems use specialKeyAnim, not this entry's base (kept so the spawn is listed).
+        "SpecialKey": (1491, 13)]
+    /// SpecialKey appearance by keys held (ITEM17 NFS frames, verified against Popple.da3 ITEM17.NFS + the pack's ITEM17.json).
+    private var specialKeyAnim: (base: Int, n: Int) { let k = min(specialKey, 4); return ([1491, 1505, 1519, 1533, 1547][k], k == 4 ? 1 : 13) }
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -281,7 +286,9 @@ final class ArenaScene: SKScene {
     }
 
     private func buildStage() {
-        bg?.removeFromParent(); bg = nil; floorMap = nil; stageSpawns = []; elevs = []; sunks = []
+        bg?.removeFromParent(); bg = nil; floorMap = nil; stageSpawns = []
+        for e in elevs { e.node?.removeFromParent(); e.actor?.removeFromParent() }; elevs = []
+        for s in sunks { s.node?.removeFromParent() }; sunks = []
         for it in items { it.node?.removeFromParent() }; items = []
         arenaFloor?.isHidden = false
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -298,10 +305,15 @@ final class ArenaScene: SKScene {
         guard let (ui, _) = Library.stageImage(stage) else { return }
         let img = SKTexture(image: ui)
         floorMap = f
-        elevs = Library.elevators(stage).map { Elev(x: $0.x, y: $0.y, lo: $0.lo, hi: $0.hi, period: max(1, $0.period), h: $0.lo, dir: 1, t: 0) }
-        sunks = Library.sunk(stage).map { Sunk(x: $0.x, y: $0.y, lo: $0.lo, hi: $0.hi, h: $0.cur) }
+        elevs = Library.elevators(stage).map { j in
+            let isE3 = stage == "MAP007" && j.frame == 57 && j.x == 424
+            // extra rows drawn: Elevator2 +27 (MAP007, and MAP001 by the KeyProcess inline-ctor evidence), basic Elevator +23 elsewhere (MAP002 unconfirmed).
+            return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil)
+        }
+        sunks = Library.sunk(stage).map { j in Sunk(x: j.x, y: j.y, lo: j.lo, hi: j.hi, h: j.cur, frame: j.frame ?? (stage == "MAP007" ? 109 : 13), base: j.base ?? j.y + (stage == "MAP007" ? 306 : 302), set: Self.backSetFor(stage), node: nil) }
         applyOverrides()
         mapW = CGFloat(f.w * 8); mapH = CGFloat(f.h * 8)
+        buildElevSunkNodes()
         let node = SKSpriteNode(texture: img)
         node.anchorPoint = .zero; node.size = CGSize(width: mapW, height: mapH)
         node.zPosition = -100; addChild(node); bg = node
@@ -344,7 +356,7 @@ final class ArenaScene: SKScene {
         }
     }
     /// Items hidden in the MAP006 rocks (ctor args at the BigRock call sites: type +0x4e, count +0x4f). Types 0x21 = Mine, 0x20 = Bomb;
-    /// 0xe = Drink (-80 heat); MAP004's 0x33 (SpecialKey) are not implemented, so those rocks drop nothing.
+    /// 0xe = Drink (-80 heat); MAP004's 0x33 (SpecialKey) is granted by breakRock, not a rock drop.
     private static let rockDrops: [String: (cls: String, n: Int)] = [
         "MAP006:1352,1728": ("ItemMine1", 10), "MAP006:264,1712": ("ItemBomb", 5), "MAP006:192,1552": ("ItemMine1", 12), "MAP006:280,1688": ("ItemDrink", 1)]
     private func dropItem(_ cls: String, n: Int, x: CGFloat, y: CGFloat) {
@@ -389,12 +401,12 @@ final class ArenaScene: SKScene {
     private static let gemNeed: [String: Int] = ["1": 50, "2": 130, "3": 280, "4": 500, "5": 100000, "Sp": 100000]
     private static let gemOffsets: [(Int, Int)] = [(-5, 4), (3, 5), (-3, -4), (5, 3), (-2, -1), (2, 1), (1, -5), (-1, 3)]
     private var gems = 0
-    private var gemDrops: [(x: CGFloat, y: CGFloat, v: Int, age: Int, node: SKShapeNode)] = []
+    private var gemDrops: [(x: CGFloat, y: CGFloat, v: Int, age: Int, node: ActorNode)] = []
     var onLevelChange: ((String) -> Void)?
     private func addGem(_ x: CGFloat, _ y: CGFloat, _ v: Int) {
-        let n = SKShapeNode(circleOfRadius: CGFloat(2 + v))   // sprite unknown (global frame table undecoded): coloured disc, size = value
-        let cols: [Int: SKColor] = [1: SKColor.cyan, 2: SKColor.green, 3: SKColor.yellow, 4: SKColor.magenta]
-        n.fillColor = cols[v] ?? SKColor.white; n.strokeColor = SKColor.white; n.lineWidth = 0.5
+        // Gem sprite (ITEM17 NFS frames 319..368: base 319 + kind*10, kind = value-1, 10 frames over the 80-tick rest).
+        let kind = max(0, min(4, v - 1))
+        let n = ActorNode(set: "ITEM17"); n.show(319 + kind * 10)
         n.position = CGPoint(x: x, y: y + 6); n.zPosition = 2000 - y; addChild(n)
         gemDrops.append((x, y, v, 0, n))
     }
@@ -422,7 +434,7 @@ final class ArenaScene: SKScene {
         for i in gemDrops.indices.reversed() {
             gemDrops[i].age += 1
             let g = gemDrops[i]
-            gemDrops[i].node.position.y = g.y + 6 + (g.age / 4 % 2 == 0 ? 0 : 1)
+            let kind = max(0, min(4, g.v - 1)); g.node.show(319 + kind * 10 + g.age / 8 % 10)   // 10-frame gem cycle, 8 ticks/frame over the 80-tick rest
             // exe Gem::process: rests 80 ticks (state 0xb, timer +0x2c), then 22 ticks of the break animation (state 0xc, flicker) and is deleted
             if g.age > 102 { g.node.removeFromParent(); gemDrops.remove(at: i); continue }
             g.node.alpha = g.age > 80 && g.age / 2 % 2 == 0 ? 0.25 : 1
@@ -432,7 +444,7 @@ final class ArenaScene: SKScene {
             g.node.removeFromParent(); gemDrops.remove(at: i)
         }
         if levelUpT == 0, jumpT < 0, fallT < 0, case .idle = pstate, let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
-            gems = 0; levelUpT = 1; startLevelUpMusic(); onStatus?("LEVEL UP -> \(n + 1)")   // exe: state 0x3f (A_LevelUpStart), gems reset on entry
+            gems = 0; levelUpT = 1; levelUpTarget = levelUpDestination(); startLevelUpMusic(); onStatus?("LEVEL UP -> \(levelUpTarget ?? "?")")   // exe: state 0x3f (A_LevelUpStart), gems reset on entry; DS:0x7bb1==0 -> Sp, ==1 -> next level
         }
     }
     // MARK: Stage 6 key door -> special room -> level up -> back (exe: ControlSpecialOpenDoor 0xF9ED0, playStage6 flag 0x7cf5 -> stage 14, ControlSpecialRoomEvent 0x116ed0)
@@ -473,18 +485,27 @@ final class ArenaScene: SKScene {
         let t = spclT
         if t <= 60 { overlay(.black, 1 - CGFloat(t) / 60) }                       // fade in (guess)
         else if t < 160 { overlay(.black, 0) }                                    // players gather / dialog (not ported)
-        else if t == 160 { levelUpT = 1; startLevelUpMusic(); onStatus?("LEVEL UP (special room)") }
+        else if t == 160 { levelUpT = 1; levelUpTarget = levelUpDestination(); startLevelUpMusic(); onStatus?("LEVEL UP (special room) -> \(levelUpTarget ?? "?")") }
         else if t < 260 { overlay(.white, CGFloat(50 + (t - 160) / 2 - 50) / 100) } // flash: 0 .. 0.5
         else if t < 360 { overlay(.white, max(0, 0.5 - CGFloat(t - 260) / 200)) }
         if t >= 360, levelUpT == 0 {
             let f = CGFloat(t - 360) / 98                                          // 98-tick fade (state 15)
             overlay(.black, f)
-            if t >= 360 + 98 { spclT = 0; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006") }
+            if t >= 360 + 98 { spclT = 0; specialRoomDone = true; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006") }   // exe state 16 writes DS:0x7bb1 = 1
         }
     }
     // MARK: level-up animation (A_LevelUpStart of Level1 0x4b150: timer +0x43; Letter+Gem effects at tick 20, EnemyDie bursts every 6 ticks
     // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
     private var levelUpT = 0
+    /// exe DS:0x7bb1 (1-byte BSS flag): 0 until the special room finishes (ControlSpecialRoomEvent state 16), then 1.
+    /// Level-up destination, original code (H1, user decision 2026-12-10: follow the DOS original, not the Android version):
+    /// flag 0 -> Sp, flag 1 -> next level. Lv5 always -> Sp (its A_LevelUpStart never reads the flag).
+    private var specialRoomDone = false
+    private var levelUpTarget: String?
+    private func levelUpDestination() -> String {
+        if let n = Int(level), n < 5 { return specialRoomDone ? String(n + 1) : "Sp" }
+        return "Sp"
+    }
     private var lvLabel: SKNode?
     private var lvGem: ActorNode?, lvGemT = 0, lvGemBase = 0x264
     /// EffectLevelUpGem (exe 0x324e0..0x325a0): ITEM17 NFS frames start + 2t/3 for 142 frames, start by level 1..4 = 0x264/0x2f3/0x382/0x411, else 0x4a0; drawn at the player, 20 px above the feet. Ends when 2t/3 > 0x8d.
@@ -558,7 +579,9 @@ final class ArenaScene: SKScene {
         }
         if t >= 154 {
             levelUpT = 0; syncBgm()
-            if let n = Int(level), n < 5 { level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) }
+            if let target = levelUpTarget { if target != level { level = target; onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) } }
+            else if let n = Int(level), n < 5 { level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) }
+            levelUpTarget = nil
             invuln = max(invuln, 60)
         }
     }
@@ -567,7 +590,7 @@ final class ArenaScene: SKScene {
     private var specialKey = 0, cards = 0
     private func breakRock(_ i: Int) {
         rocks[i].brk = 0
-        if stage == "MAP004" { specialKey += 1; Sfx.play("LEVELUP"); onStatus?("SpecialKey \(specialKey)") }   // rock hides SpecialKey 0x33 (sprite set unknown -> granted directly)
+        if stage == "MAP004" { specialKey += 1; Sfx.play("LEVELUP"); onStatus?("SpecialKey \(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
     /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
@@ -676,8 +699,9 @@ final class ArenaScene: SKScene {
         var cardSeen = false
         for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
+            if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
             let n = ActorNode(set: "ITEM17")
-            n.show(Self.itemAnim[sp.cls]!.base)
+            n.show(sp.cls == "SpecialKey" ? specialKeyAnim.base : Self.itemAnim[sp.cls]!.base)
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
             n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y
             addChild(n)
@@ -687,7 +711,7 @@ final class ArenaScene: SKScene {
 
     private func stepItems() {
         itemTick += 1
-        for it in items { if let a = Self.itemAnim[it.cls] { it.node?.show(a.base + itemTick / 3 % a.n) } }
+        for it in items { let a = it.cls == "SpecialKey" ? specialKeyAnim : Self.itemAnim[it.cls]; if let a = a { it.node?.show(a.base + itemTick / 3 % a.n) } }
         guard !playerDead else { return }
         for i in items.indices.reversed() {
             let it = items[i]
@@ -705,6 +729,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
             else if it.cls == "TelephoneCard" { cards += 1 }
+            else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)") }
             Sfx.play(it.cls == "ItemBonus" ? "LEVELUP" : "PICKITEM")
             it.node?.removeFromParent(); items.remove(at: i)
         }
@@ -779,6 +804,7 @@ final class ArenaScene: SKScene {
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
         doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil
+        if stage == "MAPSPCL" { specialRoomDone = false }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
@@ -1102,8 +1128,65 @@ final class ArenaScene: SKScene {
 
 
     /// Elevator (process 0x59F20): height h bounces lo<->hi by 1 every `period` ticks while on screen; a player standing on it (z == h, box x..x+56, y..y+24 at x, x-8, x+8) rides along.
-    private struct Elev { var x: Int, y: Int, lo: Int, hi: Int, period: Int, h: Int, dir: Int, t: Int }
+    /// Drawing (exe show 0x5A3F0): PSP sprite `frame` from the stage BACK `set`, top at DOS (x, base-h) where base = spawn z + hi;
+    /// only the top h-lo+extra rows are drawn (putSizeChangeSprite), so the column grows upward from a fixed bottom.
+    /// (For elevators the spawn z ~= map y, so base-h ~= y+hi-h — the same map-row anchor the sunk block uses; see layoutSunk.)
+    /// Elevator3 (MAP007 424,968) is the exception: NFS frame 57 of BACKST7, drawn with `actor`, not the PSP sprite 57 (a 28x15 wedge).
+    private struct Elev { var x: Int, y: Int, lo: Int, hi: Int, period: Int, h: Int, dir: Int, t: Int, frame: Int, base: Int, set: String, extra: Int, node: SKSpriteNode?, actor: ActorNode? }
     private var elevs: [Elev] = []
+    /// Stage BACK set holding the SunkBlock/Elevator sprites (slots 14 in the exe; BACKST4/6 were already in the packs, v4.127 adds 1/2/3/7).
+    private static func backSetFor(_ stage: String) -> String {
+        switch stage { case "MAP007": return "BACKST7"; case "MAP001": return "BACKST1"; case "MAP002": return "BACKST2"; case "MAP003": return "BACKST3"; default: return "BACKST4" }
+    }
+    /// Creates the SunkBlock/Elevator sprite nodes for the current stage (called from buildStage once mapH is known).
+    private func buildElevSunkNodes() {
+        for i in sunks.indices {
+            guard let (tex, size) = Library.partTexture(set: sunks[i].set, index: sunks[i].frame) else { continue }
+            let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1); n.zPosition = 2000 - CGFloat(sunks[i].y); addChild(n); sunks[i].node = n
+        }
+        for i in elevs.indices {
+            if elevs[i].frame == 57, stage == "MAP007", elevs[i].x == 424 {   // Elevator3: NFS frame, not PSP sprite 57
+                let a = ActorNode(set: "BACKST7"); a.show(57); a.zPosition = 2000 - CGFloat(elevs[i].y); addChild(a); elevs[i].actor = a; continue
+            }
+            guard let (tex, size) = Library.partTexture(set: elevs[i].set, index: elevs[i].frame) else { continue }
+            let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1); n.zPosition = 2000 - CGFloat(elevs[i].y); addChild(n); elevs[i].node = n
+        }
+        layoutSunk(); layoutElevators()
+    }
+    private func layoutSunk() {
+        // Port anchor: the exe draws the sprite top-left at DOS *screen* row (base-h), base = spawn z + hi, where the DOS
+        // screen row of the platform top is (map y - h + 302) — so base-h is a screen row, not a map row. In the port's flat
+        // map rows the slab top is y + (hi-h): at full height it sits on the box top (y) where the player stands, and it
+        // sinks (hi-h) px as h drops. Using base-h literally as a map row puts the slab (hi-302) px above the box (94..426 px:
+        // MAP004 (552,2048) would float at row 1745, in empty black background, while the ledge and the player are at 2048)
+        // — verified against Stages/MAP004.png / MAP007.png. (The elevator's base-h is fine as-is: its spawn z ~= map y,
+        // so base-h ~= y+hi-h, the same anchor.) `base` is kept in the struct as DOS evidence only.
+        for s in sunks { s.node?.position = CGPoint(x: CGFloat(s.x), y: sceneY(CGFloat(s.y + s.hi - s.h))) }
+    }
+    /// Elevator sprite: top h-lo+extra rows only, bottom fixed at base-lo+extra; the node is anchored top-left at (x, sceneY(base-h)).
+    private func layoutElevators() {
+        for e in elevs {
+            let top = CGFloat(e.base - e.h)
+            if let a = e.actor { a.position = CGPoint(x: CGFloat(e.x), y: sceneY(top)); continue }
+            guard let n = e.node else { continue }
+            let rows = max(1, e.h - e.lo + e.extra)
+            if let (tex, size) = Self.croppedElevatorTexture(set: e.set, frame: e.frame, rows: rows) { n.texture = tex; n.size = size }
+            n.position = CGPoint(x: CGFloat(e.x), y: sceneY(top))
+        }
+    }
+    private static var elevCropCache: [String: (SKTexture, CGSize)] = [:]
+    /// Top `rows` rows of a PSP sprite, via a unit-rect crop (the rect origin is the texture's bottom-left, so it starts at 1-rows/height).
+    private static func croppedElevatorTexture(set: String, frame: Int, rows: Int) -> (SKTexture, CGSize)? {
+        let key = "\(set)/\(frame)/\(rows)"
+        if let c = elevCropCache[key] { return c }
+        guard let (tex, size) = Library.partTexture(set: set, index: frame) else { return nil }
+        let h = max(1, Int(size.height)), r = min(rows, h)
+        let cropped = SKTexture(rect: CGRect(x: 0, y: 1 - CGFloat(r) / CGFloat(h), width: 1, height: CGFloat(r) / CGFloat(h)), in: tex)
+        cropped.filteringMode = .nearest
+        let out = (cropped, CGSize(width: size.width, height: CGFloat(r)))
+        elevCropCache[key] = out
+        return out
+    }
     private func stepElevators() {
         guard let f = floorMap, !elevs.isEmpty else { return }
         let camL = cam.position.x - size.width / 2
@@ -1120,13 +1203,18 @@ final class ArenaScene: SKScene {
             if elevs[i].h == e.hi || elevs[i].h == e.lo { elevs[i].dir = -e.dir }
         }
         applyOverrides()
+        layoutElevators()
     }
     private func applyOverrides() {
         floorMap?.overrides = elevs.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: false) }
             + sunks.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: true) }
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
-    private struct Sunk { var x: Int, y: Int, lo: Int, hi: Int, h: Int }
+    /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
+    /// base = spawn z + hi, but that is a DOS *screen* row (screen_y = map_y - h + 302), not a map row, so the port draws the slab top at
+    /// map row y + (hi-h) instead (full height: on the box top where the player stands; sinking: (hi-h) px lower). `base` is kept as
+    /// DOS evidence only. Note the port's player does not sink visually with the block (pz stays 0, as with elevators); only the slab moves.
+    private struct Sunk { var x: Int, y: Int, lo: Int, hi: Int, h: Int, frame: Int, base: Int, set: String, node: SKSpriteNode? }
     private var sunks: [Sunk] = []
     private func stepSunk() {
         guard !sunks.isEmpty else { return }
@@ -1143,6 +1231,7 @@ final class ArenaScene: SKScene {
             else if e.h < e.hi { sunks[i].h += 1 }
         }
         applyOverrides()
+        layoutSunk()
     }
     private func floorH(_ x: CGFloat, _ y: CGFloat) -> Int { floorMap?.z(Int(x), Int(mapH - y)) ?? 0 }
     /// Height-model step (idle state only): z from the exe tables, moves need z+6 >= floor, edges make the player fall (-1,-2,-3.. per tick).
