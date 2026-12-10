@@ -1,10 +1,10 @@
-일렉트로닉 퍼블(Electronic Popple) iOS 리메이크 (v4.128)
+일렉트로닉 퍼블(Electronic Popple) iOS 리메이크 (v4.129)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
-v4.128은 아직 빌드·테스트 전입니다. 변경분: 진단 로그(GameLog) — 평소대로 플레이하면 앱이 Documents/launch.log에 기록을 남기고, 이상이 있을 때 로그를 보내면 로그로 진단합니다.
+v4.129는 아직 빌드·테스트 전입니다. 변경분: 워프 화면 에셋 export + 팩 포함, SFX exe ID 매핑 확정 + 호출 지점 수정(문·워프·FAN 사망·HQ·Piano 발소리) + 효과음 6개 추가, Piano/HighQuality/Motor 상태머신 포팅.
 
 ## 빌드 (GitHub Actions, 서명 없는 IPA)
 1. 이 폴더 내용을 GitHub 저장소에 올립니다 (`.github/workflows/build-ios.yml` 포함).
@@ -25,13 +25,15 @@ v4.128은 아직 빌드·테스트 전입니다. 변경분: 진단 로그(GameLo
 - Effects: 이펙트 26개 + 효과음 38개 + BGM 16곡 (CD 트랙 2~17, `Audio/BGM/t02~t17.m4a`)
 
 ## 아직 모르는 것 / 미확정
-- 일부 적 상태머신 (Piano 트리거, HighQuality 공격, Motor HP 변종 순서), 효과음 파일명 -> exe 사운드 ID 매핑 (현재 추측)
-- 스페셜 룸 대화 텍스트, 타이틀·인트로·엔딩 흐름 (미포팅)
+- 레벨업 사운드(포트는 레벨업 연출 사운드 없음 — 원작도 WAV 효과음 없이 CD 트랙 8/9만 재생; SBSTOP/SBPLAY만 호출), 점프 이륙 시 걷기/달리기 구분(포트는 jumpRun으로 대체 — 진짜 걷기 점프는 원작에서 0/2 재생), 효과음 파일 46개 미포함(`Sfx.byId`에 있으나 번들에 없음 — 해당 사운드는 무음, 로그에 남음)
+- 워프 화면 선택 UI 미연결(에셋만 팩에 있음), 스페셜 룸 대화 텍스트, 타이틀·인트로·엔딩 흐름 (미포팅)
 - v4.127에서 새로 그린 SunkBlock·Elevator의 화면상 위치가 원작과 같은지 (배경에 발판이 정적으로 그려져 있을 수 있음), MAP001/002 엘리베이터 종류(+23/+27), Sp 상태로 스페셜 룸 재진입 시 멈추는지 — 기기 테스트 필요 (docs/PLAYTEST.md v4.127 항목)
 
 v4.127에서 해소된 것: 젬 레벨업 Sp/다음 레벨 분기(`0x7bb1` — 원작 코드대로: 방 완료 전에는 Sp, 방 완료 뒤에는 다음 레벨), SunkBlock 프레임(396/605/668/747은 높이지 프레임이 아님; 진짜 프레임 MAP004=13, MAP007=109), SpecialKey·보석 스프라이트(ITEM17에 이미 있음)
 
-자세한 분석 현황은 `docs/ARENA.md` (변경 이력 v4.1~v4.128) 참고. 기기 테스트 체크리스트는 `docs/PLAYTEST.md`.
+v4.129에서 해소된 것: Piano 트리거(무작위 아님 — age%35 게이트 + 거리 밴드, 공격 후 추격 상태로 복귀), HighQuality 공격(scanAttack 없음 — 공격 상태 0x14의 t==5에만 4 피해; 맞으면 실드 0x19 + 플레이어 경직), Motor HP 변종(일반형 147/젬 6, MAP004 변종 100/젬 4), SFX exe ID 매핑(`playSound` 0x7ee70 / `playSoundStereo` 0x7f020 기준 87개 확정; v4.88의 "레벨업 사운드 0x19/0x13/0x7"은 오독 — 스프라이트 로드 인자였음), 워프 화면 에셋(WARPMAP1/WARP/WARPK/WARPSPR)
+
+자세한 분석 현황은 `docs/ARENA.md` (변경 이력 v4.1~v4.129) 참고. 기기 테스트 체크리스트는 `docs/PLAYTEST.md`.
 
 ## HD (픽셀아트 업스케일)
 `hd1.pack` 안에 Scale2x(EPX)로 2배 키운 스프라이트·배경·이펙트가 들어 있습니다.
