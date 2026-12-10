@@ -18,6 +18,12 @@ Tuning knobs (all in `ArenaScene.swift`): `walkSpeed`, `speedTable` (per class s
 
 When reporting: stage, enemy/boss, what felt wrong (too fast / too slow / hits through me / never hits / wrong animation), and the build number. A compile log is enough for build failures.
 
+## v4.128 — 로그로 진단합니다 (일일이 체크하지 않아도 됩니다)
+- 평소대로 플레이만 하세요. 앱이 `Documents/launch.log`에 플레이 기록을 남깁니다 (레벨업, 스페셜 룸, 스테이지 이동, 아이템, 사망/부활, 보스, 빠진 리소스 폴백).
+- 뭔가 이상하면 파일 앱 → EPopple → `launch.log`를 보내주세요. 로그만으로 원인을 찾습니다.
+- 아래 체크리스트는 참고용으로 남겨둡니다. 하나하나 확인할 필요는 없습니다.
+- 로그는 1MB가 넘으면 오래된 앞부분을 잘라 최근 ~500KB만 유지합니다.
+
 ## v4.43 items (guessed effects)
 - ItemSpeedGlove1 / ItemRoller1: walk speed +40% each (max x1.8). exe: they add inventory types 0x23 / 0x25; the real factor is not read.
 - ItemTimeWatch1: all enemies frozen for 1000 ticks (exe sets player +0xf7 = 1000; only the HUD `Timeclocktime` object reads it in the code I traced, so the real effect is unknown).

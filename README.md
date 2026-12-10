@@ -1,10 +1,10 @@
-일렉트로닉 퍼블(Electronic Popple) iOS 리메이크 (v4.127)
+일렉트로닉 퍼블(Electronic Popple) iOS 리메이크 (v4.128)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
-v4.127은 아직 빌드·테스트 전입니다. 변경분: 젬 레벨업이 원작 코드대로 Sp를 먼저 줌(0x7bb1), SpecialKey·보석 그림 연결, SunkBlock·Elevator 그리기, BACKST1/2/3/7 에셋 추가.
+v4.128은 아직 빌드·테스트 전입니다. 변경분: 진단 로그(GameLog) — 평소대로 플레이하면 앱이 Documents/launch.log에 기록을 남기고, 이상이 있을 때 로그를 보내면 로그로 진단합니다.
 
 ## 빌드 (GitHub Actions, 서명 없는 IPA)
 1. 이 폴더 내용을 GitHub 저장소에 올립니다 (`.github/workflows/build-ios.yml` 포함).
@@ -12,6 +12,10 @@ v4.127은 아직 빌드·테스트 전입니다. 변경분: 젬 레벨업이 원
 3. AltStore / SideStore / Sideloadly 등으로 사이드로딩합니다.
 
 로컬: `cd EPopple_project/ios && xcodegen generate && open EPoppleiOS.xcodeproj`
+
+## 진단 로그 (v4.128)
+- 플레이 기록은 기기의 파일 앱 → EPopple → `launch.log`에 남습니다. 일일이 체크리스트를 확인할 필요 없이 평소대로 플레이하세요.
+- 뭔가 이상하면 `launch.log`를 보내주세요. 로그만으로 원인을 찾습니다. 로그는 1MB가 넘으면 오래된 앞부분을 잘라 최근 ~500KB만 유지합니다.
 
 ## 현재 앱 기능 (5개 탭)
 - Frames: 캐릭터 60세트 프레임 탐색, 걷기/공격 구간 지정 -> Save JSON (파일 앱의 앱 폴더에 저장)
@@ -27,7 +31,7 @@ v4.127은 아직 빌드·테스트 전입니다. 변경분: 젬 레벨업이 원
 
 v4.127에서 해소된 것: 젬 레벨업 Sp/다음 레벨 분기(`0x7bb1` — 원작 코드대로: 방 완료 전에는 Sp, 방 완료 뒤에는 다음 레벨), SunkBlock 프레임(396/605/668/747은 높이지 프레임이 아님; 진짜 프레임 MAP004=13, MAP007=109), SpecialKey·보석 스프라이트(ITEM17에 이미 있음)
 
-자세한 분석 현황은 `docs/ARENA.md` (변경 이력 v4.1~v4.125) 참고. 기기 테스트 체크리스트는 `docs/PLAYTEST.md`.
+자세한 분석 현황은 `docs/ARENA.md` (변경 이력 v4.1~v4.128) 참고. 기기 테스트 체크리스트는 `docs/PLAYTEST.md`.
 
 ## HD (픽셀아트 업스케일)
 `hd1.pack` 안에 Scale2x(EPX)로 2배 키운 스프라이트·배경·이펙트가 들어 있습니다.
@@ -46,7 +50,7 @@ exe 안에 Watcom 디버그 심볼이 남아 있어 애니메이션 테이블과
 ## 분석 문서 요약
 - docs/SPAWNS.md, EVENTS.md: 스테이지 배치/이벤트(카메라 트리거)
 - docs/ENEMIES.md, HITBOX.md, BOSS_RULES.md, TTK.md: 적 HP, 판정, 피해량, 보스 규칙
-- docs/ARENA.md: 위 규칙을 쓰는 Arena 모드 (v4.127까지 개발, 미컴파일)
+- docs/ARENA.md: 위 규칙을 쓰는 Arena 모드 (v4.128까지 개발, 미컴파일)
 - docs/FLOOR.md, GATES.md, HEAT.md, DIALOGS.md: 높이 필드, 게이트→스테이지 코드표, 히트 게이지, 대화 호출 위치
 
 ## 압축 파일 구성 (용량 제한 때문에 분할)

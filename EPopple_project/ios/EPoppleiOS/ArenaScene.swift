@@ -84,7 +84,7 @@ final class ArenaScene: SKScene {
     var onStatus: ((String) -> Void)?
     var onStageChange: ((String) -> Void)?
     /// "" = flat arena; "MAP001".. = stage mode (scrolling map, FLOOR collision, spawn list).
-    var stage = "" { didSet { if oldValue != stage { buildStage(); reset(); syncBgm() } } }
+    var stage = "" { didSet { if oldValue != stage { GameLog.log("STAGE \(oldValue.isEmpty ? "flat" : oldValue) -> \(stage.isEmpty ? "flat" : stage) char=\(character) level=\(level) code=\(arrivedFromCode)"); buildStage(); reset(); syncBgm() } } }
 
     private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int) }  // item(0 bomb | 1 mine, tick)
     private struct HitboxFile: Codable {
@@ -219,6 +219,11 @@ final class ArenaScene: SKScene {
 
     private var chr: ArenaConfig.Char? { cfg?.chars[character] }
 
+    /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
+    private func logSession(_ why: String) {
+        GameLog.log("SESSION \(why) v4.128 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) glove=\(glove) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+    }
+
     override init(size: CGSize) {
         super.init(size: size)
         Breadcrumb.log("ArenaScene init start cfg=\(cfg != nil)")
@@ -239,6 +244,7 @@ final class ArenaScene: SKScene {
         buildPool()
         Breadcrumb.log("ArenaScene pool built")
         reset()
+        logSession("init")
         Breadcrumb.log("ArenaScene init done")
     }
     required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) not used") }
@@ -440,11 +446,13 @@ final class ArenaScene: SKScene {
             g.node.alpha = g.age > 80 && g.age / 2 % 2 == 0 ? 0.25 : 1
             guard g.age > 8, !playerDead, abs(g.x - px) < 16, abs(g.y - py) < 12 else { continue }   // pickable after 8 ticks (Gem +0x2c > 7), also while breaking (guess)
             gems += g.v; heatPending -= 10                                                              // each pickup: gauge +0x9a -= 10
+            GameLog.log("GEM pickup v=\(g.v) total=\(gems)/\(Self.gemNeed[level] ?? 0) stage=\(stage.isEmpty ? "flat" : stage)", key: "gem")
             Sfx.play("PICKITEM")
             g.node.removeFromParent(); gemDrops.remove(at: i)
         }
         if levelUpT == 0, jumpT < 0, fallT < 0, case .idle = pstate, let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
             gems = 0; levelUpT = 1; levelUpTarget = levelUpDestination(); startLevelUpMusic(); onStatus?("LEVEL UP -> \(levelUpTarget ?? "?")")   // exe: state 0x3f (A_LevelUpStart), gems reset on entry; DS:0x7bb1==0 -> Sp, ==1 -> next level
+            GameLog.log("LEVELUP trigger=gem level=\(level) gems=\(need)/\(need) dest=\(levelUpTarget ?? "?") specialRoomDone=\(specialRoomDone)")
         }
     }
     // MARK: Stage 6 key door -> special room -> level up -> back (exe: ControlSpecialOpenDoor 0xF9ED0, playStage6 flag 0x7cf5 -> stage 14, ControlSpecialRoomEvent 0x116ed0)
@@ -460,6 +468,7 @@ final class ArenaScene: SKScene {
         if doorT >= 190 {
             doorT = 0; arrivedFromCode = 10; carry = true
             stage = "MAPSPCL"; onStageChange?("MAPSPCL")
+            GameLog.log("DOOR MAP006 -> MAPSPCL keys=\(specialKey)")
         }
     }
     /// Megatron warp pad (exe ControlWarp_Megatron 0xFA130 + A_Warp 0x6E190): standing on floor height 1311 inside x 590..635, map y 1145..1165 starts the
@@ -472,6 +481,7 @@ final class ArenaScene: SKScene {
         if warpT >= 88 {
             warpT = 0; arrivedFromCode = 10; carry = true
             stage = "MAPBOSS4"; onStageChange?("MAPBOSS4")
+            GameLog.log("WARP MAP006 -> MAPBOSS4")
         }
     }
     private func overlay(_ color: SKColor, _ alpha: CGFloat) {
@@ -485,13 +495,13 @@ final class ArenaScene: SKScene {
         let t = spclT
         if t <= 60 { overlay(.black, 1 - CGFloat(t) / 60) }                       // fade in (guess)
         else if t < 160 { overlay(.black, 0) }                                    // players gather / dialog (not ported)
-        else if t == 160 { levelUpT = 1; levelUpTarget = levelUpDestination(); startLevelUpMusic(); onStatus?("LEVEL UP (special room) -> \(levelUpTarget ?? "?")") }
+        else if t == 160 { levelUpT = 1; levelUpTarget = levelUpDestination(); startLevelUpMusic(); onStatus?("LEVEL UP (special room) -> \(levelUpTarget ?? "?")"); GameLog.log("LEVELUP trigger=special-room level=\(level) dest=\(levelUpTarget ?? "?") specialRoomDone=\(specialRoomDone)") }
         else if t < 260 { overlay(.white, CGFloat(50 + (t - 160) / 2 - 50) / 100) } // flash: 0 .. 0.5
         else if t < 360 { overlay(.white, max(0, 0.5 - CGFloat(t - 260) / 200)) }
         if t >= 360, levelUpT == 0 {
             let f = CGFloat(t - 360) / 98                                          // 98-tick fade (state 15)
             overlay(.black, f)
-            if t >= 360 + 98 { spclT = 0; specialRoomDone = true; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006") }   // exe state 16 writes DS:0x7bb1 = 1
+            if t >= 360 + 98 { spclT = 0; specialRoomDone = true; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006"); GameLog.log("SPCL done flag=1 return=MAP006") }   // exe state 16 writes DS:0x7bb1 = 1
         }
     }
     // MARK: level-up animation (A_LevelUpStart of Level1 0x4b150: timer +0x43; Letter+Gem effects at tick 20, EnemyDie bursts every 6 ticks
@@ -578,11 +588,13 @@ final class ArenaScene: SKScene {
             Sfx.play("ENEMYDIE")
         }
         if t >= 154 {
+            let from = level
             levelUpT = 0; syncBgm()
             if let target = levelUpTarget { if target != level { level = target; onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) } }
             else if let n = Int(level), n < 5 { level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) }
             levelUpTarget = nil
             invuln = max(invuln, 60)
+            GameLog.log("LEVELUP done \(from) -> \(level) specialRoomDone=\(specialRoomDone)")
         }
     }
     private func clearGems() { for g in gemDrops { g.node.removeFromParent() }; gemDrops = [] }
@@ -590,7 +602,7 @@ final class ArenaScene: SKScene {
     private var specialKey = 0, cards = 0
     private func breakRock(_ i: Int) {
         rocks[i].brk = 0
-        if stage == "MAP004" { specialKey += 1; Sfx.play("LEVELUP"); onStatus?("SpecialKey \(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item
+        if stage == "MAP004" { specialKey += 1; Sfx.play("LEVELUP"); onStatus?("SpecialKey \(specialKey)"); GameLog.log("ITEM SpecialKey rock-grant stage=MAP004 keys=\(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
     /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
@@ -730,6 +742,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
             else if it.cls == "TelephoneCard" { cards += 1 }
             else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)") }
+            GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
             Sfx.play(it.cls == "ItemBonus" ? "LEVELUP" : "PICKITEM")
             it.node?.removeFromParent(); items.remove(at: i)
         }
@@ -747,22 +760,23 @@ final class ArenaScene: SKScene {
         if gateGrace > 0 { gateGrace -= 1; return }
         if stage == "MAP004" {   // CaveGate (0x39650/0x39ab0): stand in x (744,784), map y (887,896) for 60 ticks -> NextStage 8 (Boss 3)
             if px > 744, px < 784, sceneY(py) > 880, sceneY(py) < 900, jumpT < 0 { caveT += 1 } else { caveT = 0 }
-            if caveT > 60 { caveT = 0; arrivedFromCode = 7; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); return }
+            if caveT > 60 { caveT = 0; arrivedFromCode = 7; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); GameLog.log("GATE cave MAP004 -> MAPBOSS3 nextCode=8 fromCode=7"); return }
         }
         if stage == "MAP006", specialKey > 0, doorT == 0, spclT == 0, jumpT < 0, abs(px - 303) < 40, abs(sceneY(py) - 1550) < 30 {
-            specialKey -= 1; doorT = 1; spclReturn = CGPoint(x: px, y: py); onStatus?("SpecialKey used")   // ControlSpecialOpenDoor (0xF9E50): key door, players locked
+            specialKey -= 1; doorT = 1; spclReturn = CGPoint(x: px, y: py); onStatus?("SpecialKey used"); GameLog.log("DOOR key used stage=MAP006 keys=\(specialKey) pos=(303,1550)")   // ControlSpecialOpenDoor (0xF9E50): key door, players locked
         }
         if stage == "MAP006", warpT == 0, doorT == 0, spclT == 0, levelUpT == 0, jumpT < 0, fallT < 0, px > 590, px < 635, let f = floorMap {
             let my = Int(mapH - py)
-            if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpT = 1; onStatus?("WARP -> Boss 4") }
+            if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpT = 1; onStatus?("WARP -> Boss 4"); GameLog.log("WARP start stage=MAP006 pad x=590..635 y=1145..1165 floor=1311 -> MAPBOSS4") }
         }
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
             guard let code = g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
                   let mine = Self.codeToMap.first(where: { $0.value == stage })?.key else {
-                onStatus?("gate -> boss/event stage (not in port): codes \(g.codes)"); gateGrace = 120; return
+                onStatus?("gate -> boss/event stage (not in port): codes \(g.codes)"); gateGrace = 120; GameLog.log("GATE unported stage=\(stage) gate=(\(g.x),\(g.y)) codes=\(g.codes)"); return
             }
             arrivedFromCode = mine; carry = true
+            GameLog.log("GATE stage=\(stage) gate=(\(g.x),\(g.y)) codes=\(g.codes) -> \(target) code=\(code)")
             stage = target                       // didSet rebuilds the stage and resets the player at the matching gate
             onStageChange?(target)
             return
@@ -777,6 +791,7 @@ final class ArenaScene: SKScene {
     private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007"), "MAPBOSS4": (13, "MAP006")]
     private func finishBoss() {
         guard let n = Self.bossNext[stage] else { reset(); return }
+        GameLog.log("BOSS clear stage=\(stage) -> \(n.1) code=\(n.0)")
         arrivedFromCode = n.0; carry = true
         stage = n.1
         onStageChange?(n.1)
@@ -804,7 +819,7 @@ final class ArenaScene: SKScene {
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
         doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil
-        if stage == "MAPSPCL" { specialRoomDone = false }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs
+        if stage == "MAPSPCL" { specialRoomDone = false; GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
@@ -817,6 +832,7 @@ final class ArenaScene: SKScene {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
             let sv = speeds(b.kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            GameLog.log("BOSS enter stage=\(stage) kind=\(b.kind) hp=\(k.hp.first ?? 1)")
         }
         coolerSeen = false
         if inStage, stage == "MAPBOSS3", let k = cfg?.enemies["Cooler"] {
@@ -857,7 +873,8 @@ final class ArenaScene: SKScene {
                 px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pz = 0
                 dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
                 if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
-            } else { reset() }
+                GameLog.log("REVIVE lives=\(lives) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage.isEmpty ? "flat" : stage)")
+            } else { GameLog.log("GAMEOVER lives=0 stage=\(stage.isEmpty ? "flat" : stage) reset"); reset() }
         default: break
         }
     }
@@ -963,7 +980,7 @@ final class ArenaScene: SKScene {
     private var dlgNode: ActorNode?
     private var dlgSeen: Set<String> = []
     /// Stage picked from the UI menu = fresh start: dialogs may play again, no gate arrival.
-    func pickStage(_ v: String) { dlgSeen.removeAll(); arrivedFromCode = 0; stage = v }
+    func pickStage(_ v: String) { dlgSeen.removeAll(); arrivedFromCode = 0; stage = v; logSession("pick \(v.isEmpty ? "flat" : v)") }
     private static let lateDialogs: Set<String> = ["MAPBOSS3", "MAP007", "MAP001", "MAP002", "MAP004"]   // started by position (Control2Boss3: camera x > 1200, players walk to x 1502), not on arrival
     private var dialogActive: Bool { dlgIdx >= 0 }
     private func startDialog(_ key: String? = nil) {
@@ -1021,7 +1038,7 @@ final class ArenaScene: SKScene {
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
         stepBanner(); stepGemFX()
-        if dropT >= 0 { dropT += 1; dropZ -= CGFloat(min(dropT, 35)); invuln = max(invuln, 2); if dropZ <= 0 { dropZ = 0; dropT = -1; invuln = max(invuln, 200) } }    // landing: +0x13e = 0xc8 = the invincibility/blink timer (process 0x5e063: decremented per tick, blink every 4)
+        if dropT >= 0 { dropT += 1; dropZ -= CGFloat(min(dropT, 35)); invuln = max(invuln, 2); if dropZ <= 0 { dropZ = 0; dropT = -1; invuln = max(invuln, 200); GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") } }    // landing: +0x13e = 0xc8 = the invincibility/blink timer (process 0x5e063: decremented per tick, blink every 4)
         if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
         stepEnemies()
         spawnTimer -= 1
@@ -1033,6 +1050,7 @@ final class ArenaScene: SKScene {
         if inStage, stage == "MAP007", px > 1700, px < 1800 { startDialog("MAP007") }
         if inStage, Self.bossStages[stage] != nil {
             if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
+            if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
             if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
             if bossClearTimer > 240 && !dialogActive { finishBoss() }
         } else if inStage { stageSpawn(); stepItems(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }
@@ -1141,14 +1159,22 @@ final class ArenaScene: SKScene {
     /// Creates the SunkBlock/Elevator sprite nodes for the current stage (called from buildStage once mapH is known).
     private func buildElevSunkNodes() {
         for i in sunks.indices {
-            guard let (tex, size) = Library.partTexture(set: sunks[i].set, index: sunks[i].frame) else { continue }
+            guard let (tex, size) = Library.partTexture(set: sunks[i].set, index: sunks[i].frame) else {
+                GameLog.log("SUNK missing sprite set=\(sunks[i].set) frame=\(sunks[i].frame) stage=\(stage) pos=(\(sunks[i].x),\(sunks[i].y))", key: "sunk:\(stage):\(sunks[i].frame)")
+                continue
+            }
             let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1); n.zPosition = 2000 - CGFloat(sunks[i].y); addChild(n); sunks[i].node = n
         }
         for i in elevs.indices {
             if elevs[i].frame == 57, stage == "MAP007", elevs[i].x == 424 {   // Elevator3: NFS frame, not PSP sprite 57
-                let a = ActorNode(set: "BACKST7"); a.show(57); a.zPosition = 2000 - CGFloat(elevs[i].y); addChild(a); elevs[i].actor = a; continue
+                let a = ActorNode(set: "BACKST7"); a.show(57)
+                if a.frameIndex != 57 { GameLog.log("ELEV frame57 missing stage=MAP007 pos=(424,968)") }
+                a.zPosition = 2000 - CGFloat(elevs[i].y); addChild(a); elevs[i].actor = a; continue
             }
-            guard let (tex, size) = Library.partTexture(set: elevs[i].set, index: elevs[i].frame) else { continue }
+            guard let (tex, size) = Library.partTexture(set: elevs[i].set, index: elevs[i].frame) else {
+                GameLog.log("ELEV missing sprite set=\(elevs[i].set) frame=\(elevs[i].frame) stage=\(stage) pos=(\(elevs[i].x),\(elevs[i].y))", key: "elev:\(stage):\(elevs[i].frame)")
+                continue
+            }
             let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1); n.zPosition = 2000 - CGFloat(elevs[i].y); addChild(n); elevs[i].node = n
         }
         layoutSunk(); layoutElevators()
@@ -1271,7 +1297,7 @@ final class ArenaScene: SKScene {
                 if descending, zAbs <= CGFloat(h) { zAbs = CGFloat(h); jumpT = -1; fallT = -1 }
             } else if fallT > 40 {                                         // fell far below the map: A_Fall (0x69520) -> state 0x3d CPU_DeadFall = death (see ARENA.md v4.117)
                 jumpT = -1; fallT = -1
-                pHP = 0; pstate = .dead; invuln = 0; Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell")
+                pHP = 0; pstate = .dead; invuln = 0; Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell"); GameLog.log("DEAD cause=fall pos=(\(Int(px)),\(Int(py))) lives=\(lives) stage=\(stage)")
             }
         } else if h == 1 { fallT = 0 }                                       // walked into a pit: start falling
         else if f.isReal(h) { if zAbs < CGFloat(h) { zAbs = CGFloat(h) }; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs }   // stepped up (<= 6); remember the last solid spot
@@ -1618,7 +1644,7 @@ final class ArenaScene: SKScene {
     /// All three destroyed -> stage clear (the exe starts ControlEndBoss3, the ending sequence).
     private func stepCoolers() {
         let live = enemies.filter { $0.kind == "Cooler" && !$0.dead }
-        if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer > 240 { finishBoss() } }; return }
+        if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer == 1 { GameLog.log("BOSS3 coolers destroyed stage=MAPBOSS3") }; if bossClearTimer > 240 { finishBoss() } }; return }
         guard !playerDead else { return }
         // exe scanBlow: each Cooler adds -2 / -1 / -0.5 px of x speed within 100 / 200 / 350 px. Summing three Coolers (up to 6 px/tick) is stronger than the 2.5 px walk speed
         // and made the fan unreachable in playtest, so only the strongest Cooler counts here (guess; the exe velocity/friction model is not ported).
@@ -1636,7 +1662,7 @@ final class ArenaScene: SKScene {
         guard enemies[i].kind == "Ocking2" else { return false }
         if enemies[i].bs >= 8 { enemies[i].state.hp = max(1, enemies[i].state.hp); return true }
         enemies[i].state.hp = 1; enemies[i].bt = 0; enemies[i].stun = 0
-        if !enemies[i].p2 { enemies[i].p2 = true; enemies[i].bs = 8 } else { enemies[i].bs = 9 }
+        if !enemies[i].p2 { enemies[i].p2 = true; enemies[i].bs = 8; GameLog.log("BOSS Ock phase2 stage=MAPOCK") } else { enemies[i].bs = 9; GameLog.log("BOSS Ock defeated stage=MAPOCK") }
         return true
     }
 
@@ -1749,7 +1775,7 @@ final class ArenaScene: SKScene {
         if godTimer > 0 { return }
         pHP -= dmg; invuln = 40
         player.flash()
-        if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play("DIE1P"); onStatus?("dead") } else { pstate = .hurt(0); Sfx.play("HITH") }
+        if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play("DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=hit dmg=\(dmg) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage.isEmpty ? "flat" : stage)") } else { pstate = .hurt(0); Sfx.play("HITH") }
     }
 
     private func spawn() {

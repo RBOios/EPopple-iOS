@@ -73,9 +73,20 @@ enum Library {
         return FileManager.default.fileExists(atPath: root.appendingPathComponent(relPath).path)
     }
 
+    /// One-line startup inventory for the diagnostic log (v4.128): which packs loaded and how many entries,
+    /// how many sprite sets / stages the JSON tables list, and whether HD is on.
+    static func logInventory() {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter { $0.hasSuffix(".pack") }.sorted()
+        let total = packs.reduce(0) { $0 + $1.index.count }
+        var note = ""
+        if names.count != packs.count { note = " WARN dir=\(names.count) loaded=\(packs.count)" }
+        GameLog.log("RES packs=\(names.joined(separator: ",")) total=\(total) sets=\(setNames().count) stages=\(stageNames().count) hd=\(hd)\(note)")
+    }
+
     static func load<T: Decodable>(_ type: T.Type, _ relPath: String) -> T? {
-        guard let data = data(relPath) else { return nil }
-        return try? JSONDecoder().decode(T.self, from: data)
+        guard let data = data(relPath) else { GameLog.log("RES json missing \(relPath)", key: "json:\(relPath)"); return nil }
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch { GameLog.log("RES json decode fail \(relPath): \(error.localizedDescription)", key: "jsondec:\(relPath)"); return nil }
     }
 
     static func setNames() -> [String] { load(SetList.self, "Data/_sets.json")?.sets ?? [] }
@@ -129,9 +140,13 @@ enum Library {
     private static var cache: [String: SKTexture] = [:]
 
     /// Pixel-art texture (nearest filtering). `relPath` is relative to Resources/, with extension.
-    static func texture(_ relPath: String) -> SKTexture? {
+    static func texture(_ relPath: String) -> SKTexture? { texture(relPath, logMiss: true) }
+    private static func texture(_ relPath: String, logMiss: Bool) -> SKTexture? {
         if let t = cache[relPath] { return t }
-        guard let d = data(relPath), let img = UIImage(data: d) else { return nil }
+        guard let d = data(relPath), let img = UIImage(data: d) else {
+            if logMiss { GameLog.log("RES texture missing \(relPath)", key: "tex:\(relPath)") }
+            return nil
+        }
         let t = SKTexture(image: img)
         t.filteringMode = .nearest
         cache[relPath] = t
@@ -140,9 +155,10 @@ enum Library {
 
     /// Texture plus its logical (original-pixel) size. The HD copy is 2x, so its logical size is half.
     static func textureWithSize(_ relPath: String) -> (SKTexture, CGSize)? {
-        if hd, let t = texture("HD/" + relPath) {
+        if hd, let t = texture("HD/" + relPath, logMiss: false) {
             return (t, CGSize(width: t.size().width / 2, height: t.size().height / 2))
         }
+        if hd { GameLog.log("RES HD missing \(relPath) -> SD fallback", key: "hd:\(relPath)") }
         guard let t = texture(relPath) else { return nil }
         return (t, t.size())
     }
@@ -255,7 +271,9 @@ enum Library {
     /// Full stage image, honoring the HD switch. Returns (image, scale divisor).
     static func stageImage(_ name: String) -> (UIImage, CGFloat)? {
         if hd, let d = data("HD/Stages/\(name).png"), let i = UIImage(data: d) { return (i, 2) }
+        if hd { GameLog.log("RES HD missing Stages/\(name).png -> SD fallback", key: "hd:Stages/\(name).png") }
         if let d = data("Stages/\(name).png"), let i = UIImage(data: d) { return (i, 1) }
+        GameLog.log("RES stage image missing \(name)", key: "stageimg:\(name)")
         return nil
     }
 
@@ -263,7 +281,7 @@ enum Library {
     static func audioURL(_ file: String) -> URL? {
         let loose = root.appendingPathComponent("Audio/\(file)")
         if FileManager.default.fileExists(atPath: loose.path) { return loose }
-        guard let d = data("Audio/\(file)") else { return nil }
+        guard let d = data("Audio/\(file)") else { GameLog.log("RES audio missing \(file)", key: "audio:\(file)"); return nil }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(file)
         if !FileManager.default.fileExists(atPath: tmp.path) { try? d.write(to: tmp) }
         return tmp

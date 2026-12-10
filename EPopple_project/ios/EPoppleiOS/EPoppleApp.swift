@@ -15,6 +15,54 @@ enum Breadcrumb {
     }
 }
 
+/// Diagnostic game log (v4.128): same file as the breadcrumbs (Documents/launch.log, visible in the Files app),
+/// so the user only ever has to send one file. Event-level lines only, never per tick/frame; repeated events
+/// are capped at one line per key per second, so logging costs nothing in frame time.
+/// Rotation: over 1 MB the oldest part is dropped, keeping roughly the last 500 KB.
+enum GameLog {
+    static let maxBytes = 1_048_576
+    static let keepBytes = 512_000
+    private static let fmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
+    private static var lastByKey: [String: Date] = [:]
+    private static var url: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("launch.log")
+    }
+    /// - Parameter key: when given, at most one line per second is written for that key.
+    static func log(_ msg: String, key: String? = nil) {
+        if let key = key {
+            let now = Date()
+            if let last = lastByKey[key], now.timeIntervalSince(last) < 1.0 { return }
+            lastByKey[key] = now
+        }
+        guard let url = url else { return }
+        let line = "\(fmt.string(from: Date())) \(msg)\n"
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > maxBytes {
+            rotate(url: url, size: size)
+        }
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+    private static func rotate(url: URL, size: Int) {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return }
+        h.seek(toFileOffset: UInt64(max(0, size - keepBytes)))
+        var tail = h.readDataToEndOfFile()
+        try? h.close()
+        if let nl = tail.firstIndex(of: 0x0A) { tail = tail[(nl + 1)...] }
+        var head = Data("...[log rotated, kept last ~500KB]\n".utf8)
+        head.append(tail)
+        try? head.write(to: url, options: .atomic)
+    }
+}
+
 /// Builds its content only after the tab was selected for the first time (keeps it afterwards),
 /// so that heavy scenes are not created at launch.
 struct LazyTab<Content: View>: View {
@@ -37,7 +85,11 @@ struct LazyTab<Content: View>: View {
 @main
 struct EPoppleApp: App {
     @State private var sel = 0
-    init() { Breadcrumb.log("launch; resources=\(Library.root.path) exists=\(FileManager.default.fileExists(atPath: Library.root.path))") }
+    init() {
+        Breadcrumb.log("launch; resources=\(Library.root.path) exists=\(FileManager.default.fileExists(atPath: Library.root.path))")
+        GameLog.log("LAUNCH v4.128")
+        Library.logInventory()
+    }
     var body: some Scene {
         WindowGroup {
             TabView(selection: $sel) {
