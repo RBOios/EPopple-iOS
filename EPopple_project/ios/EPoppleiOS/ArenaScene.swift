@@ -84,7 +84,7 @@ final class ArenaScene: SKScene {
     var onStatus: ((String) -> Void)?
     var onStageChange: ((String) -> Void)?
     /// "" = flat arena; "MAP001".. = stage mode (scrolling map, FLOOR collision, spawn list).
-    var stage = "" { didSet { if oldValue != stage { buildStage(); reset() } } }
+    var stage = "" { didSet { if oldValue != stage { buildStage(); reset(); syncBgm() } } }
 
     private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int) }  // item(0 bomb | 1 mine, tick)
     private struct HitboxFile: Codable {
@@ -254,6 +254,11 @@ final class ArenaScene: SKScene {
         return f.walkable(Int(x), Int(mapH - y))
     }
 
+    /// Stage music: the exe calls cdPlay(track) when a stage loop starts (see Bgm.stageTrack); the flat arena and the special room stay silent.
+    func syncBgm() {
+        if let t = Bgm.stageTrack[stage] { Bgm.play(t) } else { Bgm.stop() }
+    }
+
     private func buildStage() {
         bg?.removeFromParent(); bg = nil; floorMap = nil; stageSpawns = []; elevs = []; sunks = []
         for it in items { it.node?.removeFromParent() }; items = []
@@ -406,7 +411,7 @@ final class ArenaScene: SKScene {
             g.node.removeFromParent(); gemDrops.remove(at: i)
         }
         if levelUpT == 0, jumpT < 0, fallT < 0, case .idle = pstate, let need = Self.gemNeed[level], gems >= need, let n = Int(level), n < 5 {
-            gems = 0; levelUpT = 1; Sfx.play("LEVELUP"); onStatus?("LEVEL UP -> \(n + 1)")   // exe: state 0x3f (A_LevelUpStart), gems reset on entry
+            gems = 0; levelUpT = 1; startLevelUpMusic(); onStatus?("LEVEL UP -> \(n + 1)")   // exe: state 0x3f (A_LevelUpStart), gems reset on entry
         }
     }
     // MARK: Stage 6 key door -> special room -> level up -> back (exe: ControlSpecialOpenDoor 0xF9ED0, playStage6 flag 0x7cf5 -> stage 14, ControlSpecialRoomEvent 0x116ed0)
@@ -447,7 +452,7 @@ final class ArenaScene: SKScene {
         let t = spclT
         if t <= 60 { overlay(.black, 1 - CGFloat(t) / 60) }                       // fade in (guess)
         else if t < 160 { overlay(.black, 0) }                                    // players gather / dialog (not ported)
-        else if t == 160 { levelUpT = 1; Sfx.play("LEVELUP"); onStatus?("LEVEL UP (special room)") }
+        else if t == 160 { levelUpT = 1; startLevelUpMusic(); onStatus?("LEVEL UP (special room)") }
         else if t < 260 { overlay(.white, CGFloat(50 + (t - 160) / 2 - 50) / 100) } // flash: 0 .. 0.5
         else if t < 360 { overlay(.white, max(0, 0.5 - CGFloat(t - 260) / 200)) }
         if t >= 360, levelUpT == 0 {
@@ -497,6 +502,12 @@ final class ArenaScene: SKScene {
         sp.run(.sequence(acts))
         return true
     }
+    /// A_LevelUpStart: SBSTOP (stops sound effects) then cdPlay(8) for CPU / cdPlay(9) for FAN (once); the stage track is restarted afterwards (0x4b7b2, track DS:0x6bb2).
+    private func startLevelUpMusic() {
+        let tr = character == "FAN" ? 9 : 8
+        if Bgm.enabled, Bgm.available(tr) { Bgm.play(tr, loop: false) } else { Sfx.play("LEVELUP") }
+    }
+
     private func stepLevelUp() {
         levelUpT += 1
         invuln = max(invuln, 2)
@@ -525,7 +536,7 @@ final class ArenaScene: SKScene {
             Sfx.play("ENEMYDIE")
         }
         if t >= 154 {
-            levelUpT = 0
+            levelUpT = 0; syncBgm()
             if let n = Int(level), n < 5 { level = String(n + 1); onLevelChange?(level); _ = loadMaxHP(); pHP = min(pHP, maxHP) }
             invuln = max(invuln, 60)
         }
@@ -1640,7 +1651,10 @@ final class ArenaScene: SKScene {
             cam.position = CGPoint(x: cx, y: cy)
         }
         player.zPosition = 2000 - py
-        player.alpha = invuln > 0 && invuln % 4 < 2 ? 0.5 : 1
+        player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1
+        if levelUpT > 0 {       // A_LevelUpStart 0x4b212: player frame = 0x361 + counter (+0x12e, 0..0x99), same numbering in every level set
+            player.show(0x361 + min(levelUpT - 1, 0x99)); return
+        }
         switch pstate {
         case .idle where jumpT >= 0 || fallT >= 0: player.show(jumpT >= 0 ? Self.jumpFrame[jumpIdx] : 150)
         case .idle: player.show(walkTick > 0 ? c.walkBase + (walkTick / 2) % max(1, c.walkMod) : c.idle)

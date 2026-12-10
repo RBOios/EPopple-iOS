@@ -8,6 +8,7 @@ struct ArenaView: View {
     @State private var mix = ""
     @State private var stage = ""
     @State private var sfx = true
+    @State private var bgm = true
     @State private var heights = false
     @State private var glove = false
     @State private var debug = false
@@ -34,6 +35,7 @@ struct ArenaView: View {
                 Toggle("Debug", isOn: $debug).toggleStyle(.button).onChange(of: debug) { scene.showDebug = $0 }
                 Toggle("Heights", isOn: $heights).toggleStyle(.button).onChange(of: heights) { scene.heights = $0 }
                 Toggle("SFX", isOn: $sfx).toggleStyle(.button).onChange(of: sfx) { Sfx.enabled = $0 }
+                Toggle("BGM", isOn: $bgm).toggleStyle(.button).onChange(of: bgm) { Bgm.enabled = $0; if $0 { scene.syncBgm() } }
             }.padding(.horizontal)
             HStack(spacing: 30) {
                 ZStack {
@@ -63,6 +65,7 @@ struct ArenaView: View {
                 .font(.caption2).foregroundColor(.secondary).padding(.horizontal)
             Spacer()
         }
-        .onAppear { scene.level = level; scene.onStageChange = { stage = $0 }; scene.onLevelChange = { level = $0 } }
+        .onDisappear { Bgm.stop() }
+        .onAppear { scene.level = level; scene.syncBgm(); scene.onStageChange = { stage = $0 }; scene.onLevelChange = { level = $0 } }
     }
 }

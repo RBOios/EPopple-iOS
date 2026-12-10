@@ -489,3 +489,19 @@ EXE: putFixedSprite2 의 세트 인자 4 는 loadSprite(id 0x5a, 슬롯 4) 로 �
 ## v4.112 — 글자 스프라이트 수정 + EffectLevelUpGem 포팅
 수정: v4.111 은 글자를 ITEM17 NFS **프레임** 0x1bf.. 로 그렸지만, putFixedSprite2 는 **PSP 스프라이트** 번호를 직접 쓰고 ITEM17 의 프레임 447 ≠ 스프라이트 447 이다 → 스프라이트 PNG(ITEM17_0447..0454)를 왼쪽 위 기준으로 배치하도록 바로잡음. 글자 목표 x 는 EXE 처럼 플레이어 화면 x(160 + px − cam.x) − 0x2e 로 계산(10..240 제한). (EXE: A_LevelUpStart 0x4b220 에서 ctor 인자 x = 플레이어 x − 뷰 x.)
 EffectLevelUpGem 포팅 (EXE ctor 0x324e0, process 0x32580, show 0x325a0; 생성 지점 A_LevelUpStart tick 20(0x14) 직후 0x4b27b..): 플레이어 위치에서 발 아래 기준 20 px 위에 ITEM17 NFS 프레임을 `시작 + 2t/3` 로 재생, 시작 = 레벨 1/2/3/4/그 외 → 0x264/0x2f3/0x382/0x411/0x4a0, 2t/3 > 0x8d(141) 에서 종료(약 212틱, 레벨업 잠금 154틱보다 길어 잠금 후에도 이어짐). 인자 레벨(1)은 Level1 의 A_LevelUpStart 에서 확인; 다른 레벨의 인자는 같은 구조라는 가정(미확인). 프레임 그림 자체는 렌더로 검증하지 않음 → 체크리스트에서 확인.
+
+## v4.113 — 레벨업 중 플레이어 자신의 애니메이션
+EXE: A_LevelUpStart 0x4b200~0x4b212 가 매 틱 플레이어 프레임(+0x15)을 `0x361 + 카운터(+0x12e)` 로 설정(카운터 0..0x99, 0x99/0x9a 에서 다음 레벨 플레이어로 교체). 레벨 세트(CPULV1X.. / FANLV1X..)는 프레임 번호 체계가 같다고 가정(기존 포팅 전제와 동일).
+확인: CPULV1X 프레임 865(0x361)~1018(0x3fa)을 렌더하면 회전·전기·빛이 도는 레벨업 연출이 맞음(0x361+0/10/20/…/153 샘플 확인, 몸통·글러브 회전, 마지막에 원래 포즈로 수렴).
+포트: levelUpT>0 이면 refreshPlayer 가 `show(0x361 + min(levelUpT-1, 0x99))` 로 그리고 무적 깜빡임(alpha 0.5)을 끔. 잠금 동안 일반 상태 프레임(idle/attack…)은 쓰지 않음.
+미확인: FAN 캐릭터 세트에서도 같은 프레임 번호가 쓰이는지(FANLV1X 는 3036 프레임이라 범위는 충분), 연출 중 위치 고정(포트는 잠금으로 이동 불가).
+
+## v4.114 — CD 오디오 BGM
+발견: DosBox/CD/popple.bin(+cue)에 데이터 트랙 1개와 오디오 트랙 2~18 이 들어 있고, EXE 는 스테이지 루프 시작 때 `cdPlay(트랙)` 으로 재생한다. EXE 의 cdPlay 인자(호출 지점별 mov eax,imm 추출):
+- 2 = 인트로 FLI(playVisualFLI, 0xd31f2), 3 = Stage0/Stage1(playStage0 0x103ec1, playStage1 0x49911), 4 = Stage2, 5 = Boss1, 6 = Stage3, 7 = Stage4, 11 = Control2Boss3(보스3 후반 추정), 12 = Boss2, 13 = Stage6, 14 = Boss4, 15 = Stage7, 16 = BossOck, 17 = 엔딩(showEnding).
+- 레벨업: A_LevelUpStart 가 SBSTOP(효과음 정지) 후 cdPlay(8) (CPU 계열) / cdPlay(9) (FAN 계열) 재생, 끝나면 DS:0x6bb2 에 저장된 스테이지 트랙을 다시 재생(0x4b7b2). 트랙 8 = 7.6 s, 9 = 7.4 s 로 레벨업 154틱(≈7.7 s)과 일치.
+- Boss3(playBoss3Stage 0xb870b)와 BossOck 일부는 변수(DS:0x6bb2)로 트랙을 넘겨 정적으로 확정 못함 → Boss3 = 10 은 **추정**(10번이 어느 곳에서도 즉시값으로 안 쓰임, 11 은 Control2Boss3).
+- 트랙 18(3.6 s)은 즉시값 호출이 없어 미사용으로 보고 제외.
+변환: ffmpeg 로 raw CD 섹터 → AAC 64 kbps 32 kHz (트랙당 0.05~1.9 MB, 합계 약 18 MB). 파일: Resources/Audio/BGM/t02~t17.m4a.
+포트: Bgm.swift (AVAudioPlayer, 스테이지 트랙 루프 / 레벨업 징글 1회), ArenaScene.syncBgm() (stage 변경·레벨업 종료 시), ArenaView 에 BGM 토글, 화면 이탈 시 정지. 평지 Arena 와 특수 방(MAPSPCL)은 무음. 징글이 없으면 기존 LEVELUP 효과음 사용.
+미구현/추정: EXE 의 특수 방·Ock 이벤트 트랙, 보스 전투 중 트랙 전환, 루프 지점(CD 는 끝에서 처음으로 단순 반복 가정), 인트로/엔딩 트랙 연결(타이틀 흐름 미포팅).
