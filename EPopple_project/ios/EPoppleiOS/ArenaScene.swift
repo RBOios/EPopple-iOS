@@ -2042,6 +2042,7 @@ final class ArenaScene: SKScene {
     private var laserBolts: [(node: ActorNode, x: CGFloat, y: CGFloat, vx: CGFloat, age: Int)] = []   // v4.175: B3BACK bolt sprites
     private var redAlertNode: ActorNode?   // v4.175: B3BACK sprite 45-47 at map (1635,83)
     private var coolerDeaths: [(node: ActorNode, x: CGFloat, top: CGFloat, t: Int)] = []   // v4.175: CoolerShow death anim (sprites 80-95)
+    private var createRoach: [(type: Int, t: Int)] = []   // v4.179: CreateRoach controls (Boss3 process inlines the ctor)
     // v4.174: boss HP bar (exe loadBar/putBar, files 0x7DFE0/0x7E040). The frame
     // plate is a sprite from the boss's own set; the fill is BOSS1BAR.PAT
     // (da5[28], 120x6 solid palette rows) drawn as six shape rows so the
@@ -2209,6 +2210,7 @@ final class ArenaScene: SKScene {
             for n in powerSwitchNodes { n.removeFromParent() }; powerSwitchNodes = []
             bridgeKeysShown = speakerBridgeDone ? 6 : 0
             for n in bridgeNodes { n.removeFromParent() }; bridgeNodes = []
+            createRoach = []   // v4.179
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
@@ -3957,8 +3959,14 @@ final class ArenaScene: SKScene {
                 let vx = CGFloat(enemies[i].s60) * 4 / 256, vy = CGFloat(enemies[i].s64) * 2 / 256   // px per tick, from exe
                 let nx = enemies[i].x + (abs(dx) > 1 ? (dx > 0 ? vx : -vx) : 0)
                 let ny = enemies[i].y + (abs(dy) > 1 ? (dy > 0 ? vy : -vy) : 0)
-                if walkable(nx, enemies[i].y) { enemies[i].x = nx }
-                if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+                // v4.179: Condens CheckLimitArea (file 0xC7540): while on a floor cell with
+                // attr 0x20 (only FLOOR2 x 1392..1656, y 1280..1376 has any), leaving the
+                // area reverses its velocity/facing in walk states 2/3/0x1e — i.e. it is
+                // confined to the marked area. Port chase AI equivalent: refuse moves that
+                // would leave attr-0x20 cells while currently inside.
+                let confined = enemies[i].kind == "Condens" && floorMap?.attr(Int(enemies[i].x), Int(sceneY(enemies[i].y))) == 0x20
+                if walkable(nx, enemies[i].y) && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = nx }
+                if walkable(enemies[i].x, ny) && (!confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20) { enemies[i].y = ny }
                 enemies[i].anim += 1
             } else if let m = Self.multiAttack[enemies[i].kind] {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
@@ -5132,6 +5140,7 @@ final class ArenaScene: SKScene {
     /// laser port selection/timing is approximated from the server styles.
     private func stepCoolers() {
         stepCoolerDeaths()   // v4.175: runs even after the last cooler is removed
+        stepCreateRoach()    // v4.179: control runs to counter 280 even if coolers end
         let idxs = enemies.indices.filter { enemies[$0].kind == "Cooler" }
         if idxs.isEmpty {
             if coolerSeen {
@@ -5204,6 +5213,14 @@ final class ArenaScene: SKScene {
                 }
             case 4:   // death (file 0xE1E00): one-shot effects, then remove
                 if age == 1 {
+                    // v4.179: Boss3::process (files 0xE23AE/0xE247D/0xE2548) inlines the
+                    // CreateRoach ctor (file 0xE2730) when a Cooler dies while another
+                    // Cooler is still alive; type = rand & 1.
+                    if idxs.contains(where: { enemies[$0].bState != 4 }) {
+                        let type = Int.random(in: 0...1, using: &rng)
+                        createRoach.append((type: type, t: 0))
+                        GameLog.log("CREATEROACH start type=\(type) stage=MAPBOSS3")
+                    }
                     startQuake(1); Sfx.playSound(17)
                     spawnPang(x: enemies[i].x, y: enemies[i].y)
                     // v4.175: Cooler frame 0 triggers CoolerShow state 1 (process file
@@ -5225,6 +5242,37 @@ final class ArenaScene: SKScene {
         if push > 0, !playerDead, walkable(px - push, py) { px -= push }
         stepBoss3Lasers(destroyed: destroyed)
         stepRedAlert(destroyed: destroyed)
+    }
+
+    /// CreateRoach (ctor file 0xE2730, process file 0xE2750): counter +0x4, type +0xc.
+    /// Every 10 ticks an EffectQuake(1). Type 0 spawns Roach (ctor file 0xFE900) at
+    /// counters 100 (1532,191), 120 (1592,216), 150 (1436,226), 170 (1362,206), then
+    /// ItemEnergy1 at 200 (CPU (1346,240) / FAN (1316,192)). Type 1 spawns Roach at
+    /// 200 (1512,194), 220 (1582,216), 240 (1406,240), 260 (1372,206), then
+    /// ItemEnergy3 at 270 (CPU (1326,230) / FAN (1356,204)). Deletes after counter 280.
+    private func stepCreateRoach() {
+        guard !createRoach.isEmpty else { return }
+        for i in createRoach.indices {
+            createRoach[i].t += 1
+            let t = createRoach[i].t
+            if t % 10 == 0 { startQuake(1) }
+            let roaches: [Int: (CGFloat, CGFloat)] = createRoach[i].type == 0
+                ? [100: (1532, 191), 120: (1592, 216), 150: (1436, 226), 170: (1362, 206)]
+                : [200: (1512, 194), 220: (1582, 216), 240: (1406, 240), 260: (1372, 206)]
+            if let pos = roaches[t] {
+                pending.append((1, "Roach", pos.0, sceneY(pos.1), [64, 32], nil, 0, 0, 0, 0, false))
+                GameLog.log("CREATEROACH spawn Roach t=\(t) pos=(\(Int(pos.0)),\(Int(pos.1))) stage=MAPBOSS3")
+            }
+            if createRoach[i].type == 0, t == 200 {
+                let pos: (CGFloat, CGFloat) = character == "FAN" ? (1316, 192) : (1346, 240)
+                dropItem("ItemEnergy1", n: 1, x: pos.0, y: sceneY(pos.1))
+            }
+            if createRoach[i].type == 1, t == 270 {
+                let pos: (CGFloat, CGFloat) = character == "FAN" ? (1356, 204) : (1326, 230)
+                dropItem("ItemEnergy3", n: 1, x: pos.0, y: sceneY(pos.1))
+            }
+        }
+        createRoach.removeAll { $0.t > 280 }
     }
 
     /// CoolerShow death (process file 0xE17F0, show file 0xE1950): state 1 (20 ticks)
