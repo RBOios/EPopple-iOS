@@ -145,6 +145,11 @@ struct SaveData: Codable, Equatable {
     var map006BonusDone: Bool = false
     var map006Rock280Done: Bool = false
     var map006Rock264Done: Bool = false
+    /// v4.198: remaining ExpCondensers exploded, by port id (0 = MAP000
+    /// (2735,928) DS:0x7adf, 1 = MAP002 (343,1328) DS:0x7af1, 2 = MAP002
+    /// (423,1328) DS:0x7af2, 3 = MAP002 (1190,1248) DS:0x7b02; inverted,
+    /// true = done). Default [] so older saves decode (they replay once).
+    var extraCondensersDone: [Int] = []
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {

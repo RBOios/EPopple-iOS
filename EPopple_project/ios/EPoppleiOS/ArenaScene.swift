@@ -83,7 +83,7 @@ struct ArenaConfig: Codable {
         let hp: [Int]; let contact: [Int]; let guess: [String]
     }
     let chars: [String: Char]
-    let enemies: [String: EnemyKind]
+    var enemies: [String: EnemyKind]   // v4.198: var so Bolt1/SummonBolt can be injected (absent from _arena.json)
 }
 
 final class ArenaScene: SKScene {
@@ -173,14 +173,29 @@ final class ArenaScene: SKScene {
         var bTargetX: CGFloat = 246, bTargetY: CGFloat = 357   // v4.171: MotorBoss target (+0x98/+0x9c, map coords)
         var bZ: CGFloat = 0    // v4.171: MotorBoss absolute z (+0x2d); lift is derived against the floor
     }
-    private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
+    private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64), "Bolt1": (192, 90), "SummonBolt": (192, 90)]   // v4.198: commander/summon speeds (ctor +0x60/+0x64)
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
         if let sp = sp, sp.count >= 2 { return (sp[0], sp[1]) }
         return Self.speedTable[kind] ?? (64, 40)
     }
     private var nextID = 0
 
-    private let cfg: ArenaConfig? = Library.load(ArenaConfig.self, "Data/_arena.json")
+    // v4.198: Bolt1/SummonBolt are missing from _arena.json (so the MAP003
+    // ControlSummonBoltCommander spawns were filtered out and never appeared);
+    // inject them here instead of regenerating game1.pack for two entries.
+    // Bolt1 ctor file 0xCFB40: HP 40, gems 2, speeds 192/90, walk frame 30+counter.
+    // SummonBolt ctor file 0xD2DB0: HP 1, gems 0, speeds 192/90, frame base 30.
+    // Contact damage is a guess (scanAttack not decoded).
+    private let cfg: ArenaConfig? = {
+        guard var c = Library.load(ArenaConfig.self, "Data/_arena.json") else { return nil }
+        if c.enemies["Bolt1"] == nil {
+            c.enemies["Bolt1"] = ArenaConfig.EnemyKind(set: "BOLTX", walkBase: 30, walkMod: 60, still: nil, hp: [40, 40], contact: [4, 4], guess: ["contact damage"])
+        }
+        if c.enemies["SummonBolt"] == nil {
+            c.enemies["SummonBolt"] = ArenaConfig.EnemyKind(set: "BOLTX", walkBase: 30, walkMod: 60, still: nil, hp: [1, 1], contact: [3, 3], guess: ["contact damage"])
+        }
+        return c
+    }()
     private let atr: [String: [Int]] = Library.load([String: [Int]].self, "Data/_atr_tables.json") ?? [:]
     private let bodies: [String: HitboxFile.Box] = Library.load(HitboxFile.self, "Data/_hitboxes.json")?.body ?? [:]
     private var player = ActorNode(set: "CPULV1X")
@@ -697,7 +712,7 @@ final class ArenaScene: SKScene {
         let kinds = Set(cfg?.enemies.keys.map { $0 } ?? [])
         eventDone = Array(repeating: false, count: Self.eventGroups[stage]?.count ?? 0)
         pending = []
-        stageSpawns = Library.spawns(stage).filter { kinds.contains($0.cls) }
+        stageSpawns = Library.spawns(stage).filter { kinds.contains($0.cls) || $0.cls == "ControlSummonBoltCommander" }   // v4.198: commander spawns become Bolt1 below
             .filter { s in
                 // v4.190: MAP002 arena spots — the ev copies are Control2Stage2's
                 // waves (stepArena spawns them) and the plain Diod x4 exist only
@@ -716,7 +731,7 @@ final class ArenaScene: SKScene {
                 if s.ev == true { return false }
                 return !(s.cls == "Diod" && !arenaDone)
             }
-            .map { (cls: $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: $0.ev == true ? 3 : 0) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain)
+            .map { (cls: $0.cls == "ControlSummonBoltCommander" ? "Bolt1" : $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: $0.ev == true ? 3 : 0) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain); v4.198: ControlSummonBoltCommander (ctor file 0xBDDB0) builds its Bolt1 at the spawn point
         // v4.169: Stage6Control3 guard Snow x7 (ctor file 0x11F990) — created with SnowBomb1
         // while DS:0x7baa is pending, so absent on a MAP006 entry after completion. Snow ctor
         // (file 0x113190): HP 86, gems 3, speeds (+0x60/+0x64) and facing (+0x14) per guard,
@@ -1203,6 +1218,7 @@ final class ArenaScene: SKScene {
     }
     /// processItemCreate: 33% a random item (cascade below), else gems worth the enemy's value.
     private func dropGems(_ i: Int, force: Bool = false) {
+        if enemies[i].kind == "SummonBolt" { return }   // v4.198: ctor +0x53 = 0 gems (file 0xD2DB0)
         // Motor gem variant (ctor +0x53): MAP004's HP-100 variant drops 4 gems, the normal HP-147 one drops 6 (v4.129)
         let g = enemies[i].gem > 0 ? enemies[i].gem : (enemies[i].kind == "Motor" && stage == "MAP004" ? 4 : (Self.gemValue[enemies[i].kind] ?? 2)), x = enemies[i].x, y = enemies[i].y
         if !force && Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(x, y); return }
@@ -2755,6 +2771,281 @@ final class ArenaScene: SKScene {
             } }
         }
         return out
+    }
+
+    // MARK: v4.198 small leftovers sweep
+    //
+    // BadakControl (ctor file 0x13C940, process file 0x13C9A0, only caller
+    // playBossOckStage call file 0x138F22): NOT ported. It drifts a fixed-point
+    // point (init 204,180) toward BossOckPTR (DS:0x8d34) at <=0.094 px/tick
+    // (XInc/YInc DS:0x5d1c/0x5d38 = [-3..3], velocity table[counter/5]*8) and
+    // writes DS:0x5d7a = x%320+16, DS:0x5d7e = y%200 — the parallax
+    // background-layer scroll (BackX/BackY; initViewPlayerBossOck file
+    // 0x5B4D0 sets view (64,16), back (220,180)). The port has one composite
+    // stage image and a locked MAPOCK camera (v4.185), no separate back
+    // layer; shifting the composite would move the painted floor too.
+    //
+    // BossEndControl (ctor file 0xABF10, process file 0xABBE0): no direct
+    // ctor caller — Boss1::process builds it inline (vtable store file
+    // 0xA835D) on death. It poses the players (pending state 0x54), spawns
+    // Gem(208,320,510,10) at counter 70, fades and sets NextStage 6
+    // (file 0xABDB0). Already covered by finishBoss/bossClearTimer; verified,
+    // no change.
+    //
+    // SummonBolt commander: ControlSummonBoltCommander ctor file 0xBDDB0
+    // creates Bolt1(x,y,192,90,HP40,gems2) and clears 4 EnemyInfo summon
+    // slots; process file 0xBDED0 is a 13-state machine (~0x13a0 bytes) whose
+    // summon states 3/4/7 call SummonBolt(x,y) (file 0xBF350: 4 spots
+    // (+15,-10)/(+50,-10)/(+35,+10)/(+70,+10), each needing floor z == Bolt1
+    // z at 3 samples) then wait ~200 ticks. Each spot builds
+    // ControlSummonBolt (ctor file 0x81F50, counter 14975): pang frame 556 at
+    // once, SummonBolt (HP 1, gems 0) 26 ticks later (process file 0x81F90).
+    // Port approximation: Bolt1 uses the generic chase/contact AI; every
+    // 200 ticks in view it re-summons up to 4 live SummonBolts at the exe
+    // offsets (walkable check stands in for the z test), pang + 26-tick
+    // pending like the exe. Summoned bolts carry the commander's tag, so in
+    // MAP003EV they must also die to win (exe Control2EventStage3 waits for
+    // every spawned id, summoned bolts included via their EnemyInfo slots).
+    private func stepBoltCommander(_ i: Int) {
+        enemies[i].bt += 1
+        guard enemies[i].bt >= 200, abs(px - enemies[i].x) < 320, abs(py - enemies[i].y) < 220 else { return }
+        enemies[i].bt = 0
+        let live = enemies.filter { $0.kind == "SummonBolt" && !$0.dead && $0.tag == enemies[i].tag }.count
+            + pending.filter { $0.cls == "SummonBolt" && $0.tag == enemies[i].tag }.count
+        var room = 4 - live
+        guard room > 0 else { return }
+        for (ox, oy) in [(15, -10), (50, -10), (35, 10), (70, 10)] as [(CGFloat, CGFloat)] {
+            if room <= 0 { break }
+            let sx = enemies[i].x + ox, sy = enemies[i].y - oy   // scene y is up; exe map y is down
+            guard walkable(sx, sy) else { continue }
+            spawnPang(x: sx, y: sy)
+            pending.append((26, "SummonBolt", sx, sy, [192, 90], 1, 0, enemies[i].tag, 0, 0, false))
+            room -= 1
+        }
+        GameLog.log("BOLT summon pos=(\\(Int(enemies[i].x)),\\(Int(sceneY(enemies[i].y)))) live=\\(live) stage=\\(stage)")
+    }
+
+    // Remaining ExpCondensers (ctor file 0x5D120, process file 0x5D1D0,
+    // show file 0x5D4A0, setAttacked file 0x5D580; HP 50 always). Intact
+    // show: BACK sprites base+2/(base+3)/(base+4) at (drawX,drawY),
+    // (drawX+21,drawY-1), (drawX+42,drawY-1). Remnant offsets copy the two
+    // already-ported instances of the same base (BACKST2 base 38: v4.194
+    // platform; BACKST1 base 51: v4.193 Event4). Explosion = sound 0x11,
+    // pang pair frame 604, item drop, flag cleared (persisted here as ids).
+    private struct ExtraCondenser {
+        let id: Int; let stage: String; let x: CGFloat; let y: CGFloat   // actor map pos
+        let drawX: CGFloat; let drawY: CGFloat; let base: Int; let set: String
+        let item: String; let count: Int
+        var hp = 50; var nodes: [ActorNode] = []
+    }
+    private var extraCondensersDone: Set<Int> = []   // persisted (v4.198)
+    private var extraCondensers: [ExtraCondenser] = []
+    private static let extraCondenserDefs: [(Int, String, CGFloat, CGFloat, CGFloat, CGFloat, Int, String, String, Int)] = [
+        // MAP000 (2735,928) calls files 0x51E1D/0x51E57, flag DS:0x7adf, RocketPunch x2
+        (0, "MAP000", 2735, 928, 2705, 735, 51, "BACKST1", "ItemRocketPunch", 2),
+        // MAP002 (343,1328) calls 0x5431B/0x54355, flag DS:0x7af1, SpeedGlove x3
+        (1, "MAP002", 343, 1328, 313, 1235, 38, "BACKST2", "ItemSpeedGlove1", 3),
+        // MAP002 (423,1328) calls 0x543A5/0x543DF, flag DS:0x7af2, PowerGlove x3
+        (2, "MAP002", 423, 1328, 393, 1235, 38, "BACKST2", "ItemPowerGlove1", 3),
+        // MAP002 (1190,1248) calls 0x54B00/0x54B3A, flag DS:0x7b02, RocketPunch x3
+        (3, "MAP002", 1190, 1248, 1160, 1091, 38, "BACKST2", "ItemRocketPunch", 3),
+    ]
+    private func buildExtraCondensers() {
+        for c in extraCondensers { for n in c.nodes { n.removeFromParent() } }
+        extraCondensers = []
+        for d in Self.extraCondenserDefs where d.1 == stage {
+            var c = ExtraCondenser(id: d.0, stage: d.1, x: d.2, y: d.3, drawX: d.4, drawY: d.5, base: d.6, set: d.7, item: d.8, count: d.9)
+            let parts: [(Int, CGFloat, CGFloat)]
+            if extraCondensersDone.contains(c.id) {
+                parts = c.set == "BACKST2"
+                    ? [(c.base, c.drawX - 4, c.drawY + 27), (c.base + 1, c.drawX + 33, c.drawY + 31)]
+                    : [(c.base, c.drawX - 5, c.drawY + 57), (c.base + 1, c.drawX + 32, c.drawY + 57)]
+            } else {
+                parts = [(c.base + 2, c.drawX, c.drawY), (c.base + 3, c.drawX + 21, c.drawY - 1), (c.base + 4, c.drawX + 42, c.drawY - 1)]
+            }
+            for (spr, x, y) in parts {
+                let n = ActorNode(set: c.set); n.showSprite(spr)
+                n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(c.y)
+                addChild(n); c.nodes.append(n)
+            }
+            extraCondensers.append(c)
+        }
+    }
+    private func hitExtraCondensers(hx: CGFloat, hy: CGFloat, dmg: Int) {
+        for i in extraCondensers.indices where !extraCondensersDone.contains(extraCondensers[i].id) {
+            let c = extraCondensers[i]
+            guard !hitThisAttack.contains(2_000_100 + c.id),
+                  abs(hx - c.x) <= 44, abs(sceneY(py) - c.y) <= 26,
+                  hy >= sceneY(c.y) - 24, hy <= sceneY(c.y) + 70 else { continue }
+            hitThisAttack.insert(2_000_100 + c.id)
+            extraCondensers[i].hp -= dmg
+            for n in c.nodes { n.flash() }
+            GameLog.log("EXPCOND hit id=\\(c.id) dmg=\\(dmg) hp=\\(extraCondensers[i].hp) stage=\\(stage)")
+            guard extraCondensers[i].hp <= 0 else { continue }
+            Sfx.playSound(0x11)
+            for (x, y) in [(c.x - 8, c.y + 12), (c.x + 5, c.y + 13)] as [(CGFloat, CGFloat)] {
+                let n = ActorNode(set: "ITEM17"); n.show(604)
+                n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(y)
+                addChild(n); pangs.append((n, 0))
+            }
+            extraCondensersDone.insert(c.id); autoSave()
+            buildExtraCondensers()
+            dropItem(c.item, c.count, x: c.x, y: sceneY(c.y))
+            GameLog.log("EXPCOND exploded id=\\(c.id) item=\\(c.item)x\\(c.count) stage=\\(stage)")
+            onStatus?("Something came out")
+            return   // buildExtraCondensers replaced the array
+        }
+    }
+
+    // HintVideo actor (ctor file 0x13F5B0, only caller createObjects2 call
+    // file 0x54DBC: (1106,1082), flag DS:0x7b07; process file 0x13F660,
+    // show file 0x13FCB0). The dialog (TALK2X pages 200..300) was already
+    // ported as dialogs["MAP002"]; only the actor was missing. Idle frame
+    // 90+counter for 128 ticks in KID2X (MAP002 event set), ITEM17 shadow
+    // sprite 247/248 at x-13. Drawn always (exe draws it before/after the
+    // dialog; the flag only gates the cutscene).
+    private var hintVideoNode: ActorNode?, hintVideoShadow: ActorNode?, hintVideoT = 0
+
+    // CreateRollingCondenser (ctor file 0x7CAF0, process file 0x7CB20; only
+    // callers createObjects2 files 0x55006/0x5503E/0x55076) + RollingCondenser
+    // (ctor file 0x7B9A0, process file 0x7BA40, show file 0x7C640,
+    // scanAttack file 0x7C740: damage 6, half-width 9). Spawner: pang frame
+    // 556 at counter%period == 0, roller at == 25, never deletes. Roller:
+    // ITEM17 frame 204+-counter%14 by velocity sign, shadow sprite 218/219,
+    // slope physics (getZHeight samples, factor 96/128), deletes when its
+    // z falls below 590. Port approximation: constant roll speed with
+    // wall bounce (walkable), contact damage 6, despawn off the spawn
+    // terrace (x < 1500 or not walkable after falling) / after 900 ticks.
+    private struct Roller { let node: ActorNode; let shadow: ActorNode; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var t = 0 }
+    private var rollers: [Roller] = []
+    private var rollerT = 0
+    private static let rollerSpawners: [(CGFloat, CGFloat, Int)] = [(1995, 1008, 300), (2010, 1040, 350), (2005, 1019, 250)]
+
+    // Conveyor machine visual: ConveyerController process file 0x5ECE0 builds
+    // MovingEYE x2 (ctor file 0x5E380, show file 0x5E740), Conveyer (ctor
+    // file 0x5EA20, show file 0x5EBA0: BACK sprite 22 at (x-63,y+10)) and
+    // ConveyArrow x3 (ctor file 0x5E7D0, show file 0x5EA00: BACK sprites
+    // 14..21 moving diagonally, velocity speed<<6 fixed point). Belts
+    // themselves were ported in v4.183; this draws the machine/eyes/arrows
+    // for MAP000/001/002 controllers (BACKST1 for MAP000/001, BACKST2 for
+    // MAP002 — sprites 14..28 are identical in both sets). Eye player-
+    // tracking (process file 0x5E410) is approximated with static eye
+    // sprites 27/28; arrow wrap length is approximated.
+    // MAP003 ConveyArrow1..5_St3 (ctors files 0xBF830/0xBFB50/0xBFE80/
+    // 0xC0170/0xC04C0, shows files 0xBFB30/0xBFE60/0xC0150/0xC04A0/0xC08F0):
+    // BACKST3 sprite 11+ moving +x at drawY 702/846/754/986/1021, speeds
+    // 5/3/5/7/7, x bounds from the ctor constants. (Spawn y=1 rows are the
+    // ctor ebx arg, not a map y; drawY is the ecx arg.)
+    private struct ConveyVisual { let node: ActorNode; var x: CGFloat; var y: CGFloat; let vx: CGFloat; let vy: CGFloat; let wrap: CGFloat; let base: Int; let mod: Int; var t = 0 }
+    private var conveyVisuals: [ConveyVisual] = []
+    private func addConveyVisual(set: String, sprite: Int, x: CGFloat, mapY: CGFloat, vx: CGFloat = 0, vy: CGFloat = 0, wrap: CGFloat = 0, base: Int = -1, mod: Int = 1) {
+        let n = ActorNode(set: set)
+        if base >= 0 { n.showSprite(base) } else { n.showSprite(sprite) }
+        n.position = CGPoint(x: x, y: sceneY(mapY)); n.zPosition = 1990 - sceneY(mapY)
+        addChild(n)
+        conveyVisuals.append(ConveyVisual(node: n, x: x, y: mapY, vx: vx, vy: vy, wrap: wrap, base: base, mod: mod))
+    }
+
+    private func buildLeftovers198() {
+        hintVideoNode?.removeFromParent(); hintVideoNode = nil
+        hintVideoShadow?.removeFromParent(); hintVideoShadow = nil
+        hintVideoT = 0; rollerT = 0
+        for r in rollers { r.node.removeFromParent(); r.shadow.removeFromParent() }; rollers = []
+        for v in conveyVisuals { v.node.removeFromParent() }; conveyVisuals = []
+        buildExtraCondensers()
+        if stage == "MAP002" {
+            let n = ActorNode(set: "KID2X"); n.show(90)
+            n.position = CGPoint(x: 1106, y: sceneY(1082)); n.zPosition = 2000 - sceneY(1082)
+            addChild(n); hintVideoNode = n
+            let sh = ActorNode(set: "ITEM17"); sh.showSprite(247)
+            sh.position = CGPoint(x: 1093, y: sceneY(1082)); sh.zPosition = 1999 - sceneY(1082)
+            addChild(sh); hintVideoShadow = sh
+        }
+        // Conveyor machines (controller spawn points from _spawns.json).
+        let controllers: [String: [(CGFloat, CGFloat, String, CGFloat)]] = [
+            "MAP000": [(1750, 1047, "BACKST1", 2), (2071, 1047, "BACKST1", 3)],
+            "MAP001": [(551, 519, "BACKST1", 4), (1087, 336, "BACKST1", 2)],
+            "MAP002": [(1018, 1100, "BACKST2", 5), (1616, 520, "BACKST2", 5)],
+        ]
+        for (x, y, set, speed) in controllers[stage] ?? [] {
+            addConveyVisual(set: set, sprite: 22, x: x - 63, mapY: y + 10)
+            addConveyVisual(set: set, sprite: 27, x: x - 84, mapY: y - 11)
+            addConveyVisual(set: set, sprite: 28, x: x - 27, mapY: y - 12)
+            for (ox, oy) in [(28, 110), (-12, 70), (-52, 30)] as [(CGFloat, CGFloat)] {
+                addConveyVisual(set: set, sprite: 14, x: x + ox, mapY: y + oy,
+                                vx: speed / 4, vy: speed / 4, wrap: 80, base: 14, mod: 8)
+            }
+        }
+        if stage == "MAP003" {
+            // (xs, drawY, speed, xLo, xHi) per ConveyArrow type; wrap = hi-lo.
+            let rows: [([CGFloat], CGFloat, CGFloat, CGFloat)] = [
+                ([480, 565, 650, 735, 820], 702, 5, 402),
+                ([445, 495, 545], 846, 3, 331),
+                ([1168, 1218, 1268, 1318, 1368, 1418, 1468, 1518, 1568], 754, 5, 435),
+                ([1151, 1226], 986, 7, 127),
+                ([1324, 1409], 1021, 7, 138),
+            ]
+            for (xs, drawY, speed, wrap) in rows {
+                for x in xs {
+                    addConveyVisual(set: "BACKST3", sprite: 11, x: x, mapY: drawY,
+                                    vx: speed / 4, vy: 0, wrap: wrap, base: 11, mod: 7)
+                }
+            }
+        }
+    }
+
+    private func stepLeftovers198() {
+        if let n = hintVideoNode {
+            hintVideoT += 1
+            n.show(90 + hintVideoT % 128)
+            hintVideoShadow?.showSprite(247 + hintVideoT % 2)
+        }
+        for i in conveyVisuals.indices where conveyVisuals[i].wrap > 0 {
+            conveyVisuals[i].t += 1
+            conveyVisuals[i].x += conveyVisuals[i].vx
+            conveyVisuals[i].y += conveyVisuals[i].vy
+            if conveyVisuals[i].t > Int(conveyVisuals[i].wrap / max(0.01, conveyVisuals[i].vx)) {
+                conveyVisuals[i].t = 0
+                conveyVisuals[i].x -= conveyVisuals[i].wrap
+                conveyVisuals[i].y -= conveyVisuals[i].vy * conveyVisuals[i].wrap / max(0.01, conveyVisuals[i].vx)
+            }
+            let v = conveyVisuals[i]
+            v.node.position = CGPoint(x: v.x, y: sceneY(v.y))
+            if v.base >= 0 { v.node.showSprite(v.base + (v.t / 7) % v.mod) }
+        }
+        guard stage == "MAP002" else { return }
+        rollerT += 1
+        for (x, y, period) in Self.rollerSpawners {
+            if rollerT % period == 0, abs(px - x) < 420, abs(sceneY(py) - y) < 300 {
+                spawnPang(x: x, y: sceneY(y))
+            }
+            if rollerT % period == 25, abs(px - x) < 520, abs(sceneY(py) - y) < 360 {
+                let n = ActorNode(set: "ITEM17"); n.show(204)
+                n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(y)
+                addChild(n)
+                let sh = ActorNode(set: "ITEM17"); sh.showSprite(218)
+                sh.position = CGPoint(x: x - 20, y: sceneY(y)); sh.zPosition = 1999 - sceneY(y)
+                addChild(sh)
+                rollers.append(Roller(node: n, shadow: sh, x: x, y: sceneY(y), vx: -1.5))
+                GameLog.log("ROLLER spawn pos=(\\(Int(x)),\\(Int(y))) period=\\(period) stage=MAP002")
+            }
+        }
+        for i in rollers.indices.reversed() {
+            rollers[i].t += 1
+            let nx = rollers[i].x + rollers[i].vx
+            if walkable(nx, rollers[i].y) { rollers[i].x = nx } else { rollers[i].vx = -rollers[i].vx }
+            let r = rollers[i]
+            r.node.position = CGPoint(x: r.x, y: r.y); r.node.zPosition = 2000 - r.y
+            r.node.show(r.vx < 0 ? 204 + r.t % 14 : 217 - r.t % 14)
+            r.shadow.position = CGPoint(x: r.x - 20, y: r.y); r.shadow.zPosition = 1999 - r.y
+            r.shadow.showSprite(218 + r.t % 2)
+            if abs(px - r.x) < 23, abs(py - r.y) < 10, invuln == 0, godTimer == 0, !playerDead {
+                hurtPlayer(6)   // scanAttack file 0x7C740 damage 6
+            }
+            if r.t > 900 || r.x < 1400 || r.x > 2300 {
+                r.node.removeFromParent(); r.shadow.removeFromParent(); rollers.remove(at: i)
+            }
+        }
     }
 
     /// (Re)build the kid / platform / bridge nodes for a MAP002 entry;
@@ -4366,7 +4657,7 @@ final class ArenaScene: SKScene {
     /// then returns NextStage 6 (MAP003) with DS:0x7b2f = 0. Port: actors are
     /// E3CHARDX nodes (frame bases approximated per actor, choreography reduced
     /// to idle during dialog + walk-off), dialog is the MAP003EV table above,
-    /// fight spawns via pending (Disc1 approximates the bolt commanders),
+    /// fight spawns via pending (v4.198: real Bolt1 commanders, was Disc1),
     /// win returns to MAP003 at (1110,1050).
     private func startEvEvent() {
         evPhase = 1; evT = 0
@@ -4404,8 +4695,8 @@ final class ArenaScene: SKScene {
                 pending.append((30, "Nut1", 1428, sceneY(380), [64, 40], nil, 0, 9, 0, 0, false))
                 pending.append((60, "Trans1", 1428, sceneY(380), [192, 128], nil, 0, 9, 0, 0, false))
                 pending.append((90, "Trans1", 1428, sceneY(380), [192, 128], nil, 0, 9, 0, 0, false))
-                pending.append((120, "Disc1", 1428, sceneY(380), [64, 40], nil, 0, 9, 0, 0, false))
-                pending.append((150, "Disc1", 1428, sceneY(380), [64, 40], nil, 0, 9, 0, 0, false))
+                pending.append((120, "Bolt1", 1428, sceneY(380), [192, 90], nil, 0, 9, 0, 0, false))   // v4.198: Control2EventStage3 bolt commanders (was Disc1 approximation)
+                pending.append((150, "Bolt1", 1428, sceneY(380), [192, 90], nil, 0, 9, 0, 0, false))
                 GameLog.log("EV3 fight start spawns=6 stage=MAP003EV")
                 onStatus?("Fight!")
             }
@@ -4720,6 +5011,7 @@ final class ArenaScene: SKScene {
         buildMap002Actors()   // v4.194: kid/platform/bridge nodes (clears them off MAP002)
         buildMap001Actors()   // v4.196: OldMan/Jail nodes (clears them off MAP001)
         buildMap004Actors()   // v4.195: ghost/mist/switch nodes (clears them off MAP004)
+        buildLeftovers198()   // v4.198: HintVideo/extra condensers/rolling/conveyor visuals (clears off-stage)
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
         redAlertNode?.removeFromParent(); redAlertNode = nil
@@ -4806,7 +5098,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted())   // v4.198
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -4837,6 +5129,7 @@ final class ArenaScene: SKScene {
         map004CardStage = s.map004CardStage; map004PuzzleDone = s.map004PuzzleDone   // v4.195: before buildStage — card gating + SunkBlock pair read them
         map001OldStage = s.map001OldStage   // v4.196: before buildStage — KeyOldman/SpecialKey/Jail gating reads it
         map006PunchDone = s.map006PunchDone; map006BonusDone = s.map006BonusDone; map006Rock280Done = s.map006Rock280Done; map006Rock264Done = s.map006Rock264Done   // v4.197: before buildStage — Stage6Control1/5 arming + gate-rock spawns read them
+        extraCondensersDone = Set(s.extraCondensersDone)   // v4.198: before buildStage/reset — remnant drawing reads it
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -4871,6 +5164,7 @@ final class ArenaScene: SKScene {
         map004CardStage = 0; map004PuzzleDone = false   // v4.195
         map001OldStage = 0   // v4.196
         map006PunchDone = false; map006BonusDone = false; map006Rock280Done = false; map006Rock264Done = false   // v4.197
+        extraCondensersDone = []   // v4.198
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -5759,7 +6053,7 @@ final class ArenaScene: SKScene {
                 if bossClearTimer == 1 && stage == "MAPBOSS4" { startDialog("MAPBOSS4_END") }   // v4.176: ControlBoss4Event2
                 if bossClearTimer > 240 && !dialogActive { finishBoss() }
             }
-        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepStage6Controls(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepStage6Controls(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash(); stepLeftovers198() }   // v4.198: HintVideo/rolling/conveyor visuals   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
@@ -6171,6 +6465,7 @@ final class ArenaScene: SKScene {
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         hitCondenser(hx: hx, hy: hy, dmg: dmg)   // v4.193: ExpCondenser setAttacked (file 0x5D580)
         hitPlatCondenser(hx: hx, hy: hy, dmg: dmg)   // v4.194: MAP002 Event4 ExpCondenser
+        hitExtraCondensers(hx: hx, hy: hy, dmg: dmg)   // v4.198: remaining ExpCondensers
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
         // v4.191: HQ event pose states 0x0A..0x0F are +0x35 = 4 / unhittable in the exe, like runaway 0x22.
         for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
@@ -6594,6 +6889,7 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "Diod" { if stepDiodLunge(i, dx: dx, dy: dy) { continue } }
             if enemies[i].kind == "Motor" && (enemies[i].bs == 5 || enemies[i].bs == 6 || enemies[i].bs == 7 || enemies[i].bs == 0x11) { stepMotorReaction(i); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
+            if enemies[i].kind == "Bolt1" { stepBoltCommander(i) }   // v4.198: summon timer (falls through to chase/contact)
             if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
             let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))
             if abs(dx) > reach || abs(dy) > 4 {
@@ -7240,8 +7536,13 @@ final class ArenaScene: SKScene {
         case 29:   // death: fly home (246,357,z 457), frame 350+t%12 (file 0xE4B06)
             enemies[i].fr = 350 + t % 12
             if t == 0 {
+                // v4.198: ControlDiodKiller (ctor file 0xE99A0, process file
+                // 0xE99B0, created only here — MotorBoss death state, call file
+                // 0xE4B58) forces every live Diod into state 0x49 every 10
+                // ticks: the normal blow-up death, frames 42+(t/2)%17, ~33
+                // ticks, no gems. Match that instead of the old 12-tick fade.
                 for j in enemies.indices where enemies[j].kind == "Diod" && !enemies[j].dead {
-                    enemies[j].dead = true; enemies[j].dying = 12
+                    enemies[j].dead = true; enemies[j].dying = 33; enemies[j].anim = 0; enemies[j].fr = 42
                 }
                 GameLog.log("BOSS2 death state 29, Diods cleared")
             }
