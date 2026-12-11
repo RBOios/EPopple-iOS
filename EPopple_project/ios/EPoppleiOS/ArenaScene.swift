@@ -210,12 +210,31 @@ final class ArenaScene: SKScene {
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
     private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
         // v4.43: frame bases/counts from the items' process (ITEM17): SpeedGlove1 0x10f/20, Roller1 0x70/8, JumpShoes 0x79/12, TimeWatch1 0x86/44
-        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemDrinkHot": (44, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24),
+        "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemDrinkHot": (78, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24),
         // v4.127: SpecialKey (ITEM17 frames 1491/1505/1519/1533/1547 by keys held, 13 frames; 4 keys = 1 frame). The base depends on
         // specialKey, so rebuildItems/stepItems use specialKeyAnim, not this entry's base (kept so the spawn is listed).
         "SpecialKey": (1491, 13)]
     /// SpecialKey appearance by keys held (ITEM17 NFS frames, verified against Popple.da3 ITEM17.NFS + the pack's ITEM17.json).
     private var specialKeyAnim: (base: Int, n: Int) { let k = min(specialKey, 4); return ([1491, 1505, 1519, 1533, 1547][k], k == 4 ? 1 : 13) }
+    /// v4.143: KeyDisk quest (MAP001) — exe KeyDisk ctor (file 0x8ACD0) frame base/count by disk id (55: 565/12, 56: 578/12);
+    /// arrow centre (ax,ay) from KeyDisk::process (file 0x8AE40) + EffectArrowSign::show (file 0x68F20) — the show draws at
+    /// (edx,ecx), not the actor position (edx,ebx); elevator (ex,ey) from KeyProcess (file 0xC4B60). The arrow is four
+    /// ITEM17 triangle sprites (177 down, 178 right, 179 up, 180 left) pointing inward at (ax,ay). MAP002/003 disks
+    /// (59-64) are not mapped yet — their KeyProcess branches and ControlKey*Stage2/3 spawns still need verification.
+    private struct KeyDiskQuest { let x: CGFloat; let y: CGFloat; let id: Int; let base: Int; let n: Int; let ax: CGFloat; let ay: CGFloat; let ex: CGFloat; let ey: CGFloat }
+    private static let keyDiskQuests: [String: [KeyDiskQuest]] = [
+        "MAP001": [
+            KeyDiskQuest(x: 300, y: 1160, id: 55, base: 565, n: 12, ax: 475, ay: 1012, ex: 448, ey: 1080),
+            KeyDiskQuest(x: 836, y: 662, id: 56, base: 578, n: 12, ax: 171, ay: 482, ex: 144, ey: 736),
+        ],
+    ]
+    private func keyDiskQuest(atX x: CGFloat, y: CGFloat) -> KeyDiskQuest? {
+        Self.keyDiskQuests[stage]?.first { $0.x == x && $0.y == y }
+    }
+    /// ArrowMove table (exe DS:0x2c18, file 0x153218): the arrow's bobbing offset, ArrowMove[(t/2) % 12].
+    private static let arrowMove: [Int] = [0, 1, 2, 3, 4, 5, 5, 4, 3, 2, 1, 0]
+    private struct ArrowSign { let cx: CGFloat; let cy: CGFloat; var nodes: [SKSpriteNode]; var t: Int }
+    private var arrowSigns: [ArrowSign] = []
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -331,7 +350,10 @@ final class ArenaScene: SKScene {
         elevs = Library.elevators(stage).map { j in
             let isE3 = stage == "MAP007" && j.frame == 57 && j.x == 424
             // extra rows drawn: Elevator2 +27 (MAP007, and MAP001 by the KeyProcess inline-ctor evidence), basic Elevator +23 elsewhere (MAP002 unconfirmed).
-            return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil)
+            // v4.143: a quest elevator starts inactive — it stays put until its KeyDisk is picked (exe: it is not spawned at
+            // all until the key is used — createObjects1 skips it while DS:0x7ac6 != 0 and KeyProcess spawns it on use).
+            let quest = Self.keyDiskQuests[stage]?.contains { $0.ex == CGFloat(j.x) && $0.ey == CGFloat(j.y) } ?? false
+            return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil, active: !quest)
         }
         sunks = Library.sunk(stage).map { j in Sunk(x: j.x, y: j.y, lo: j.lo, hi: j.hi, h: j.cur, frame: j.frame ?? (stage == "MAP007" ? 109 : 13), base: j.base ?? j.y + (stage == "MAP007" ? 306 : 302), set: Self.backSetFor(stage), node: nil) }
         applyOverrides()
@@ -957,13 +979,16 @@ final class ArenaScene: SKScene {
         rebuildRocks()
         for it in items { it.node?.removeFromParent() }
         items = []
+        for a in arrowSigns { for n in a.nodes { n.removeFromParent() } }   // v4.143: arrow signs are stage-scoped, like items
+        arrowSigns = []
         guard inStage else { return }
         var cardSeen = false
-        for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil {
+        for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil || (sp.cls == "KeyDisk" && keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) != nil) {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
+            let q = sp.cls == "KeyDisk" ? keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) : nil   // v4.143: KeyDisk frames are ITEM17 (565/578), set by disk id
             let n = ActorNode(set: "ITEM17")
-            n.show(sp.cls == "SpecialKey" ? specialKeyAnim.base : Self.itemAnim[sp.cls]!.base)
+            n.show(sp.cls == "SpecialKey" ? specialKeyAnim.base : (q?.base ?? Self.itemAnim[sp.cls]!.base))
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
             n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y
             addChild(n)
@@ -973,7 +998,13 @@ final class ArenaScene: SKScene {
 
     private func stepItems() {
         itemTick += 1
-        for it in items { let a = it.cls == "SpecialKey" ? specialKeyAnim : Self.itemAnim[it.cls]; if let a = a { it.node?.show(a.base + itemTick / 3 % a.n) } }
+        for it in items {
+            let a: (base: Int, n: Int)?
+            if it.cls == "SpecialKey" { a = specialKeyAnim }
+            else if it.cls == "KeyDisk" { a = keyDiskQuest(atX: it.x, y: it.y).map { ($0.base, $0.n) } }   // v4.143: frame base/count by disk id
+            else { a = Self.itemAnim[it.cls] }
+            if let a = a { it.node?.show(a.base + itemTick / 3 % a.n) }
+        }
         guard !playerDead else { return }
         for i in items.indices.reversed() {
             let it = items[i]
@@ -992,9 +1023,45 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
             else if it.cls == "TelephoneCard" { cards += 1 }
             else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)") }
+            else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: it.y) { onKeyDiskPickup(q) }   // v4.143: arrow sign + elevator starts moving
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
             Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
             it.node?.removeFromParent(); items.remove(at: i)
+        }
+    }
+
+    /// v4.143: KeyDisk pickup (exe KeyDisk::process, file 0x8AE40) — the arrow sign appears at the exe centre and the
+    /// quest elevator starts moving. The arrow is four ITEM17 triangle sprites (177 down, 178 right, 179 up, 180 left)
+    /// around the centre, bobbing with the ArrowMove table (EffectArrowSign::show, file 0x68F20). The port has no key-use
+    /// action (A_UseKey), so the arrow stays for the stage session and the elevator starts on pickup; in the exe the
+    /// elevator appears only when the key is used (KeyProcess, file 0xC4B60, also raises the floor cells) and the arrow
+    /// dies then (its flagPtr byte is cleared).
+    private func onKeyDiskPickup(_ q: KeyDiskQuest) {
+        var nodes: [SKSpriteNode] = []
+        for idx in [177, 178, 179, 180] {
+            guard let (tex, size) = Library.partTexture(set: "ITEM17", index: idx) else { continue }
+            let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1)
+            n.zPosition = 2000 - q.ay; addChild(n); nodes.append(n)
+        }
+        arrowSigns.append(ArrowSign(cx: q.ax, cy: q.ay, nodes: nodes, t: 0))
+        if let i = elevs.firstIndex(where: { $0.x == Int(q.ex) && $0.y == Int(q.ey) }) { elevs[i].active = true }
+        GameLog.log("KEYDISK pickup id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=\(stage) arrow=(\(Int(q.ax)),\(Int(q.ay))) elevator=(\(Int(q.ex)),\(Int(q.ey)))")
+    }
+    private func stepArrowSigns() {
+        guard !arrowSigns.isEmpty else { return }
+        for i in arrowSigns.indices {
+            arrowSigns[i].t += 1
+            let f = CGFloat(Self.arrowMove[(arrowSigns[i].t / 2) % Self.arrowMove.count])
+            let cx = arrowSigns[i].cx, cy = arrowSigns[i].cy
+            let pos: [CGPoint] = [
+                CGPoint(x: cx - 4, y: cy - f - 12),
+                CGPoint(x: cx - 12 - f, y: cy - 4),
+                CGPoint(x: cx - 4, y: cy + f + 6),
+                CGPoint(x: cx + 7 + f, y: cy - 4),
+            ]
+            for (k, n) in arrowSigns[i].nodes.enumerated() where k < pos.count {
+                n.position = CGPoint(x: pos[k].x, y: sceneY(pos[k].y))
+            }
         }
     }
 
@@ -1394,7 +1461,7 @@ final class ArenaScene: SKScene {
             if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
             if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
             if bossClearTimer > 240 && !dialogActive { finishBoss() }
-        } else if inStage { stageSpawn(); stepItems(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }
+        } else if inStage { stageSpawn(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
@@ -1491,7 +1558,7 @@ final class ArenaScene: SKScene {
     /// only the top h-lo+extra rows are drawn (putSizeChangeSprite), so the column grows upward from a fixed bottom.
     /// (For elevators the spawn z ~= map y, so base-h ~= y+hi-h — the same map-row anchor the sunk block uses; see layoutSunk.)
     /// Elevator3 (MAP007 424,968) is the exception: NFS frame 57 of BACKST7, drawn with `actor`, not the PSP sprite 57 (a 28x15 wedge).
-    private struct Elev { var x: Int, y: Int, lo: Int, hi: Int, period: Int, h: Int, dir: Int, t: Int, frame: Int, base: Int, set: String, extra: Int, node: SKSpriteNode?, actor: ActorNode? }
+    private struct Elev { var x: Int, y: Int, lo: Int, hi: Int, period: Int, h: Int, dir: Int, t: Int, frame: Int, base: Int, set: String, extra: Int, node: SKSpriteNode?, actor: ActorNode?, active: Bool }
     private var elevs: [Elev] = []
     /// Stage BACK set holding the SunkBlock/Elevator sprites (slots 14 in the exe; BACKST4/6 were already in the packs, v4.127 adds 1/2/3/7).
     private static func backSetFor(_ stage: String) -> String {
@@ -1559,6 +1626,7 @@ final class ArenaScene: SKScene {
         let camL = cam.position.x - size.width / 2
         for i in elevs.indices {
             elevs[i].t += 1
+            guard elevs[i].active else { continue }   // v4.143: a quest elevator stays put until its KeyDisk is picked
             guard elevs[i].t % elevs[i].period == 0 else { continue }
             let e = elevs[i]
             guard CGFloat(e.x) >= camL - 80, CGFloat(e.x) <= camL + 340 else { continue }
