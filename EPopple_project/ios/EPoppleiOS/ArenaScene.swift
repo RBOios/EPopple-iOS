@@ -685,7 +685,7 @@ final class ArenaScene: SKScene {
         eventDone = Array(repeating: false, count: Self.eventGroups[stage]?.count ?? 0)
         pending = []
         stageSpawns = Library.spawns(stage).filter { kinds.contains($0.cls) }
-            .map { (cls: $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: 0) }
+            .map { (cls: $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: $0.ev == true ? 3 : 0) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain)
         // v4.169: Stage6Control3 guard Snow x7 (ctor file 0x11F990) — created with SnowBomb1
         // while DS:0x7baa is pending, so absent on a MAP006 entry after completion. Snow ctor
         // (file 0x113190): HP 86, gems 3, speeds (+0x60/+0x64) and facing (+0x14) per guard,
@@ -4350,7 +4350,14 @@ final class ArenaScene: SKScene {
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
                 guard near else { continue }
                 eventDone[gi] = true
-                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0, 0, 0, false)) }
+                for s in g.spawns {
+                    // v4.184: EnemyInfo index 0 in the exe ctor args = self-respawn chain.
+                    // Control1Stage1's Trans1 (765,1124) and Control1Stage2's Condens pair
+                    // (195/310,1209) carry index 0; every other event-group Trans1/Condens
+                    // carries 2 or 3 (docs/analysis/event_spawns.json ctor stacks).
+                    let chain = (g.ev == "Control1Stage1" && s.cls == "Trans1") || (g.ev == "Control1Stage2" && s.cls == "Condens")
+                    pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0, 0, 0, chain))
+                }
             }
         }
         for i in pangs.indices { pangs[i].t += 1; pangs[i].node.show(556 + pangs[i].t / 4) }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0)
@@ -4417,6 +4424,13 @@ final class ArenaScene: SKScene {
             enemies[enemies.count - 1].tag = s.tag   // v4.169: 2 = Stage6Control3 guard Snow
             if s.tag == 2 { enemies[enemies.count - 1].fr = 1571; node.facingLeft = (s.sp?.count ?? 0) > 2 && s.sp![2] == 1; node.show(1571) }
             if s.cls == "Motor" { enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.146: heavy-hit threshold follows the HP variant (spawnHP)
+            // v4.184: stage Trans1/Condens are built with EnemyInfo index 0 (createObjects
+            // passes esi, zeroed at entry, e.g. file 0x514BE), so each ctor-creates its own
+            // respawn control — arm the v4.170 chain timer. Event-spawned copies (tag 3,
+            // e.g. Control2Stage2's Trans1 with index 2) do not chain.
+            if (s.cls == "Trans1" || s.cls == "Condens") && s.tag != 3 {
+                respawnTimers.append((cls: s.cls, x: s.x, y: s.y, sp: s.sp, hp: nil, gem: 0, patrolLo: 0, patrolHi: 0, t: 15001))
+            }
             initEnemyZ(enemies.count - 1)   // v4.180
         }
     }
