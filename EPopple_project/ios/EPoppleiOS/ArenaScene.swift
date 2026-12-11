@@ -28,6 +28,93 @@ final class ActorNode: SKNode {
     private(set) var frameIndex = -1
     var facingLeft = false { didSet { xScale = facingLeft ? -1 : 1 } }
 
+    // v4.216: part-offset interpolation (attack/walk limb smoothness at
+    // display rate; logic/frame timing stays 30Hz ticks). Frame part slots
+    // are DRAW ORDER, not body-part identity — slots reorder between frames
+    // (verified in CPULV1X walk 62->63), so parts are matched across frames
+    // by sprite index + proximity, never by slot. Unmatched parts (new
+    // part, >40px jump, count mismatch) snap. Textures swap at the tick
+    // boundary in show(); only offsets lerp, no crossfade ghosting.
+    // Enabled by the scene for player/enemy nodes only; scenery/item/
+    // dialogue ActorNodes keep exact v4.215 behaviour.
+    var partInterpEnabled = false
+    private var shownPartIdx: [Int] = []
+    private var shownPartPos: [CGPoint] = []
+    private var prevPartIdx: [Int] = []
+    private var prevPartPos: [CGPoint] = []
+    private var partMatch: [Int] = []   // per shown part: prev index, -1 = snap
+    private var matchUsed: [Bool] = []
+    private static let partSnapDist2: CGFloat = 40 * 40
+    private static let partIdxMismatchPenalty: CGFloat = 12 * 12
+
+    /// Record the just-shown frame and match its parts to the previous
+    /// tick's frame. Called at the end of show()/showSprite().
+    private func recordShownParts() {
+        guard partInterpEnabled else { return }
+        partMatch.removeAll(keepingCapacity: true)
+        while matchUsed.count < prevPartPos.count { matchUsed.append(false) }
+        for j in prevPartPos.indices { matchUsed[j] = false }
+        for i in shownPartPos.indices {
+            var best = -1
+            var bestCost = CGFloat.greatestFiniteMagnitude
+            for j in prevPartPos.indices where !matchUsed[j] {
+                let dx = shownPartPos[i].x - prevPartPos[j].x
+                let dy = shownPartPos[i].y - prevPartPos[j].y
+                let d2 = dx * dx + dy * dy
+                guard d2 <= Self.partSnapDist2 else { continue }
+                let cost = d2 + (shownPartIdx[i] == prevPartIdx[j] ? 0 : Self.partIdxMismatchPenalty)
+                if cost < bestCost { bestCost = cost; best = j }
+            }
+            partMatch.append(best)
+            if best >= 0 { matchUsed[best] = true }
+        }
+    }
+
+    /// Before a logic tick: undo lerped part positions and roll the shown
+    /// frame into prev, so show() during the tick matches against it.
+    func partInterpBeginTick() {
+        guard partInterpEnabled else { return }
+        for i in shownPartPos.indices where i < partNodes.count { partNodes[i].position = shownPartPos[i] }
+        prevPartIdx.removeAll(keepingCapacity: true); prevPartIdx.append(contentsOf: shownPartIdx)
+        prevPartPos.removeAll(keepingCapacity: true); prevPartPos.append(contentsOf: shownPartPos)
+        partMatch.removeAll(keepingCapacity: true)
+        for i in shownPartPos.indices { partMatch.append(i) }
+    }
+
+    /// Teleport/stage-load/swap snap: no part sliding this tick.
+    func partInterpSnap() {
+        guard partInterpEnabled else { return }
+        prevPartIdx.removeAll(keepingCapacity: true); prevPartIdx.append(contentsOf: shownPartIdx)
+        prevPartPos.removeAll(keepingCapacity: true); prevPartPos.append(contentsOf: shownPartPos)
+        partMatch.removeAll(keepingCapacity: true)
+        for i in shownPartPos.indices { partMatch.append(i) }
+        for i in shownPartPos.indices where i < partNodes.count { partNodes[i].position = shownPartPos[i] }
+    }
+
+    /// Stage load: forget the previous frame entirely so the first show()
+    /// on the new stage cannot match against the old stage's pose.
+    func partInterpClear() {
+        guard partInterpEnabled else { return }
+        prevPartIdx.removeAll(keepingCapacity: true)
+        prevPartPos.removeAll(keepingCapacity: true)
+        partMatch.removeAll(keepingCapacity: true)
+        for _ in shownPartPos.indices { partMatch.append(-1) }
+    }
+
+    /// Place matched parts between prev and shown offsets (same alpha as
+    /// the v4.215 node-position interpolation).
+    func applyPartInterp(_ alpha: CGFloat) {
+        guard partInterpEnabled else { return }
+        for i in shownPartPos.indices where i < partNodes.count {
+            let c = shownPartPos[i]
+            let m = i < partMatch.count ? partMatch[i] : -1
+            guard alpha < 1, m >= 0, m < prevPartPos.count else { partNodes[i].position = c; continue }
+            let p = prevPartPos[m]
+            if p.x == c.x && p.y == c.y { partNodes[i].position = c; continue }
+            partNodes[i].position = CGPoint(x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha)
+        }
+    }
+
     init(set: String) {
         setName = set
         data = Library.frameSet(set)
@@ -39,6 +126,10 @@ final class ActorNode: SKNode {
         guard let d = data, f >= 0, f < d.frames.count, f != frameIndex else { return }
         frameIndex = f
         let p = d.frames[f].p
+        if partInterpEnabled {
+            shownPartIdx.removeAll(keepingCapacity: true)
+            shownPartPos.removeAll(keepingCapacity: true)
+        }
         var shown = 0
         for i in 0..<(p.count / 3) {
             let idx = p[i * 3]
@@ -50,9 +141,11 @@ final class ActorNode: SKNode {
             n.position = CGPoint(x: p[i * 3 + 1], y: -p[i * 3 + 2])
             n.zPosition = CGFloat(i)
             n.colorBlendFactor = 0; n.isHidden = false
+            if partInterpEnabled { shownPartIdx.append(idx); shownPartPos.append(n.position) }
             shown += 1
         }
         hideParts(from: shown)
+        recordShownParts()
     }
 
     /// v4.175: draw one PSP sprite directly (exe putSprite slot/frame), top-left at the node origin.
@@ -62,11 +155,24 @@ final class ActorNode: SKNode {
         frameIndex = idx
         var entry = cache[idx]
         if entry == nil, let t = Library.partTexture(set: setName, index: idx) { cache[idx] = t; entry = t }
-        guard let e = entry else { hideParts(from: 0); return }
+        guard let e = entry else {
+            hideParts(from: 0)
+            if partInterpEnabled {
+                shownPartIdx.removeAll(keepingCapacity: true)
+                shownPartPos.removeAll(keepingCapacity: true)
+                recordShownParts()
+            }
+            return
+        }
         let n = partNode(0)
         n.texture = e.0; n.size = e.1; n.position = .zero; n.zPosition = 0
         n.colorBlendFactor = 0; n.isHidden = false
         hideParts(from: 1)
+        if partInterpEnabled {
+            shownPartIdx.removeAll(keepingCapacity: true); shownPartIdx.append(idx)
+            shownPartPos.removeAll(keepingCapacity: true); shownPartPos.append(.zero)
+            recordShownParts()
+        }
     }
 
     /// Hit point = (x,y) of the LAST part of the current frame (docs/HITBOX.md), in actor space with the flip applied.
@@ -651,6 +757,7 @@ final class ArenaScene: SKScene {
         let levelSet = character + "LV" + (level == "Sp" ? "SP" : level) + "X"
         let useSet = Library.frameSet(levelSet) != nil ? levelSet : (chr?.set ?? "CPULV1X")
         player = ActorNode(set: useSet)
+        player.partInterpEnabled = true   // v4.216: fresh node, prev empty -> first frame snaps (swap/level-up)
         player.position = CGPoint(x: px, y: py + pz)   // v4.215: swap/level rebuild between ticks must not render one frame at the origin
         addChild(player)
     }
@@ -6193,6 +6300,11 @@ final class ArenaScene: SKScene {
             for n in children {
                 interpNodes.append(n); interpPrev.append(n.position); interpCurr.append(n.position); interpSnap.append(true)
             }
+            // v4.216: stage load/reset/viewport change — forget previous
+            // part frames so nothing slides from the old pose/stage.
+            for n in interpNodes {
+                if let a = n as? ActorNode { enablePartInterp(a); a.partInterpClear() }
+            }
             return
         }
         var w = 0
@@ -6218,6 +6330,22 @@ final class ArenaScene: SKScene {
                 interpNodes.append(n); interpPrev.append(n.position); interpCurr.append(n.position); interpSnap.append(true)
             }
         }
+        // v4.216: roll part frames (prev = last tick's shown frame) before
+        // step() shows new frames. Newly tracked actors have empty prev and
+        // snap their first frame change.
+        for n in interpNodes {
+            if let a = n as? ActorNode { enablePartInterp(a); a.partInterpBeginTick() }
+        }
+    }
+
+    /// v4.216: part-offset interpolation scope — player + enemies (bosses
+    /// included, same ActorNode mechanism and slot behaviour) + E1_MOTOR.
+    /// Sticky once enabled so death-animation nodes keep smoothing after
+    /// leaving the enemies list. Scenery/item/dialogue actors excluded.
+    private func enablePartInterp(_ a: ActorNode) {
+        if a === player || a === e1MotorNode || enemies.contains(where: { $0.node === a }) {
+            a.partInterpEnabled = true
+        }
     }
 
     /// v4.215: after each logic tick, capture curr positions and decide
@@ -6231,7 +6359,10 @@ final class ArenaScene: SKScene {
             let dx = interpCurr[i].x - interpPrev[i].x
             let dy = interpCurr[i].y - interpPrev[i].y
             interpSnap[i] = interpSnapAll || dx * dx + dy * dy > Self.interpSnapDist2
-            if interpSnap[i] { interpPrev[i] = interpCurr[i] }
+            if interpSnap[i] {
+                interpPrev[i] = interpCurr[i]
+                (n as? ActorNode)?.partInterpSnap()   // v4.216: teleport/cut — parts snap with the node
+            }
         }
         if children.count > interpNodes.count {
             for n in children where !interpNodes.contains(where: { $0 === n }) {
@@ -6247,14 +6378,18 @@ final class ArenaScene: SKScene {
     private func applyInterp(_ alpha: CGFloat) {
         for i in interpNodes.indices {
             let p = interpPrev[i], c = interpCurr[i]
-            if p.x == c.x && p.y == c.y { continue }
             let n = interpNodes[i]
             guard n.parent === self else { continue }
-            if interpSnap[i] || alpha >= 1 {
-                n.position = c
-            } else {
-                n.position = CGPoint(x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha)
+            if !(p.x == c.x && p.y == c.y) {
+                if interpSnap[i] || alpha >= 1 {
+                    n.position = c
+                } else {
+                    n.position = CGPoint(x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha)
+                }
             }
+            // v4.216: limb/part offsets lerp with the same alpha even when
+            // the actor node itself is stationary (attacking in place).
+            (n as? ActorNode)?.applyPartInterp(alpha)
         }
     }
 
