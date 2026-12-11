@@ -11,8 +11,10 @@ import SwiftUI
 ///
 /// Menu (DOS labels, SwiftUI text — TITLE.PSP has no menu-label sprites, analysis #1):
 /// - 1P GAME: character select (SELECT.PSP portraits) -> Arena, Stage 0 (MAP000), Lv1.
-/// - CONTINUE: disabled — there is no save yet (POPPLE01~10.SAV has no iOS equivalent);
-///   wired up in v4.132.
+/// - CONTINUE: v4.132 — enabled when a save exists (Documents/EPoppleSave1/2.json);
+///   resumes the saved run (character/level/stage/inventory) at the stage entry.
+///   v4.133: two slots (EPoppleSave1/2.json); every saved slot gets its own
+///   CONTINUE button (CONTINUE 1 / CONTINUE 2 when both exist).
 /// - 2P GAME: disabled — iOS has no 2-player input.
 /// - OPTION / CREDIT / README / EXIT: omitted in v4.131. EXIT has no meaning on iOS
 ///   (the app cannot quit itself); OPTION is the Arena tab toggles for now, CREDIT and
@@ -20,6 +22,10 @@ import SwiftUI
 struct TitleView: View {
     /// Character chosen on the select screen ("CPU" or "FAN").
     var onStart: (String) -> Void
+    /// v4.133: the saved runs, slot order (loaded by the app when the title appears).
+    var saves: [SaveData]
+    /// Continue the saved run (only offered when `saves` is non-empty).
+    var onContinue: (SaveData) -> Void
     var onReplayIntro: () -> Void
     @State private var showSelect = false
 
@@ -50,7 +56,20 @@ struct TitleView: View {
     private var menuPanel: some View {
         VStack(spacing: 10) {
             menuButton("1P GAME") { showSelect = true }
-            menuButton("CONTINUE", enabled: false, note: "세이브가 아직 없습니다 · v4.132에서 연결") {}
+            // v4.133: a new game uses a free slot; only when both slots are full does
+            // it overwrite the oldest save — say so in that case, nothing otherwise.
+            if saves.count >= SaveStore.slotCount {
+                Text("저장이 2개 다 있으면 새 게임은 가장 오래된 저장을 지웁니다").font(.caption2).foregroundColor(.gray)
+            }
+            if saves.isEmpty {
+                menuButton("CONTINUE", enabled: false, note: "세이브가 아직 없습니다") {}
+            } else if saves.count == 1, let s = saves.first {
+                menuButton("CONTINUE", note: "\(s.character) Lv\(s.level) · \(s.stageLabel) · 목숨 \(s.lives)") { onContinue(s) }
+            } else {
+                ForEach(saves, id: \.slot) { s in
+                    menuButton("CONTINUE \(s.slot)", note: "\(s.character) Lv\(s.level) · \(s.stageLabel) · 목숨 \(s.lives)") { onContinue(s) }
+                }
+            }
             menuButton("2P GAME", enabled: false, note: "iOS는 2인 입력이 없어 미지원") {}
             Button("인트로 다시 보기") { onReplayIntro() }
                 .font(.caption).foregroundColor(.white.opacity(0.7))

@@ -87,8 +87,13 @@ final class ArenaScene: SKScene {
     /// MAPOCK_END dialog has finished (finishBoss is only reached when
     /// bossClearTimer > 240 && !dialogActive). The app shows the ending, then the title.
     var onEnding: (() -> Void)?
+    /// v4.132: fired once when the player is dead and ATTACK is pressed with no lives left
+    /// (DOS gameOver -> loadLogo -> title). The app returns to the title; when no handler
+    /// is set (Arena tab used standalone) the scene resets as before. The save is NOT
+    /// cleared on game over (DOS keeps its saves) — CONTINUE resumes at the saved stage entry.
+    var onGameOver: (() -> Void)?
     /// "" = flat arena; "MAP001".. = stage mode (scrolling map, FLOOR collision, spawn list).
-    var stage = "" { didSet { if oldValue != stage { GameLog.log("STAGE \(oldValue.isEmpty ? "flat" : oldValue) -> \(stage.isEmpty ? "flat" : stage) char=\(character) level=\(level) code=\(arrivedFromCode)"); buildStage(); reset(); syncBgm() } } }
+    var stage = "" { didSet { if oldValue != stage { GameLog.log("STAGE \(oldValue.isEmpty ? "flat" : oldValue) -> \(stage.isEmpty ? "flat" : stage) char=\(character) level=\(level) code=\(arrivedFromCode)"); buildStage(); reset(); syncBgm(); autoSave() } } }
 
     private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int) }  // item(0 bomb | 1 mine, tick)
     private struct HitboxFile: Codable {
@@ -602,6 +607,7 @@ final class ArenaScene: SKScene {
             levelUpTarget = nil
             invuln = max(invuln, 60)
             GameLog.log("LEVELUP done \(from) -> \(level) specialRoomDone=\(specialRoomDone)")
+            autoSave()   // v4.132: a level-up is a progress point too (stage entry is the other one)
         }
     }
     private func clearGems() { for g in gemDrops { g.node.removeFromParent() }; gemDrops = [] }
@@ -877,6 +883,50 @@ final class ArenaScene: SKScene {
     }
     private var playerDead: Bool { if case .dead = pstate { return true } else { return false } }
 
+    // MARK: save (v4.132/v4.133) — two auto-save slots, Documents/EPoppleSave1/2.json (see SaveStore.swift).
+    /// While true, autoSave() is suppressed: restoreSave sets the stage, which would
+    /// otherwise snapshot the pre-restore, freshly wiped state over the save file.
+    private var isRestoring = false
+    /// The slot this run auto-saves into (v4.133). Set by ArenaView when a title
+    /// Start is applied: a new game gets a free slot (or the oldest when both are
+    /// full), a continue gets the saved run's slot. Default 1 keeps the v4.132
+    /// behaviour for standalone Arena-tab play (which has no title Start).
+    var activeSlot = 1
+    /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
+    func saveSnapshot() -> SaveData? {
+        guard inStage, !stage.isEmpty else { return nil }
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone)
+    }
+    /// Write the current run state to the run's save slot (stage entry / level-up only;
+    /// never per tick). No-op in the flat arena or while restoring.
+    private func autoSave() {
+        guard !isRestoring, let s = saveSnapshot() else { return }
+        SaveStore.save(s, slot: activeSlot)
+        GameLog.log("SAVE auto slot=\(activeSlot) stage=\(s.stage) level=\(s.level) lives=\(s.lives) gems=\(s.gems) score=\(s.score)")
+    }
+    /// Continue a saved run: fresh stage entry (full HP, stage-start spawn, like the
+    /// DOS load screen) with the saved character/level/inventory restored afterwards.
+    /// reset() always clears lives/score (and gems/bombs/mines/rockets when carry is
+    /// false), so the saved fields are assigned AFTER the stage reset below.
+    func restoreSave(_ s: SaveData) {
+        isRestoring = true
+        defer { isRestoring = false }
+        carry = false; arrivedFromCode = 0
+        if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
+        if level != s.level { level = s.level }                   // didSet: rebuildPlayer
+        if stage == s.stage { buildStage(); reset(); syncBgm() } else { stage = s.stage }  // didSet: buildStage + reset + syncBgm (+ autoSave, suppressed)
+        lives = s.lives; gems = s.gems; score = s.score
+        specialKey = s.specialKey; cards = s.cards
+        bombs = s.bombs; mines = s.mines; rockets = s.rockets
+        // Entering the special room clears the flag in the exe (state 2 writes 0), so a
+        // continue INTO the room restarts it with the flag clear, like a fresh entry.
+        specialRoomDone = s.stage == "MAPSPCL" ? false : s.specialRoomDone
+        pHP = maxHP
+        onStageChange?(stage); onLevelChange?(level)
+        GameLog.log("SAVE continue slot=\(s.slot) char=\(s.character) level=\(s.level) stage=\(s.stage) lives=\(s.lives) gems=\(s.gems) score=\(s.score)")
+        onStatus?("CONTINUE \(s.character) Lv\(s.level) \(s.stage)")
+    }
+
     // MARK: input
     func attackPressed() {
         if dialogActive { advanceDialog(); return }
@@ -893,7 +943,10 @@ final class ArenaScene: SKScene {
                 dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
                 if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
                 GameLog.log("REVIVE lives=\(lives) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage.isEmpty ? "flat" : stage)")
-            } else { GameLog.log("GAMEOVER lives=0 stage=\(stage.isEmpty ? "flat" : stage) reset"); reset() }
+            } else {
+                GameLog.log("GAMEOVER lives=0 stage=\(stage.isEmpty ? "flat" : stage)")
+                if let g = onGameOver { g() } else { reset() }   // v4.132: DOS gameOver -> title; no handler (Arena tab standalone) keeps the old reset
+            }
         default: break
         }
     }

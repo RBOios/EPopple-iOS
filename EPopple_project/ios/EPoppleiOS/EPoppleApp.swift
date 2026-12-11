@@ -92,10 +92,14 @@ struct EPoppleApp: App {
     @State private var showIntro = true
     @State private var showEnding = false
     @State private var startRequest = ArenaStartRequest()
+    /// v4.132/v4.133: the saved runs for the title's CONTINUE buttons; reloaded
+    /// whenever the title reappears (after the ending, after a game over, after a run).
+    @State private var saves: [SaveData] = []
     init() {
         Breadcrumb.log("launch; resources=\(Library.root.path) exists=\(FileManager.default.fileExists(atPath: Library.root.path))")
-        GameLog.log("LAUNCH v4.131")
+        GameLog.log("LAUNCH v4.133")
         Library.logInventory()
+        saves = SaveStore.loadAll()   // v4.133: also migrates a v4.132 EPoppleSave.json into slot 1
     }
     var body: some Scene {
         WindowGroup {
@@ -108,6 +112,12 @@ struct EPoppleApp: App {
                             onStart: { ch in
                                 startRequest = ArenaStartRequest(character: ch, stage: "MAP000", token: startRequest.token + 1)
                                 sel = 2; showTitle = false
+                            },
+                            saves: saves,
+                            onContinue: { s in
+                                startRequest = ArenaStartRequest(character: s.character, stage: s.stage, token: startRequest.token + 1, save: s)
+                                sel = 2; showTitle = false
+                                GameLog.log("TITLE continue slot=\(s.slot) char=\(s.character) stage=\(s.stage)")
                             },
                             onReplayIntro: { showIntro = true }
                         )
@@ -122,6 +132,10 @@ struct EPoppleApp: App {
                             ArenaView(startRequest: $startRequest, onEnding: {
                                 GameLog.log("ENDING trigger from Arena (MAPOCK clear)")
                                 showEnding = true
+                            }, onGameOver: {
+                                GameLog.log("GAMEOVER -> TITLE")
+                                saves = SaveStore.loadAll()
+                                showTitle = true; showIntro = false
                             })
                         }
                             .tabItem { Label("Arena", systemImage: "gamecontroller") }.tag(2)
@@ -135,6 +149,7 @@ struct EPoppleApp: App {
             .fullScreenCover(isPresented: $showEnding) {
                 EndingView(onDone: { showEnding = false; showTitle = true; showIntro = false; GameLog.log("ENDING done -> TITLE") })
             }
+            .onChange(of: showTitle) { if $0 { saves = SaveStore.loadAll() } }   // v4.132/v4.133: refresh CONTINUE whenever the title reappears
         }
     }
 }

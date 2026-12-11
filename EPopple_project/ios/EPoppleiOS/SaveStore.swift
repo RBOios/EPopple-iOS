@@ -1,0 +1,139 @@
+import Foundation
+
+/// v4.132/v4.133: iOS save — auto-save slots (v4.133: two slots).
+///
+/// DOS reference (POPPLE01~10.SAV, 434-byte SAVEDATA, 10 slots; see ARENA.md v4.132):
+/// the exe stores two 20-byte player records (CPU +0x04, FAN +0x18: level index,
+/// +0x36 field, gems, stage code at +0x14/+0x28), 6 key kinds (0x20-0x25), items,
+/// and ~300 bytes of stage/event progress flags (7 x 40-byte arrays). `setLoadData`
+/// restores level/gems/keys/items only — HP, position, lives and score are NOT
+/// restored (the stage loader spawns the player fresh). The iOS save keeps the same
+/// restore semantics (stage entry = fresh spawn, full HP) but stores the port's own
+/// run state as versioned JSON instead of the 434-byte DOS layout: the port has no
+/// DOS save-zone UI and no equivalent of the 300-byte progress blob (its progress
+/// is the current stage + the 0x7bb1 flag).
+///
+/// Storage is JSON files in Documents (not UserDefaults): a structured game state,
+/// not a setting; files sit next to launch.log for inspection, are versioned via
+/// `schemaVersion`, and can be deleted from the Files app if they ever corrupt.
+///
+/// Slot rules (v4.133, user decision 2026-12-10 — no confirm dialog):
+/// - Two slots, one JSON file each: EPoppleSave1.json / EPoppleSave2.json.
+/// - Auto-save always writes to the current run's slot (ArenaScene.activeSlot).
+/// - A new game uses a free slot; when both are full it overwrites the oldest
+///   save (by savedAt). The title says so when both slots are full.
+/// - CONTINUE lists every saved slot (character/Lv/stage/lives); one save means
+///   one CONTINUE button, two saves mean two (CONTINUE 1 / CONTINUE 2).
+/// - Migration: a v4.132 single-slot file (EPoppleSave.json) is moved to slot 1
+///   (slot 2 if slot 1 is already occupied, discarded if both are full), so an
+///   existing continue is never lost by the upgrade. The legacy file is deleted
+///   after the move. Migration runs once, on the first loadAll().
+struct SaveData: Codable, Equatable {
+    var schemaVersion: Int = 1
+    var savedAt: Date = Date()
+    /// Which slot this run lives in (1 or 2). Defaults to 1 so v4.132 files
+    /// (which have no slot field) still decode; the filename is authoritative —
+    /// load(slot:) overwrites this with the slot it read from.
+    var slot: Int = 1
+    var character: String       // "CPU" / "FAN"
+    var level: String           // "1".."5" / "Sp"
+    var stage: String           // "MAP000" etc.; never "" (the flat arena is not saved)
+    var lives: Int              // spare lives (DOS does not store lives; port extension)
+    var gems: Int
+    var score: Int              // DOS does not store score; port extension
+    var specialKey: Int
+    var cards: Int
+    var bombs: Int
+    var mines: Int
+    var rockets: Int
+    var specialRoomDone: Bool   // exe DS:0x7bb1 (v4.127 H1); DOS does not store it, but the port must or a continue would change level-up destinations
+    /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
+    var stageLabel: String {
+        switch stage {
+        case "MAP000": return "Stage 0"
+        case "MAP001": return "Stage 1"
+        case "MAP002": return "Stage 2"
+        case "MAP003": return "Stage 3"
+        case "MAP004": return "Stage 4"
+        case "MAP006": return "Stage 6"
+        case "MAP007": return "Stage 7"
+        case "MAPSPCL": return "Special Room"
+        case "MAPBOSS1": return "Boss 1 (HDD)"
+        case "MAPBOSS2": return "Boss 2 (Motor)"
+        case "MAPBOSS3": return "Boss 3 (Roach run)"
+        case "MAPBOSS4": return "Boss 4 (Megatron)"
+        case "MAPOCK": return "Final: Ock"
+        default: return stage
+        }
+    }
+}
+
+enum SaveStore {
+    static let slotCount = 2
+    static let legacyFileName = "EPoppleSave.json"   // v4.132 single slot; migrated to slot 1 on first loadAll()
+    static func fileName(slot: Int) -> String { "EPoppleSave\(slot).json" }
+    private static func url(slot: Int) -> URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(fileName(slot: slot))
+    }
+    private static func legacyURL() -> URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(legacyFileName)
+    }
+    /// The saved run in one slot, or nil when there is no save or it fails to decode
+    /// (a corrupt save is ignored, never crashes the title).
+    static func load(slot: Int) -> SaveData? {
+        guard (1...slotCount).contains(slot), let url = url(slot: slot),
+              let data = try? Data(contentsOf: url) else { return nil }
+        guard var s = try? JSONDecoder().decode(SaveData.self, from: data), s.schemaVersion == 1, !s.stage.isEmpty else {
+            GameLog.log("SAVE load ignored slot=\(slot) (bad version/empty stage)")
+            return nil
+        }
+        s.slot = slot   // the filename is authoritative, not the stored field
+        return s
+    }
+    /// All saved runs, slot order (1 then 2). Runs the legacy migration first.
+    static func loadAll() -> [SaveData] {
+        migrateLegacyIfNeeded()
+        return (1...slotCount).compactMap { load(slot: $0) }
+    }
+    static func save(_ s: SaveData, slot: Int) {
+        guard (1...slotCount).contains(slot), let url = url(slot: slot) else { return }
+        var s = s
+        s.slot = slot
+        guard let data = try? JSONEncoder().encode(s) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+    static func clear(slot: Int) {
+        guard (1...slotCount).contains(slot), let url = url(slot: slot) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+    /// Slot for a new game: the first free slot, or the oldest save's slot when
+    /// both are full (the title warns about the overwrite in that case).
+    static func slotForNewGame() -> Int {
+        let saves = loadAll()
+        for slot in 1...slotCount where !saves.contains(where: { $0.slot == slot }) { return slot }
+        return saves.min(by: { $0.savedAt < $1.savedAt })?.slot ?? 1
+    }
+    /// v4.132 -> v4.133 migration (once): move the old single-slot file into the
+    /// first free slot (slot 1, else slot 2); if both slots are already full the
+    /// legacy save is discarded. The legacy file is deleted afterwards either way.
+    static func migrateLegacyIfNeeded() {
+        guard let legacy = legacyURL(), FileManager.default.fileExists(atPath: legacy.path),
+              let data = try? Data(contentsOf: legacy),
+              let s = try? JSONDecoder().decode(SaveData.self, from: data),
+              s.schemaVersion == 1, !s.stage.isEmpty else {
+            // No legacy file, or it is unreadable: drop it so it never blocks a future load.
+            if let legacy = legacyURL() { try? FileManager.default.removeItem(at: legacy) }
+            return
+        }
+        let occupied = Set((1...slotCount).compactMap { load(slot: $0)?.slot })
+        if let free = (1...slotCount).first(where: { !occupied.contains($0) }) {
+            save(s, slot: free)
+            GameLog.log("SAVE migrate legacy -> slot \(free) char=\(s.character) stage=\(s.stage)")
+        } else {
+            GameLog.log("SAVE migrate legacy discarded (both slots full)")
+        }
+        try? FileManager.default.removeItem(at: legacy)
+    }
+}

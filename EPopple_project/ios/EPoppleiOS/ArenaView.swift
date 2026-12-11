@@ -8,25 +8,42 @@ struct ArenaStartRequest: Equatable {
     var character = "CPU"
     var stage = ""
     var token = 0
+    /// v4.132: CONTINUE payload — when set, the scene restores this saved run instead of starting fresh.
+    var save: SaveData? = nil
 }
 
 struct ArenaView: View {
     @Binding var startRequest: ArenaStartRequest
     var onEnding: (() -> Void)?
+    /// v4.132: game over (no lives left) -> title (DOS gameOver -> loadLogo -> title).
+    var onGameOver: (() -> Void)?
     @State private var appliedToken = 0
-    init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil) {
+    init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil, onGameOver: (() -> Void)? = nil) {
         _startRequest = startRequest
         self.onEnding = onEnding
+        self.onGameOver = onGameOver
     }
     /// Apply a title-screen Start once: character + Lv1 + stage, via the same
     /// @State setters the pickers use (so their onChange handlers drive the scene).
     /// If the stage is already selected the onChange would not fire, so pick it directly.
     private func applyStartRequest(_ r: ArenaStartRequest) {
         appliedToken = r.token
-        scene.character = r.character; scene.level = "1"
-        character = r.character; level = "1"
-        if stage == r.stage { scene.pickStage(r.stage) } else { stage = r.stage }
-        GameLog.log("TITLE start applied char=\(r.character) stage=\(r.stage) token=\(r.token)")
+        if let s = r.save {
+            // v4.133: a continue auto-saves back into the slot it came from.
+            scene.activeSlot = s.slot
+            scene.restoreSave(s)
+            character = s.character; level = s.level; stage = s.stage
+            GameLog.log("TITLE continue applied slot=\(s.slot) char=\(s.character) level=\(s.level) stage=\(s.stage) token=\(r.token)")
+        } else {
+            // v4.133: a new game takes a free slot, or the oldest save's slot when
+            // both are full. Set before the stage assignment so the stage-entry
+            // auto-save lands in the right slot.
+            scene.activeSlot = SaveStore.slotForNewGame()
+            scene.character = r.character; scene.level = "1"
+            character = r.character; level = "1"
+            if stage == r.stage { scene.pickStage(r.stage) } else { stage = r.stage }
+            GameLog.log("TITLE start applied slot=\(scene.activeSlot) char=\(r.character) stage=\(r.stage) token=\(r.token)")
+        }
     }
     @State private var scene = ArenaScene(size: CGSize(width: 480, height: 270))
     @State private var character = "CPU"
@@ -96,6 +113,7 @@ struct ArenaView: View {
             scene.level = level; scene.syncBgm()
             scene.onStageChange = { stage = $0 }; scene.onLevelChange = { level = $0 }
             scene.onEnding = { onEnding?() }
+            scene.onGameOver = { onGameOver?() }
             if startRequest.token != appliedToken { applyStartRequest(startRequest) }
         }
         .onChange(of: startRequest.token) { _ in
