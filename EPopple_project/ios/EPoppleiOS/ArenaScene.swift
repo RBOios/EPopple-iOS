@@ -640,6 +640,8 @@ final class ArenaScene: SKScene {
         arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1   // v4.190: before applyOverrides — the SW seal reads it
         statueNode?.removeFromParent(); statueNode = nil   // v4.191: reset() recreates it on a MAP004 entry while the fight is pending
         hq4Phase = stage == "MAP004" && map004HQStage < 2 ? 0 : -1; hq4T = 0; hq4FightSpawned = false
+        ev3Phase = stage == "MAP000" ? 0 : -1; ev3T = 0; ev3Spawned = false   // v4.193: ControlEvent3 recreated per MAP000 load while DS:0x7ae0 pending; plain pair after
+        ev4Phase = stage == "MAP000" && !map000Ev4Done ? (map000CondenserDone ? 1 : 0) : -1; ev4T = 0   // v4.193: ControlEvent4 while DS:0x7ad9 pending
         guard !stage.isEmpty else { return }
         // MAP000..MAP007 -> FLOOR0..FLOOR7 (no leading zeros), MAPBOSSn -> FLOORBSn, MAPOCK -> FLOOROCK
         let tail = String(stage.dropFirst(3))
@@ -1108,7 +1110,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || caveWait >= 0 }   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || caveWait >= 0 }   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -2761,6 +2763,397 @@ final class ArenaScene: SKScene {
         }
     }
 
+    // v4.193: MAP000 ControlEvent3 + ControlEvent4 dialog cutscenes.
+    // Exe evidence (file = symbols.json addr + 0x36600):
+    // ControlEvent3: createObjects0 (file 0x514B0) creates it with
+    // EnemyInfo indices (38, 39) (call file 0x51CD3) only while DS:0x7ae0
+    // == 1 (Stage1SAVE+0x1c, check file 0x51C72); otherwise the else branch
+    // builds a StageGate variant + the plain ControlCondens pair at
+    // (2984,950)/(3096,950) (calls file 0x51D91/0x51DCD). Ctor (file
+    // 0xB5170): trigger rect x 2905..3150, y 920..1000 (+0x2b/+0x33/
+    // +0x2f/+0x37), view target (2878,660) (+0x3b/+0x3f), talk frame
+    // 340 (+0x15); while DS:0x7ae1 (+0x1d) == 0 it pre-spawns the Condens
+    // pair and starts in state 6 (fight), else state 1 (dialog). Process
+    // (file 0xB5270): 1 wait for a grounded player in the rect, swap in
+    // the event stand/walk handlers; 2 auto-walk to (3045,980), counter
+    // 25 -> 3; 3 wait for arrival + 6 ticks; 4 pan the view 1 px/tick to
+    // (2878,660), then counter 1 = EffectPang pair at the Condens spots
+    // (frame 556), counter 25 = spawn Condens (2984,950)/(3096,950) in
+    // frozen state 0x10; dialog pages (+0x22) 340..352 / 355..364
+    // (TALK1X, show file 0xB5B70 at (138,115)/(180,155), typewriter
+    // counter/5, advance Enter/P1AT/P2AT with counter > 75), page 2 sets
+    // the player pose 0x56 and goes to 5; 5 restore handlers, activate
+    // the pair (state 9), clear DS:0x7ae1 (file 0xB5A99), state 6;
+    // 6 wait for EnemyInfo[38]/[39] to clear, clear DS:0x7ae0 (file
+    // 0xB5AEA), create the plain ControlCondens respawn pair, delete.
+    // ControlEvent4: createObjects0 creates it with EnemyInfo index 101
+    // (call file 0x514FE) only while DS:0x7ad9 == 1 (Stage1SAVE+0x15,
+    // check file 0x514E1); else a plain ExpCondenser(1446,1096) remnant
+    // variant (call file 0x51544). Ctor (file 0xB5C20) always builds the
+    // ExpCondenser(1446,1096): intact variant (item type 0x23 x2, state
+    // 0) while DS:0x7ad8 (+0x14) == 1, remnant variant (state 3) once it
+    // clears; trigger rect x 1310..1600, y 1115..1200 (+0x2f/+0x37/
+    // +0x33/+0x3b), walk target (1420,1151) (+0x3f/+0x43), view target
+    // (1295,1000) (+0x4f/+0x53), talk frame 722 (+0x15). Process (file
+    // 0xB5D50, state +0x26): 0 wait for the ExpCondenser to explode
+    // (+0x1d == 3; the show file 0xB6800 cycles BACKST1 sprites 112..115
+    // over it — the trapped motor's "!" bubble); 1 spawn E1_MOTOR
+    // (1445,1098) pose 3 (ctor file 0xC8D50, EnemyInfo index 0 — never
+    // registered, so the state-11 wait on EnemyInfo[101] passes at once
+    // and control returns while the motor flies off); 2 wait until no
+    // other actor is on the island (x 1310..1590, y 1000..1204,
+    // EnemyOnIsland file 0xB6930); 3 trigger rect + island clear +
+    // grounded -> lock; 4 wait 10 ticks, motor pose 2 (rise, frames
+    // 760+, then 5/1 walk to (1485,1135), pose 3 idle — E1_MOTOR process
+    // file 0xC8E90, jump table file 0xC8E74); 5 auto-walk to (1420,1151);
+    // 6 arrival + 8 ticks, face right; 7 pan the view 1 px/tick to
+    // (1295,1000); 8 wait for the motor at (1485,1135), face left;
+    // 9 dialog pages 410..418/420..435/437..450/452..468/470..476
+    // (show at (86,117)/(148,165), advance counter > 100, motor pose 4
+    // on page 0, pose 3 + player pose 0x55 on page 4); 10 motor pose 6
+    // (fly away and delete off-screen); 11/12 restore handlers, clear
+    // DS:0x7ad9 (file 0xB67EF), delete. ExpCondenser (ctor file 0x5D120,
+    // process file 0x5D1D0, show file 0x5D4A0, setAttacked file 0x5D580):
+    // HP 50 (+0x30), drawn as BACKST1 sprites 53/54/55 at
+    // (1416,1047)/(1437,1046)/(1458,1046) (slot 14 = BACKST1, loadStage0
+    // file 0x12A2AB); on death it explodes (playSound 0x11, EffectPang
+    // pair frame 604), leaves Backobj remnants 51/52 at (1411,1104)/
+    // (1448,1104), drops createItem type 0x23 = ItemSpeedGlove1 x2
+    // (createItem file 0x5BCB0) and clears *flagPtr = DS:0x7ad8 (file
+    // 0x5D47D). The port previously had neither event nor the condenser
+    // (the _spawns.json ControlCondens/ExpCondenser rows are filtered out
+    // as non-enemy kinds), so the pair/condenser simply never appeared.
+    private var map000Ev3Stage = 0   // persisted: 0 dialog, 1 fight, 2 done (plain respawn pair)
+    private var ev3Phase = -1        // -1 off, 0 armed, 1 walk, 2 wait, 3 pan, 4 pang/spawn wait, 5 dialog, 6 fight
+    private var ev3T = 0
+    private var ev3Spawned = false   // the tag-12 Condens pair exists (pending or alive)
+    private var map000Ev4Done = false        // persisted: DS:0x7ad9 clear
+    private var map000CondenserDone = false  // persisted: DS:0x7ad8 clear
+    private var ev4Phase = -1        // -1 off, 0 condenser intact, 1 island wait, 2 armed, 3 wait, 4 walk, 5 wait, 6 pan, 7 motor walk, 8 dialog, 9 fly-off
+    private var ev4T = 0
+    private var condenserNodes: [ActorNode] = []
+    private var condenserHP = 50
+    private var condenserBubble: ActorNode?   // BACKST1 112..115 over the intact condenser (show file 0xB6800)
+    private var e1MotorNode: ActorNode?
+    private var e1MotorState = 0, e1MotorT = 0
+    private var e1MotorX: CGFloat = 1445, e1MotorY: CGFloat = 1098, e1MotorLift: CGFloat = 0
+
+    /// Spawn one tag-12 Condens of the ControlEvent3 pair (HP 32 / gems 2 /
+    /// speeds 128/64, ctor file 0xC5130 args) at once; frozen = the exe
+    /// state 0x10 pose during the dialog (bs 0x10, stepped by stepMap000Events).
+    private func spawnEv3Condens(x: CGFloat, frozen: Bool) {
+        guard let k = cfg?.enemies["Condens"] else { return }
+        let node = ActorNode(set: k.set); addChild(node); nextID += 1
+        enemies.append(Enemy(id: nextID, kind: "Condens", node: node, state: Combat.State(hp: 32), x: x, y: sceneY(950), strong: false))
+        enemies[enemies.count - 1].s60 = 128; enemies[enemies.count - 1].s64 = 64
+        enemies[enemies.count - 1].gem = 2; enemies[enemies.count - 1].tag = 12
+        if frozen { enemies[enemies.count - 1].bs = 0x10; enemies[enemies.count - 1].fr = 80 }
+        initEnemyZ(enemies.count - 1)
+        node.position = CGPoint(x: x, y: sceneY(950)); node.zPosition = 2000 - sceneY(950)
+        node.facingLeft = x > 3045
+        node.show(80)
+    }
+
+    /// The plain ControlCondens respawn pair (createObjects0 else branch /
+    /// ControlEvent3 state 6): counter-0 controls, so the v4.170 chain
+    /// timers arm at once and the first Condens arrive 15001 ticks in —
+    /// but on a stage entry the exe controls also start at counter 0, and
+    /// the port's stageSpawns convention spawns on approach, so the pair
+    /// is proximity-spawned once (ev3Spawned) and chained after that.
+    private func stepEv3PlainPair() {
+        guard !ev3Spawned, abs(px - 3040) < 420, abs(sceneY(py) - 950) < 260 else { return }
+        ev3Spawned = true
+        for x in [2984, 3096] as [CGFloat] {
+            spawnEv3Condens(x: x, frozen: false)
+            respawnTimers.append((cls: "Condens", x: x, y: sceneY(950), sp: [128, 64], hp: 32, gem: 2, patrolLo: 0, patrolHi: 0, t: 15001))
+        }
+        GameLog.log("EV3 plain ControlCondens pair spawn stage=MAP000")
+    }
+
+    /// ExpCondenser(1446,1096) nodes: intact sprites 53/54/55, or the
+    /// Backobj remnants 51/52 once exploded (process file 0x5D1D0 state 3).
+    private func buildCondenser() {
+        for n in condenserNodes { n.removeFromParent() }; condenserNodes = []
+        condenserBubble?.removeFromParent(); condenserBubble = nil
+        guard stage == "MAP000" else { return }
+        let parts: [(Int, CGFloat, CGFloat)] = map000CondenserDone
+            ? [(51, 1411, 1104), (52, 1448, 1104)]
+            : [(53, 1416, 1047), (54, 1437, 1046), (55, 1458, 1046)]
+        for (spr, x, y) in parts {
+            let n = ActorNode(set: "BACKST1"); n.showSprite(spr)
+            n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(1096)
+            addChild(n); condenserNodes.append(n)
+        }
+        if !map000CondenserDone, !map000Ev4Done {
+            let n = ActorNode(set: "BACKST1"); n.showSprite(112)
+            n.position = CGPoint(x: 1480, y: sceneY(1041)); n.zPosition = 2000 - sceneY(1041)
+            addChild(n); condenserBubble = n
+        }
+    }
+
+    /// Player attack scan vs the intact ExpCondenser (setAttacked file
+    /// 0x5D580: HP 50, death -> state 2 explosion). Called from
+    /// applyPlayerHits next to hitRocks.
+    private func hitCondenser(hx: CGFloat, hy: CGFloat, dmg: Int) {
+        guard stage == "MAP000", !map000CondenserDone, ev4Phase == 0,
+              !hitThisAttack.contains(2_000_000),
+              abs(hx - 1446) <= 44, abs(sceneY(py) - 1096) <= 26,
+              hy >= sceneY(1096) - 24, hy <= sceneY(1096) + 70 else { return }
+        hitThisAttack.insert(2_000_000)
+        condenserHP -= dmg
+        for n in condenserNodes { n.flash() }
+        GameLog.log("EV4 condenser hit dmg=\(dmg) hp=\(condenserHP) stage=MAP000")
+        guard condenserHP <= 0 else { return }
+        // Explosion (process state 2, file 0x5D214): sound 0x11, pang pair
+        // frame 604, remnants + ItemSpeedGlove1 x2, DS:0x7ad8 cleared.
+        Sfx.playSound(0x11)
+        for (x, y) in [(1438, 1108), (1451, 1109)] as [(CGFloat, CGFloat)] {
+            let n = ActorNode(set: "ITEM17"); n.show(604)
+            n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(y)
+            addChild(n); pangs.append((n, 0))
+        }
+        map000CondenserDone = true; autoSave()
+        buildCondenser()
+        dropItem("ItemSpeedGlove1", 2, x: 1446, y: sceneY(1096))
+        if ev4Phase == 0 { spawnE1Motor(); ev4Phase = 1; ev4T = 0 }
+        GameLog.log("EV4 condenser exploded, E1_MOTOR out stage=MAP000")
+        onStatus?("Something came out")
+    }
+
+    /// E1_MOTOR(1445,1098) pose 3 (ControlEvent4 state 1, file 0xB5E28).
+    private func spawnE1Motor() {
+        guard e1MotorNode == nil else { return }
+        let n = ActorNode(set: "MOTORX"); addChild(n); e1MotorNode = n
+        e1MotorState = 3; e1MotorT = 0; e1MotorX = 1445; e1MotorY = 1098; e1MotorLift = 0
+        n.facingLeft = true   // ctor +0x14 = 1 (file 0xC8DC1)
+        stepE1Motor()
+        GameLog.log("EV4 E1_MOTOR spawn pos=(1445,1098) stage=MAP000")
+    }
+
+    /// One tick of E1_MOTOR (process file 0xC8E90): 1 walk to (1485,1135)
+    /// frame 960 + (t/8) % 8, 2 rise frame 760 + t % 108 for 107 ticks
+    /// then 5, 3 idle frame 869 + t % 16, 4 frame 886 + t % 48, 5 frame
+    /// 935 + t % 24 for 23 ticks then 1, 6 fly up and delete off-screen.
+    /// The z bounce tables (DS:0x51e8) become a small lift wobble.
+    private func stepE1Motor() {
+        guard let n = e1MotorNode else { return }
+        let frame: Int
+        switch e1MotorState {
+        case 1:
+            frame = 960 + (e1MotorT / 8) % 8
+            if e1MotorX < 1485 { e1MotorX = min(1485, e1MotorX + 2); n.facingLeft = false }
+            else if e1MotorX > 1485 { e1MotorX = max(1485, e1MotorX - 2); n.facingLeft = true }
+            if e1MotorY < 1135 { e1MotorY = min(1135, e1MotorY + 1) }
+            else if e1MotorY > 1135 { e1MotorY = max(1135, e1MotorY - 1) }
+            if e1MotorX == 1485 && e1MotorY == 1135 { e1MotorState = 3; e1MotorT = 0 }
+        case 2:
+            frame = 760 + e1MotorT % 108
+            e1MotorLift = min(40, CGFloat(e1MotorT) * 0.4)
+            if e1MotorT > 106 { e1MotorState = 5; e1MotorT = 0 }
+        case 4:
+            frame = 886 + e1MotorT % 48
+            e1MotorLift = 40 + CGFloat(e1MotorT % 16) * 0.5
+        case 5:
+            frame = 935 + e1MotorT % 24
+            e1MotorLift = max(0, 40 - CGFloat(e1MotorT) * 2)
+            if e1MotorT > 22 { e1MotorState = 1; e1MotorT = 0 }
+        case 6:
+            frame = 960 + (e1MotorT / 8) % 8
+            e1MotorLift += CGFloat(e1MotorT) / 2
+            if e1MotorLift > 320 {
+                n.removeFromParent(); e1MotorNode = nil; e1MotorState = 0
+                GameLog.log("EV4 E1_MOTOR flew off stage=MAP000")
+                return
+            }
+        default:   // 3 idle in/above the condenser
+            frame = 869 + e1MotorT % 16
+            e1MotorLift = CGFloat(e1MotorT % 16) * 0.5
+        }
+        e1MotorT += 1
+        n.position = CGPoint(x: e1MotorX, y: sceneY(e1MotorY) + e1MotorLift)
+        n.zPosition = 2000 - sceneY(e1MotorY)
+        n.show(frame)
+    }
+
+    /// EnemyOnIsland (file 0xB6930): any living enemy other than the
+    /// E1_MOTOR inside x 1310..1590, y 1000..1204.
+    private var islandClear: Bool {
+        !enemies.contains { !$0.dead && $0.x > 1310 && $0.x < 1590 && sceneY($0.y) > 1000 && sceneY($0.y) < 1204 }
+    }
+
+    /// One tick of ControlEvent3 + ControlEvent4. Returns true while a
+    /// cutscene phase (walk/wait/pan/dialog) freezes the world; the
+    /// armed/fight/condenser/fly-off phases run alongside normal play.
+    private func stepMap000Events() -> Bool {
+        guard stage == "MAP000" else { return false }
+        var freeze = false
+        // ---- ControlEvent4 (runs first: its island is west of Event3) ----
+        if ev4Phase >= 0 {
+            if ev4Phase >= 3 && ev4Phase <= 8 { invuln = max(invuln, 2) }
+            switch ev4Phase {
+            case 0:
+                // State 0: "!" bubble cycle 112..115 over the condenser
+                // (show file 0xB6800; frame = 722 + (counter % 40) / 10).
+                ev4T += 1
+                condenserBubble?.showSprite(112 + (ev4T % 40) / 10)
+            case 1:
+                stepE1Motor()
+                if islandClear { ev4Phase = 2; ev4T = 0; GameLog.log("EV4 island clear stage=MAP000") }
+            case 2:
+                stepE1Motor()
+                let my = sceneY(py)
+                if !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 1310, px < 1600, my > 1115, my < 1200, islandClear {
+                    if Library.frameSet("TALK1X") == nil {
+                        // No dialog set in the packs: skip to the fly-off
+                        // rather than soft-locking the event flag.
+                        GameLog.log("EV4 dialog skipped (TALK1X missing) stage=MAP000")
+                        e1MotorState = 6; e1MotorT = 0
+                        map000Ev4Done = true; autoSave(); ev4Phase = 9; ev4T = 0
+                    } else {
+                        ev4Phase = 3; ev4T = 0
+                        GameLog.log("EV4 trigger pos=(\(Int(px)),\(Int(my))) stage=MAP000")
+                        freeze = true
+                    }
+                }
+            case 3:
+                stepE1Motor(); ev4T += 1; freeze = true
+                if ev4T > 10 { e1MotorState = 2; e1MotorT = 0; ev4Phase = 4; ev4T = 0 }
+            case 4:
+                stepE1Motor(); freeze = true
+                let tx: CGFloat = 1420, ty = sceneY(1151)
+                let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
+                if d <= 2.5 { px = tx; py = ty; walkTick = 0; ev4Phase = 5; ev4T = 0 }
+                else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+            case 5:
+                stepE1Motor(); ev4T += 1; freeze = true
+                if ev4T > 7 { ev4Phase = 6; ev4T = 0; camOverride = camBase; player.facingLeft = false }
+            case 6:
+                // State 7: pan to view (1295,1000); floor z 300 here, so
+                // screen row = map y + 2 and the centre is map (1455,1098).
+                stepE1Motor(); freeze = true
+                if panCamera(to: CGPoint(x: 1455, y: sceneY(1098)), speedX: 1, speedY: 1) { ev4Phase = 7; ev4T = 0 }
+            case 7:
+                stepE1Motor(); freeze = true
+                if e1MotorX == 1485 && e1MotorY == 1135 && e1MotorState == 3 {
+                    player.facingLeft = true
+                    ev4Phase = 8; ev4T = 0
+                    startDialog("MAP000_EV4", force: true)
+                    GameLog.log("EV4 dialog start stage=MAP000")
+                }
+            case 8:
+                // Motor pose 4 on page 0, pose 3 on the player page
+                // (process file 0xB655B/0xB66C0).
+                if dialogActive {
+                    let want = dlgIdx >= 4 ? 3 : 4
+                    if e1MotorState != want { e1MotorState = want; e1MotorT = 0 }
+                    stepE1Motor(); stepDialog(); freeze = true
+                } else {
+                    // States 10-12: motor flies off, DS:0x7ad9 cleared,
+                    // control restored at once (EnemyInfo[101] was never
+                    // registered — ctor index 0, file 0xB5E47).
+                    e1MotorState = 6; e1MotorT = 0
+                    camOverride = nil; walkTick = 0
+                    map000Ev4Done = true; autoSave()
+                    ev4Phase = 9; ev4T = 0
+                    GameLog.log("EV4 done, control restored stage=MAP000")
+                }
+            default:   // 9: fly-off alongside normal play
+                stepE1Motor()
+                if e1MotorNode == nil { ev4Phase = -1 }
+            }
+        }
+        // ---- ControlEvent3 ----
+        if ev3Phase >= 0 {
+            if ev3Phase >= 1 && ev3Phase <= 5 { invuln = max(invuln, 2) }
+            switch ev3Phase {
+            case 0:
+                if map000Ev3Stage == 2 { stepEv3PlainPair() }
+                else if map000Ev3Stage == 1 {
+                    // Ctor state 6: the pair is already out; proximity-
+                    // spawn it once (port convention) and watch the fight.
+                    if !ev3Spawned, abs(px - 3040) < 420, abs(sceneY(py) - 950) < 260 {
+                        ev3Spawned = true
+                        spawnEv3Condens(x: 2984, frozen: false)
+                        spawnEv3Condens(x: 3096, frozen: false)
+                        GameLog.log("EV3 fight pair spawn (re-entry) stage=MAP000")
+                    }
+                    ev3Phase = 6
+                } else {
+                    let my = sceneY(py)
+                    if !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 2905, px < 3150, my > 920, my < 1000 {
+                        if Library.frameSet("TALK1X") == nil {
+                            GameLog.log("EV3 dialog skipped (TALK1X missing) stage=MAP000")
+                            map000Ev3Stage = 1; autoSave(); ev3Phase = 6
+                        } else {
+                            ev3Phase = 1; ev3T = 0
+                            GameLog.log("EV3 trigger pos=(\(Int(px)),\(Int(my))) stage=MAP000")
+                            freeze = true
+                        }
+                    }
+                }
+            case 1:
+                freeze = true; ev3T += 1
+                let tx: CGFloat = 3045, ty = sceneY(980)
+                let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
+                if d <= 2.5 { px = tx; py = ty; walkTick = 0; ev3Phase = 2; ev3T = 0 }
+                else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+                if ev3T > 600 { ev3Phase = 2; ev3T = 0 }   // walk safety, exe A_WalkEvent always arrives
+            case 2:
+                freeze = true; ev3T += 1
+                if ev3T > 6 { ev3Phase = 3; ev3T = 0; camOverride = camBase }
+            case 3:
+                // State 4 sub 0: pan to view (2878,660); floor z 475 here,
+                // so screen row = map y - 173 and the centre is map
+                // (3038,933), clamped to the 480x270 viewport (cx 2960).
+                freeze = true
+                if panCamera(to: CGPoint(x: min(3038, mapW - size.width / 2), y: sceneY(933)), speedX: 1, speedY: 1) { ev3Phase = 4; ev3T = 0 }
+            case 4:
+                freeze = true; ev3T += 1
+                if ev3T == 1 {
+                    for x in [2984, 3096] as [CGFloat] {
+                        let n = ActorNode(set: "ITEM17"); n.show(556)
+                        n.position = CGPoint(x: x, y: sceneY(950)); n.zPosition = 2000 - sceneY(950)
+                        addChild(n); pangs.append((n, 0))
+                    }
+                }
+                if ev3T >= 25 {
+                    ev3Spawned = true
+                    spawnEv3Condens(x: 2984, frozen: true)
+                    spawnEv3Condens(x: 3096, frozen: true)
+                    ev3Phase = 5; ev3T = 0
+                    startDialog("MAP000_EV3", force: true)
+                    GameLog.log("EV3 dialog start stage=MAP000")
+                }
+            case 5:
+                freeze = true
+                if dialogActive { stepDialog() }
+                else {
+                    // State 5: activate the pair (state 9), DS:0x7ae1
+                    // cleared, control restored.
+                    for i in enemies.indices where enemies[i].tag == 12 { enemies[i].bs = 0; enemies[i].fr = nil }
+                    camOverride = nil; walkTick = 0
+                    if map000Ev3Stage == 0 { map000Ev3Stage = 1; autoSave() }
+                    ev3Phase = 6; ev3T = 0
+                    GameLog.log("EV3 dialog done, fight stage=MAP000")
+                }
+            default:   // 6: fight alongside normal play (state 6)
+                if !ev3Spawned, abs(px - 3040) < 420, abs(sceneY(py) - 950) < 260 {
+                    ev3Spawned = true
+                    spawnEv3Condens(x: 2984, frozen: false)
+                    spawnEv3Condens(x: 3096, frozen: false)
+                    GameLog.log("EV3 fight pair spawn stage=MAP000")
+                }
+                if ev3Spawned, !enemies.contains(where: { $0.tag == 12 && !$0.dead }) {
+                    map000Ev3Stage = 2; autoSave()
+                    ev3Phase = 0; ev3Spawned = false   // plain respawn pair from here (stepEv3PlainPair)
+                    GameLog.log("EV3 fight clear, plain pair armed stage=MAP000")
+                    onStatus?("The way is open")
+                }
+            }
+        }
+        return freeze
+    }
+
     private func glassOverrides() -> [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] {
         guard stage == "MAP003EV" else { return [] }
         var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
@@ -3178,6 +3571,9 @@ final class ArenaScene: SKScene {
         // The event HQ/statue themselves are (re)created below, after enemies=[].
         statueNode?.removeFromParent(); statueNode = nil
         hq4Phase = stage == "MAP004" && map004HQStage < 2 ? 0 : -1; hq4T = 0; hq4FightSpawned = false
+        ev3Phase = stage == "MAP000" ? 0 : -1; ev3T = 0; ev3Spawned = false   // v4.193: a reset cancels any Event3 run and re-arms
+        ev4Phase = stage == "MAP000" && !map000Ev4Done ? (map000CondenserDone ? 1 : 0) : -1; ev4T = 0; condenserHP = 50
+        e1MotorNode?.removeFromParent(); e1MotorNode = nil; e1MotorState = 0   // v4.193: recreated below if the condenser already exploded
         caveT = 0; caveWait = -1; caveCollapseT = stage == "MAP004" && arrivedFromCode == 8 ? 0 : -1   // v4.192: createObjects4 (file 0xEB0CC) creates ControlCaveStage4 only when DS:0x7aac == 3 (StartPoint 3, the Boss 3 return)
         if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
         for e in enemies { e.node.removeFromParent() }
@@ -3215,6 +3611,10 @@ final class ArenaScene: SKScene {
             if map004HQStage == 0 { spawnMap004HQ() } else if map004HQStage == 1 { createStatue(pang: false) }
             applyOverrides()
         }
+        if stage == "MAP000" {   // v4.193: ExpCondenser ctor-time actor (ControlEvent4 / createObjects0 else branch)
+            buildCondenser()
+            if !map000Ev4Done && map000CondenserDone { spawnE1Motor() }   // ctor state 1: motor already out
+        } else { buildCondenser() }   // clears the nodes off MAP000
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
         redAlertNode?.removeFromParent(); redAlertNode = nil
@@ -3301,7 +3701,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -3327,6 +3727,7 @@ final class ArenaScene: SKScene {
         map003EventStage = s.map003EventStage   // v4.188: before buildStage — disk 62/63 spawn gating reads it
         arenaDone = s.map002ArenaDone   // v4.190: before buildStage — arena arming + Diod spawn gating read it
         map004HQStage = s.map004HQStage   // v4.191: before buildStage — HQ/statue/plain spawn gating reads it
+        map000Ev3Stage = s.map000Event3Stage; map000Ev4Done = s.map000Event4Done; map000CondenserDone = s.map000CondenserDone   // v4.193: before buildStage — Event3/4 arming reads them
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -3356,6 +3757,7 @@ final class ArenaScene: SKScene {
         map003EventStage = 0; map003PendingEvent = 0   // v4.188
         arenaDone = false   // v4.190
         map004HQStage = 0   // v4.191
+        map000Ev3Stage = 0; map000Ev4Done = false; map000CondenserDone = false   // v4.193
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -3523,6 +3925,18 @@ final class ArenaScene: SKScene {
         // file 0xBB8A0 state 6, show file 0xBC1D0; TALK2X da3[48]/FNT2X da4[52],
         // already in packs). "뭐... 뭐야 이건?" / "갇혀 버린 건가?"
         "MAP002_ARENA": ("TALK2X", [DLine(x: 132, y: 133, a: 175, b: 184, sp: 5), DLine(x: 100, y: 139, a: 185, b: 192, sp: 5)]),
+        // v4.193: MAP000 ControlEvent3 dialog (process file 0xB5270 state 4,
+        // show file 0xB5B70; TALK1X da3[45]/FNT1X da4[49] via loadStage0,
+        // already in packs, 702 frames). "정지! 여길 지나갈 수 없다." (the
+        // Condens guards) / "비켜! 방해하지 마!" (player). Bubble positions
+        // from the show function: page 0 (138,115), page 1 (180,155).
+        "MAP000_EV3": ("TALK1X", [DLine(x: 138, y: 115, a: 340, b: 352, sp: 5), DLine(x: 180, y: 155, a: 355, b: 364, sp: 5)]),
+        // v4.193: MAP000 ControlEvent4 dialog (process file 0xB5D50 state 9,
+        // show file 0xB6800; TALK1X as above). E1_MOTOR: "구해줘서 고마워." /
+        // "여기는 떨어질 곳이 많아서 위험해." / "만약 떨어지면 내가
+        // 구해줄께." / "하지만 떨어져 죽으면 그건 나도 몰라." then the
+        // player: "그래 알았어." Pages 0-3 at (86,117), page 4 at (148,165).
+        "MAP000_EV4": ("TALK1X", [DLine(x: 86, y: 117, a: 410, b: 418, sp: 5), DLine(x: 86, y: 117, a: 420, b: 435, sp: 5), DLine(x: 86, y: 117, a: 437, b: 450, sp: 5), DLine(x: 86, y: 117, a: 452, b: 468, sp: 5), DLine(x: 148, y: 165, a: 470, b: 476, sp: 5)]),
         // v4.191: MAP004 Control8Stage4 dialog (process file 0xEE350 state 6, show
         // file 0xEF9E0; TALK4MX da3[60]/FNT4MX da4[64] via loadStage4 file
         // 0xDC080, already in packs, 1071 frames). Exe pages 0..28 split at the
@@ -4160,6 +4574,7 @@ final class ArenaScene: SKScene {
         updateBossBar()   // v4.174: boss show draws the bar every tick, dialogs included
         if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
+        if stepMap000Events() { refreshPlayer(); return }   // v4.193: MAP000 ControlEvent3/4 cutscene phases freeze the world; armed/fight/condenser run alongside
         if bossWalk { stepBossWalk(); return }
         if speakerPhase != 0, stepSpeakerCutscene() { return }   // v4.177: ControlSpeaker_ST7 camera pan / eye-open / OPEN cliff pan
         if stepArena() { refreshPlayer(); return }   // v4.190: MAP002 electric-wall arena cutscene phases freeze the world (walk/pan/dialog)
@@ -4620,6 +5035,7 @@ final class ArenaScene: SKScene {
         let mv = PlayerMove.all[m]
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
+        hitCondenser(hx: hx, hy: hy, dmg: dmg)   // v4.193: ExpCondenser setAttacked (file 0x5D580)
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
         // v4.191: HQ event pose states 0x0A..0x0F are +0x35 = 4 / unhittable in the exe, like runaway 0x22.
         for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {

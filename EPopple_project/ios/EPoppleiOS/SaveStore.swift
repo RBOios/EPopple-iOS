@@ -89,6 +89,19 @@ struct SaveData: Codable, Equatable {
     /// pending (DS:0x7b59 = Stage4SAVE+0x0d), 2 = both clear (plain spawns).
     /// Default 0 so older saves decode (the event replays once).
     var map004HQStage: Int = 0
+    /// v4.193: MAP000 ControlEvent3 (Condens guards): 0 = dialog pending
+    /// (exe DS:0x7ae0/0x7ae1 = Stage1SAVE+0x1c/+0x1d, both 1), 1 = dialog
+    /// done, fight pending (DS:0x7ae1 cleared, file 0xB5A99), 2 = both clear
+    /// (DS:0x7ae0 cleared, file 0xB5AEA; plain ControlCondens pair).
+    /// Default 0 so older saves decode (the event replays once).
+    var map000Event3Stage: Int = 0
+    /// v4.193: MAP000 ControlEvent4 (E1_MOTOR rescue dialog) done — exe
+    /// DS:0x7ad9 (Stage1SAVE+0x15, cleared file 0xB67EF), inverted here.
+    /// map000CondenserDone = DS:0x7ad8 (Stage1SAVE+0x14) cleared by the
+    /// ExpCondenser explosion (file 0x5D47D). Defaults false so older saves
+    /// decode (the event replays once).
+    var map000Event4Done: Bool = false
+    var map000CondenserDone: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
