@@ -137,6 +137,11 @@ final class ArenaScene: SKScene {
         var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
         var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002)
+        var bState = 1, bTick = 0   // v4.163: Boss1 exe state (+0x42) and its counter (+0x83, or +0x43 in reactions)
+        var bHitCount = 0      // Boss1 +0x8b: reactions since the last reset; == 1 arms the state-0x13 counterattack
+        var bHitFlag = false   // Boss1 +0x98: set when an attack scan connects, cleared on attack entry
+        var bHold = 0          // Boss1 +0x6e: hit-reaction hold ticks
+        var bFallRet = 0       // Boss1 +0x97: fall return state (0x0d suppresses the +0x8b increment)
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -1219,7 +1224,7 @@ final class ArenaScene: SKScene {
             r.t += 1; r.x += r.dir * 6
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
             var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
-            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
+            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
                 let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
@@ -1228,7 +1233,9 @@ final class ArenaScene: SKScene {
                 // which replaces the generic 14-tick stun and plays the exe's hit sound 4 (HITS).
                 var motorSnd: String? = nil
                 if enemies[i].kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: 0x4e, dmg: dmg) }
-                if motorSnd == nil { enemies[i].stun = 14 } else { Sfx.play(motorSnd!) }
+                var bossSnd: Int? = nil
+                if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
+                if motorSnd == nil && bossSnd == nil { enemies[i].stun = 14 } else if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd!) }
                 enemies[i].node.flash()
                 if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
                 done = true
@@ -1777,7 +1784,7 @@ final class ArenaScene: SKScene {
     private func blast(x: CGFloat, y: CGFloat, kind: Int) -> Bool {
         let (dmg, rx, ry, type): (Int, CGFloat, CGFloat, Int) = kind == 0 ? (16, 40, 20, 0x4c) : (12, 20, 10, 0x4d)
         var any = false
-        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) {
+        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) {
             guard abs(enemies[i].x - x) < rx, abs(enemies[i].y - y) < ry else { continue }
             any = true
             var st = enemies[i].state
@@ -1787,8 +1794,11 @@ final class ArenaScene: SKScene {
             // the reaction replaces the generic 10-tick stun and plays the exe's hit sound 4 (HITS) on top of EXPLODE.
             var motorSnd: String? = nil
             if enemies[i].kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: type, dmg: dmg) }
-            if motorSnd == nil { enemies[i].stun = 10 }
+            var bossSnd: Int? = nil
+            if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if motorSnd == nil && bossSnd == nil { enemies[i].stun = 10 }
             if let s = motorSnd { Sfx.play(s) }
+            if let bs = bossSnd { Sfx.playSound(bs) }
             // HighQuality setAttacked (0x2ADC0) + tail: bomb/mine damage (attack types 0x4C/0x4D) also sends a surviving
             // HQ to the shield state 0x19 (95 ticks). No player stagger here: the exe's forced-stagger branch covers the
             // melee setAttacked path (see applyPlayerHits), not the 0x4B..0x4E branch.
@@ -2597,6 +2607,36 @@ final class ArenaScene: SKScene {
         return (CGFloat(b?.halfW ?? 12), CGFloat(b?.h ?? 38), CGFloat(b?.depth ?? 8))
     }
 
+    /// v4.163: Boss1 hittability follows exe +0x35 bit 0: set in idle/walk/turn/stomp/attack #1
+    /// (+0x35 = 0x11/0x13) and in the light/medium reactions entered from those, clear in state
+    /// 0x13 (#2/#5, +0x35 = 0x10), state 0x36 (#3, +0x35 = 0x14) and the slam fall.
+    private func boss1Unhittable(_ e: Enemy) -> Bool {
+        e.kind == "Boss1" && (e.bs == 11 || e.bs == 12 || e.bs == 14 || e.bState == 0x12 || e.bState == 0x0c)
+    }
+
+    /// v4.163: Boss1::setAttacked (file 0xA9790) pending-state choice. Attack type 0x32 (melee
+    /// Attack1-3) and 0x4E (rocket) -> reaction 0x32/0x33; 0x4C/0x4D (bomb/mine) -> 0x36/0x37
+    /// (attack #3); otherwise by damage: < 4 -> 0x32/0x33 with a 6-tick hold, 4...6 -> 0x34/0x35
+    /// with a 6-tick hold, >= 7 -> 0x36/0x37 with a 10-tick hold. The odd variant (attacker
+    /// facing == boss facing) flips the boss facing first (handlers file 0xA7DDF/0xA7ED5/0xA8049).
+    /// Returns the exe hit-sound id (4 or 6, the A5620 argument). No knockback in the exe.
+    private func boss1HitReaction(_ i: Int, attackType: Int, dmg: Int, attackerFacingLeft: Bool) -> Int {
+        let sameFacing = attackerFacingLeft == enemies[i].node.facingLeft
+        enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].bTick = 0
+        switch attackType {
+        case 0x32, 0x4e:
+            enemies[i].bState = sameFacing ? 0x33 : 0x32; enemies[i].bHold = 0; return 4
+        case 0x4c, 0x4d:
+            enemies[i].bState = sameFacing ? 0x37 : 0x36; enemies[i].bHold = 0; return 4
+        case 0x4f:
+            enemies[i].bState = sameFacing ? 0x35 : 0x34; enemies[i].bHold = 6; return 6
+        default:
+            if dmg < 4 { enemies[i].bState = sameFacing ? 0x33 : 0x32; enemies[i].bHold = 6; return 4 }
+            if dmg < 7 { enemies[i].bState = sameFacing ? 0x35 : 0x34; enemies[i].bHold = 6; return 6 }
+            enemies[i].bState = sameFacing ? 0x37 : 0x36; enemies[i].bHold = 10; return 6
+        }
+    }
+
     private func applyPlayerHits(move m: Int) {
         guard let hp = player.hitPoint(), m < PlayerMove.all.count else { return }
         // v4.138: the hit point rides up with the player's jump height (exe z, +0x2d) — the DOS
@@ -2609,7 +2649,7 @@ final class ArenaScene: SKScene {
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
-        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
+        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -2628,7 +2668,10 @@ final class ArenaScene: SKScene {
             // or nil when the attack type has no Motor reaction (0x30/0x4f, unused by the port) — then the generic handling applies.
             var motorSnd: String? = nil
             if e.kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: mv.attackType, dmg: dmg) }
-            if motorSnd == nil {
+            // v4.163: a surviving Boss1 enters its exe reaction state instead of the generic stun/knockback.
+            var bossSnd: Int? = nil
+            if e.kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if motorSnd == nil && bossSnd == nil {
                 enemies[i].stun = 10
                 enemies[i].x += player.facingLeft ? -6 : 6
             }
@@ -2639,7 +2682,7 @@ final class ArenaScene: SKScene {
                 hurtPlayer(0)
             }
             e.node.flash()
-            if st.hp > 0 { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
+            if st.hp > 0 { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
             if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
         }
     }
@@ -2672,6 +2715,136 @@ final class ArenaScene: SKScene {
         return true
     }
 
+
+    /// v4.163: Boss1 distance/state selection (Boss1::process file 0xA6500), replacing the
+    /// random-in-reach pool. States ported here: idle 1 (file 0xA6987), turn 2 (file 0xA740A,
+    /// frame 564 + c, facing flips at c == 26, teleport check at c == 12), walks 0x1e/0x0f/0x10
+    /// (files 0xA6D59/0xA7197/0xA7027, frame bases 1/37/72, (c / 3) % 34, frame-record velocity
+    /// applied every 3rd tick, blocked -> stomp, vertical walks time out to 0x1e after c > 100),
+    /// stomp 0x11 as multiAttack #6, attacks #1 (state 4, from walk 0x1e only), #2 (state 0x13
+    /// at c == 96, from idle-close), #3 (state 0x36, heavy-hit reaction), #5 (state 0x13 at
+    /// c == 0, from the light/medium reactions when +0x8b == 1), and reactions 0x32/0x34
+    /// (files 0xA7C95/0xA84DC, frames 257/264 + counter). #4 (state 0x0d) is entered only from
+    /// the body-slam fall after the state-0x12 jump-teleport, which is not ported yet: every
+    /// exe exit into 0x12 (turn c == 12 hash, idle-close z-mismatch hash, stomp-exit hash,
+    /// #2/#5-exit hash) currently falls back to idle. Hashes that include the DS:0x3454 global
+    /// use a coin flip for that term; position-only hashes use exact parity. The intro states
+    /// (0x14-0x17, +0x99) are not reproduced: the stage dialog already ran, so the fight starts
+    /// post-intro in idle, facing right as in the ctor (+0x14 = 0, file 0xA6370).
+    private func boss1StartAttack(_ i: Int, _ atk: Int) {
+        enemies[i].bs = 10 + atk; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].bTick = 0
+    }
+    private func boss1Idle(_ i: Int) {
+        enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].bState = 1; enemies[i].bTick = 0; enemies[i].fr = 0
+    }
+    private func boss1Stomp(_ i: Int, resetHitCount: Bool) {
+        if resetHitCount { enemies[i].bHitCount = 0 }
+        enemies[i].bState = 0x11; boss1StartAttack(i, 5)
+    }
+    /// Signed frame-record byte (e[2] = x velocity, e[3] = y velocity in map coords) for HDDBOSS.
+    private func boss1FrameVel(_ f: Int, _ idx: Int) -> Int {
+        guard let fs = Library.frameSet("HDDBOSS"), f >= 0, f < fs.frames.count,
+              let e = fs.frames[f].e, e.count > idx else { return 0 }
+        return e[idx] > 127 ? e[idx] - 256 : e[idx]
+    }
+    private func stepBoss1(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        if enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); return }
+        let faceLeft = enemies[i].node.facingLeft
+        switch enemies[i].bState {
+        case 0x33, 0x35, 0x37:
+            // Odd reaction variants flip the facing, then become the even state (one tick).
+            enemies[i].node.facingLeft = !faceLeft
+            enemies[i].bState -= 1; enemies[i].bTick = 0
+            if enemies[i].bState == 0x36 { boss1StartAttack(i, 2) }
+        case 0x36:
+            boss1StartAttack(i, 2)
+        case 0x32, 0x34:
+            let base = enemies[i].bState == 0x32 ? 257 : 264
+            let last = enemies[i].bState == 0x32 ? 4 : 21
+            enemies[i].fr = base + enemies[i].bTick
+            if enemies[i].bHitCount == 1 {
+                // Counterattack: state 0x13 at c == 0 (#5). The exe terrain gate at c == 0
+                // (floor height 50 px ahead equal, 100 px ahead different, file 0xA78AA)
+                // truncates it to c == 96 (#2) on flat ground; MAPBOSS1 is flat, so #2 is
+                // what normally plays. Port the gate with the floor map when available.
+                enemies[i].bHitFlag = false
+                let dir: CGFloat = faceLeft ? -1 : 1
+                let z0 = floorH(enemies[i].x, enemies[i].y)
+                let z50 = floorH(enemies[i].x + dir * 50, enemies[i].y)
+                let z100 = floorH(enemies[i].x + dir * 100, enemies[i].y)
+                if z50 == z0 && z100 != z0 { boss1StartAttack(i, 4) }
+                else { enemies[i].bHitCount = 0; boss1StartAttack(i, 1) }
+                return
+            }
+            if enemies[i].bHold > 0 { enemies[i].bHold -= 1; return }
+            if enemies[i].bTick == 0 && enemies[i].bFallRet != 0x0d { enemies[i].bHitCount += 1 }
+            lunge(i, frame: base + enemies[i].bTick)
+            if enemies[i].bTick > last { boss1Idle(i) } else { enemies[i].bTick += 1 }
+        case 2:
+            enemies[i].fr = 564 + enemies[i].bTick
+            if enemies[i].bTick == 12 && (1000 + Int(enemies[i].x) - Int(px)) & 1 == 1 {
+                boss1Idle(i)   // exe: state 0x12 jump-teleport (not ported yet)
+            } else if enemies[i].bTick == 26 {
+                enemies[i].node.facingLeft = !faceLeft; boss1Idle(i)
+            } else { enemies[i].bTick += 1 }
+        case 0x1e, 0x0f, 0x10:
+            let st = enemies[i].bState
+            let base = st == 0x1e ? 1 : (st == 0x0f ? 37 : 72)
+            let f = base + (enemies[i].bTick / 3) % 34
+            enemies[i].fr = f
+            let foot = st == 0x1e ? [11, 28] : (st == 0x0f ? [47, 64] : [82, 99])
+            if enemies[i].bTick % 3 == 0 && foot.contains(f) { startQuake(1) }
+            if enemies[i].bTick % 3 == 0 {
+                let vx = CGFloat(boss1FrameVel(f, 2)) * (faceLeft ? -1 : 1)
+                let vy = st == 0x1e ? 0 : -CGFloat(boss1FrameVel(f, 3))   // map y down -> scene y up
+                if vx != 0 || vy != 0 {
+                    if walkable(enemies[i].x + vx, enemies[i].y + vy) {
+                        enemies[i].x += vx; enemies[i].y += vy
+                    } else { boss1Stomp(i, resetHitCount: false); return }
+                }
+            }
+            if st == 0x1e {
+                let dist = faceLeft ? -dx : dx
+                if dist > 0 && dist < 60 && abs(dy) < 20 && (Int(px) + Int(mapH - enemies[i].y)) & 1 == 1 {
+                    enemies[i].bHitFlag = false; enemies[i].bState = 4; boss1StartAttack(i, 0); return
+                }
+                if (faceLeft && dx > 10) || (!faceLeft && dx < -10) {
+                    enemies[i].bState = 2; enemies[i].bTick = 0; return
+                }
+                if f == 1 && dy < -10 { enemies[i].bState = 0x0f; enemies[i].bTick = 0; return }
+                if f == 18 && dy > 10 {
+                    if dist > 100 { boss1Stomp(i, resetHitCount: false) }
+                    else { enemies[i].bState = 0x10; enemies[i].bTick = 0 }
+                    return
+                }
+                enemies[i].bTick += 1
+            } else if enemies[i].bTick > 100 {
+                enemies[i].bState = 0x1e; enemies[i].bTick = st == 0x10 ? 51 : 0
+            } else { enemies[i].bTick += 1 }
+        default:   // idle state 1
+            enemies[i].fr = 0
+            if enemies[i].bTick <= 30 { enemies[i].bTick += 1; return }
+            if abs(dx) <= 20 && abs(dy) <= 20 {
+                enemies[i].bHitCount = 0
+                if pz != 0 && Int.random(in: 0..<2, using: &rng) == 1 {
+                    boss1Idle(i)   // exe: state 0x12 when z differs and the hash is odd
+                } else { enemies[i].bHitFlag = false; enemies[i].bState = 0x13; boss1StartAttack(i, 1) }
+                return
+            }
+            if dx < -30 {
+                if !faceLeft { enemies[i].bHitCount = 0; enemies[i].bState = 2; enemies[i].bTick = 0 }
+                else if dx < -90 && Int.random(in: 0..<2, using: &rng) == 1 { boss1Stomp(i, resetHitCount: true) }
+                else { enemies[i].bState = 0x1e; enemies[i].bTick = 0 }
+            } else if dx > 30 {
+                if faceLeft { enemies[i].bHitCount = 0; enemies[i].bState = 2; enemies[i].bTick = 0 }
+                else if dx > 90 && Int.random(in: 0..<2, using: &rng) == 1 { boss1Stomp(i, resetHitCount: true) }
+                else { enemies[i].bState = 0x1e; enemies[i].bTick = 0 }
+            } else if enemies[i].bTick > 90 {
+                boss1Stomp(i, resetHitCount: false)
+            } else { enemies[i].bTick += 1 }
+        }
+    }
+
     private func stepEnemies() {
         for i in enemies.indices {
             if enemies[i].dead {
@@ -2696,6 +2869,7 @@ final class ArenaScene: SKScene {
                 enemies[i].node.facingLeft = dx < 0
                 continue
             }
+            if enemies[i].kind == "Boss1" { stepBoss1(i, dx: dx, dy: dy); continue }   // v4.163: exe state machine
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Piano" { stepPiano(i, dx: dx, dy: dy); continue }
@@ -2704,21 +2878,6 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "Diod" { if stepDiodLunge(i, dx: dx, dy: dy) { continue } }
             if enemies[i].kind == "Motor" && (enemies[i].bs == 5 || enemies[i].bs == 6 || enemies[i].bs == 7 || enemies[i].bs == 0x11) { stepMotorReaction(i); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
-            // v4.162: Boss1 frame-107 stomp (exe state 0x11, handler file 0xA6C75) is a far-range
-            // state, not a close attack: idle state 1 (file 0xA6987) picks it when the target is
-            // more than 90 px away on the facing side and a position hash is odd (sets at file
-            // 0xA6BA0 / 0xA6C14), instead of the diagonal walk 0x1e; it is also entered on the
-            // idle timeout (counter > 90, file 0xA6C54) and when a walk state is blocked. The
-            // port has no Boss1 idle/walk states, so the decision is approximated at cooldown
-            // expiry while chasing a far player: odd flip -> stomp (multiAttack #6), even ->
-            // keep chasing for another 45 ticks. See docs/ARENA.md v4.162.
-            if enemies[i].kind == "Boss1" && enemies[i].cooldown == 0 && abs(dx) > 90 {
-                if Int.random(in: 0..<2, using: &rng) == 1 {
-                    enemies[i].bs = 15; enemies[i].bt = 0
-                    stepMultiAttack(i, dx: dx, dy: dy); continue
-                }
-                enemies[i].cooldown = 45
-            }
             if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
             let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))
             if abs(dx) > reach || abs(dy) > 4 {
@@ -2728,21 +2887,8 @@ final class ArenaScene: SKScene {
                 if walkable(nx, enemies[i].y) { enemies[i].x = nx }
                 if walkable(enemies[i].x, ny) { enemies[i].y = ny }
                 enemies[i].anim += 1
-                // v4.158: Boss1 walk footfalls. Exe state 0x0f (handler file 0xA7197) displays
-                // frame 37 + (c / 3) % 34 + facing offset and fires EffectQuake(1) when the
-                // displayed frame reaches 47 / 64 + facing offset (calls file 0xA71F7 / 0xA722B).
-                // The port's generic chase displays 37 + (anim / 2) % 34, so those footfall
-                // frames first appear at anim % 68 == 20 / 54; fire once per footfall there
-                // (the exe re-creates the effect on each of the 3 ticks a frame is held, which
-                // only restarts the same 13-tick table). The exe's other walk bases (1 / 72)
-                // have no port equivalent — see docs/ARENA.md v4.158; the frame-107 state is
-                // multiAttack #6 since v4.162.
-                if enemies[i].kind == "Boss1" && (enemies[i].anim % 68 == 20 || enemies[i].anim % 68 == 54) { startQuake(1) }
             } else if let m = Self.multiAttack[enemies[i].kind] {
-                // v4.162: Boss1 #6 (frame-107 stomp) is far-range only (see above), so the
-                // close-range random pool stays #1...#5 for Boss1.
-                let pool = enemies[i].kind == "Boss1" ? 5 : m.count
-                if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<pool, using: &rng); enemies[i].bt = 0 }
+                if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
             } else if Self.simpleAttack[enemies[i].kind] != nil {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
             } else if enemies[i].kind == "Monitor" {
@@ -3323,9 +3469,11 @@ final class ArenaScene: SKScene {
         // scanAttack 10 dmg for 95 < c < 109) or at c == 0 from the hit reactions (#5, which
         // also has the c == 46 throw, 8 dmg, and the scanQuakeAttack 6 dmg for 47 < c < 54 —
         // damage 1000+n = hits a grounded player anywhere, window in ticks, not frames).
-        // #3 state 0x34 (file 0xA7EF3): frame 288 + counter (counter starts at 13), scanAttack
-        // 10 dmg for 98 < counter < 112, ends counter > 116; the port starts at 288.
-        // #4 state 0x0D (file 0xA77F2): frame 412 + (c/4) % 35 (port c % 35), scanQuakeAttack
+        // #3 state 0x36 (file 0xA7EF3): frame 288 + counter, counter forced to 13 on entry, so
+        // frames 301...405 over 105 ticks; scanAttack 10 dmg for 98 < counter < 112 (frames
+        // 387...399), EffectQuake(2) at counter == 24, ends counter > 116. (v4.163 corrected
+        // the port's 288 start / 117 ticks.) Entered from setAttacked on heavy damage.
+        // #4 state 0x0D (file 0xA77F2): frame 412 + (c/4) % 35, scanQuakeAttack
         // 8 dmg while 0 < c < 11, ends c == 139. Ground quakes wired in v4.157 (stepMultiAttack).
         // #6 state 0x11 (file 0xA6C75, v4.162): frame 107 + c for c 0...67, EffectQuake(1) at
         // c == 16 / 43, no scanAttack/sound/movement at all (frame-record e[2] is 0 throughout
@@ -3333,7 +3481,7 @@ final class ArenaScene: SKScene {
         // only, never from the close-range pool. Lunge speed from the frame records.
         "Boss1": [(209, 36, 1, 0, [(221, 234, 6)]),
                   (544, 19, 1, 0, [(543, 557, 10)]),
-                  (288, 117, 1, 0, [(386, 400, 10)]),
+                  (301, 105, 1, 0, [(386, 400, 10)]),
                   (412, 140, 1, 35, [(0, 11, 1008)]),
                   (448, 115, 1, 0, [(47, 54, 1006), (493, 495, 8), (543, 557, 10)]),
                   (107, 68, 1, 0, [])],
@@ -3369,11 +3517,13 @@ final class ArenaScene: SKScene {
                 if walkable(nx, enemies[i].y) { enemies[i].x = nx }
             }
         }
+        if enemies[i].kind == "Boss1" && enemies[i].bs == 13 { f = 412 + (t / 4) % 35 }   // v4.163: exe (c/4) % 35
         enemies[i].fr = f
         if enemies[i].kind == "Boss1" {
             // v4.157: Boss1 ground quakes (EffectQuake ctor file 0x58C70; Boss1::process file 0xA6500,
-            // Boss1Badak::process file 0xA9E70). Attack #3 (frame 288 + c, handler file 0xA7EF3):
-            // EffectQuake(2) at c == 24 (call file 0xA7FE5) -> port t 23 (c starts at 1).
+            // Boss1Badak::process file 0xA9E70). Attack #3 (frame 288 + counter, counter starts
+            // at 13, handler file 0xA7EF3): EffectQuake(2) at counter == 24 (call file 0xA7FE5)
+            // -> port t 11.
             // Attack #4 (frame 412, state 0x0d) is entered from the body-slam fall (frame 407, handler
             // file 0xA7533): on landing it sets Boss1Badak state 1 or 2 by (x + y) parity (file 0xA7794 /
             // 0xA77A0), and Badak states 1/2 both fire EffectQuake(2) + playSound(77 = B1FALL)
@@ -3388,7 +3538,7 @@ final class ArenaScene: SKScene {
             // Attack #6 (frame 107 + c, state 0x11, v4.162): EffectQuake(1) at c == 16 / 43
             // (call file 0xA6CB4) -> port t 16 / 43 (c starts at 0). No sound in the handler.
             let atk = enemies[i].bs - 10
-            if atk == 2 && t == 23 { startQuake(2) }
+            if atk == 2 && t == 11 { startQuake(2) }
             if atk == 3 && t == 0 { startQuake(2); Sfx.playSound(77) }
             if atk == 4 && t == 48 { startQuake(1); Sfx.playSound(77) }
             if atk == 5 && (t == 16 || t == 43) { startQuake(1) }
@@ -3396,7 +3546,25 @@ final class ArenaScene: SKScene {
         if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
         for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg - 1000); break }
         for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
-        if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
+        if t >= a.len - 1 {
+            if enemies[i].kind == "Boss1" {
+                // v4.163: exe attack exits (no generic cooldown). #6 stomp (state 0x11, file
+                // 0xA6C75): post-intro hash odd repeats the stomp, even goes to state 0x12
+                // (idle fallback until the teleport is ported). #2/#5 (state 0x13, file
+                // 0xA7C3B): waits on the last frame until (boss x + target y - boss y) is odd,
+                // then state 0x12. #1/#3/#4 return to idle.
+                let atk = enemies[i].bs - 10
+                if atk == 5 {
+                    let parity = (Int(px) + Int(mapH - py) + Int(enemies[i].x) + Int(mapH - enemies[i].y)) & 1
+                    if (parity ^ Int.random(in: 0..<2, using: &rng)) == 1 { enemies[i].bt = 0; return }
+                    boss1Idle(i)
+                } else if atk == 1 || atk == 4 {
+                    let parity = (Int(enemies[i].x) + Int(mapH - py) - Int(mapH - enemies[i].y)) & 1
+                    if parity == 0 { enemies[i].bt = a.len - 1; return }
+                    boss1Idle(i)
+                } else { boss1Idle(i) }
+            } else { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
+        }
     }
 
     /// Boss 3 Cooler fans (scanBlow 0xBB9A0): a grounded player left of a live Cooler is pushed left by 2 px/tick within 100 px, 1 within 200, 0.5 within 350.
