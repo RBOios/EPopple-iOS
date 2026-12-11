@@ -50,6 +50,12 @@ final class ActorNode: SKNode {
             for case let s as SKSpriteNode in self?.children ?? [] { s.colorBlendFactor = 0 }
         }]), withKey: "flash")
     }
+
+    /// Darken all sprite parts with a black color blend (v4.148: the special-room palette dim).
+    /// Re-apply after show(), which rebuilds the children.
+    func dim(_ v: CGFloat) {
+        for case let s as SKSpriteNode in children { s.color = .black; s.colorBlendFactor = v }
+    }
 }
 
 struct ArenaConfig: Codable {
@@ -523,6 +529,8 @@ final class ArenaScene: SKScene {
     private var spclDlg1Done = false, spclDlg2Done = false   // v4.142: pre-/post-level-up special-room dialog played
     private var spclReturn: CGPoint?
     private var spclOverlay: SKSpriteNode?
+    private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
+    private var spclEventMissing = false
     private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive }
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
@@ -764,8 +772,14 @@ final class ArenaScene: SKScene {
         if spclOverlay == nil { let o = SKSpriteNode(color: .black, size: CGSize(width: 480, height: 270)); o.zPosition = 9000; cam.addChild(o); spclOverlay = o }
         spclOverlay?.color = color; spclOverlay?.alpha = max(0, min(1, alpha))
     }
-    /// ControlSpecialRoomEvent timeline (state numbers/lengths from the exe): gather + wait, palette flash
-    /// (setSpecialRoomPalette(50 + t/2) for t < 100) while the player is forced into state 0x3f (level-up), closing wait 100, fade 98, back to Stage 6.
+    /// ControlSpecialRoomEvent timeline (state numbers/lengths from the exe): gather + wait, event-frame animation
+    /// (state 8 sub 1, frames 150..298) with the palette dim (setSpecialRoomPalette 100->50 in state 8 sub 0, 50->100
+    /// in state 9 sub 1) while the player is forced into state 0x3f (level-up), closing wait 100, fade 98, back to Stage 6.
+    /// The exe's states 8-9 run ~700 ticks; the port compresses them into t=160..360, so the full 150..298 frame range is
+    /// scaled onto those 200 ticks and the dim (0->0.5, 0.5->0) onto the two 100-tick halves. The dim is a black blend on
+    /// the event node, not the white full-screen flash the port used before: setSpecialRoomPalette only scales
+    /// SPECIAL.PAL entries 226..244 (the machines' light greys), and during both palette phases the event frame holds
+    /// only machine sprites, so darkening the whole node matches the exe's effect on the visible art.
     /// Dialog (v4.142): exe states 7 (5 pages, pre-level-up) and 12 (2 pages, post-level-up) show TALKSPX frames at (106,190)
     /// and wait for Enter; the port's dialog machinery (stepDialog typewriter + advanceDialog, ATTACK to advance) matches
     /// the exe (frame = base + counter/5, Enter fast-forwards then advances). While a dialog is up step() returns early,
@@ -774,6 +788,7 @@ final class ArenaScene: SKScene {
     private func stepSpecialRoom() {
         spclT += 1; invuln = max(invuln, 2)
         let t = spclT
+        updateSpecialEventFrame(t)
         if t <= 60 { overlay(.black, 1 - CGFloat(t) / 60) }                       // fade in (guess)
         else if t < 160 {                                                          // players gather + dialog (exe state 7, 5 pages)
             if !spclDlg1Done {
@@ -784,8 +799,6 @@ final class ArenaScene: SKScene {
             overlay(.black, 0)
         }
         else if t == 160 { levelUpT = 1; levelUpTarget = levelUpDestination(); startLevelUpMusic(); onStatus?("LEVEL UP (special room) -> \(levelUpTarget ?? "?")"); GameLog.log("LEVELUP trigger=special-room level=\(level) dest=\(levelUpTarget ?? "?") specialRoomDone=\(specialRoomDone)") }
-        else if t < 260 { overlay(.white, CGFloat(50 + (t - 160) / 2 - 50) / 100) } // flash: 0 .. 0.5
-        else if t < 360 { overlay(.white, max(0, 0.5 - CGFloat(t - 260) / 200)) }
         if t >= 360, levelUpT == 0 {
             if !spclDlg2Done {                                                     // post-level-up dialog (exe state 12, 2 pages)
                 if !dialogActive, !dlgSeen.contains("MAPSPCL2") { startDialog("MAPSPCL2") }
@@ -796,6 +809,36 @@ final class ArenaScene: SKScene {
             overlay(.black, f)
             if t >= 360 + 98 { spclT = 0; specialRoomDone = true; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006"); GameLog.log("SPCL done flag=1 return=MAP006") }   // exe state 16 writes DS:0x7bb1 = 1
         }
+    }
+    /// Special-room background event frame (v4.148). ControlSpecialRoomEvent::show (file 0x13E930) draws
+    /// showEventFrame(0x9f, 0xb4, frame=[+0x15]) every tick at DOS map (159,180); the 1P run is frames 150..298
+    /// (state 8 sub 1, 1 frame per 2 ticks over 300 ticks). The port's t=160..360 window holds the whole run, scaled.
+    /// Before the run the frame is 150 (both machines, from the ctor) and after it 298 (left machine only); the
+    /// animated sprites overlay the same machines painted into Stages/MAPSPCL.png. The node sits above the stage
+    /// image (z -100) and below the player and the dialog (cam space). If the SPECIAL set is missing from the packs
+    /// (stale game2.pack) the room proceeds without the animation, like the TALKSPX fallback.
+    private func updateSpecialEventFrame(_ t: Int) {
+        if spclEvent == nil, !spclEventMissing {
+            guard Library.frameSet("SPECIAL") != nil else {
+                spclEventMissing = true
+                GameLog.log("SPCL event set SPECIAL missing from packs (stale game2.pack?)")
+                return
+            }
+            let n = ActorNode(set: "SPECIAL")
+            n.position = CGPoint(x: 159, y: sceneY(180))
+            n.zPosition = 0
+            addChild(n); spclEvent = n
+        }
+        guard let n = spclEvent else { return }
+        let frame: Int
+        var dim: CGFloat = 0
+        if t < 160 { frame = 150 }
+        else if t < 360 {
+            frame = 150 + (t - 160) * 148 / 200
+            dim = t < 260 ? CGFloat(t - 160) / 200 : max(0, 0.5 - CGFloat(t - 260) / 200)
+        } else { frame = 298 }
+        n.show(frame)
+        n.dim(dim)
     }
     // MARK: level-up animation (A_LevelUpStart of Level1 0x4b150: timer +0x43; Letter+Gem effects at tick 20, EnemyDie bursts every 6 ticks
     // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
@@ -1184,7 +1227,7 @@ final class ArenaScene: SKScene {
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
-        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
+        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
         if stage == "MAPSPCL" { specialRoomDone = false; spclDlg1Done = false; spclDlg2Done = false; dlgSeen.remove("MAPSPCL"); dlgSeen.remove("MAPSPCL2"); GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs; dialog replays on re-entry
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {

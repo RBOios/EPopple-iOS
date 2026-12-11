@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.147)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.148)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.148은 아직 빌드·테스트 전입니다. 변경분: 스페셜 룸 배경 이벤트 프레임 애니메이션 연결 (원작 SPECIAL.MFM/BACKSP.PSP 기준 — 레벨업 전후로 두 기계에서 파티클이 터지고 오른쪽 기계가 사라지며 주황 점들이 도는 150..298프레임 애니메이션, game2.pack에 SPECIAL 세트 추가; 기존 흰색 전체 플래시는 원작 팔레트 어둡게 하기(setSpecialRoomPalette, 기계 회색만 50%까지 어둡게)를 잘못 읽은 것이라 검은 블렌드로 교체).
 v4.147은 아직 빌드·테스트 전입니다. 변경분: 보스 스테이지 진입 낙하 연결 (원작 A_EntranceSpecial 기준 — MAPOCK/MAPBOSS1/MAPBOSS3에서 플레이어가 z 480/450/480에서 절반 속도로 낙하, 착지 시 무적 200틱; MAPBOSS2는 서서 시작, MAPBOSS4는 워프 도착; 보스는 원작대로 낙하 없음, 오킹은 +64 떠 있음).
 v4.146은 아직 빌드·테스트 전입니다. 변경분: Motor 피격 반응 연결 (원작 setAttacked/process 기준 — 공격 종류·피해량별 경/중/강 반응: 경반응 프레임 372/960, 중반응 396~503, 강반응 1281~1373 + z 튕김, 강반응 중 무적·중반응 후반 무적, 피격음도 원작대로 HITS/HITM/HITB; 기존 일반 10틱 스턴 대체).
 v4.145는 아직 빌드·테스트 전입니다. 변경분: 적 AI 미확인 3건 해결 — 피아노 이벤트 그룹 속도 연결 (MAP007 파도 피아노 3대 (60,40)/(80,30)/(70,30), 원작 ControlPianoKeyboard 기준; 기존에는 (64,40) 폴백으로 잘못 움직였음), HighQuality 도주(0x22) 연결 (MAP000에서 플레이어가 직사각형 x 2607..3200, y 1090..1200에 들어서면 원작 런 프레임 280..374로 도주 후 130틱에 사라짐; MAP004 HQ는 그대로 싸움), Motor 리스폰 연결 (죽어서가 아니라 생성 후 15001틱 뒤 같은 자리에 HP 147 Motor 재생성, 반복; +0xb7은 setAttacked 피해량 임계값 10/11).
