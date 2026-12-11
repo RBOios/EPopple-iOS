@@ -151,6 +151,11 @@ final class ArenaScene: SKScene {
         var baseHeight: CGFloat = 300 // v4.180: exe BaseHeight (DS:0x7a64, inferred 300)
         var half = 7                 // v4.180: sample half-width (exe +0x7b, per-kind ctor value)
         var sampleL = 300, sampleC = 300, sampleR = 300 // v4.180: floor samples at x-half/x/x+half (exe +0x68/+0x6a/+0x6c)
+        var fallT = -1               // v4.181: ticks in fall state 0x0b; -1 = not falling
+        var fallRet = 0              // v4.181: landing return state (exe +0xb1)
+        var fallVX: CGFloat = 0      // v4.181: x drift while falling (exe +0xa9, fixed point)
+        var fallSpeed = 0            // v4.181: fall speed (exe +0x90, +1 per tick)
+        var kbVX: CGFloat = 0        // v4.181: generic knockback slide velocity during stun
         var mHold = 0          // Motor hit-reaction hold/shake counter (exe +0x6e): while > 0 the reaction frame is frozen and the sprite shakes
         var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
         var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
@@ -509,6 +514,7 @@ final class ArenaScene: SKScene {
     /// carries z); airborne, ground z stays at takeoff and eZ = groundZ + lift.
     private func refreshEnemyZ(_ i: Int) {
         refreshEnemySamples(i)
+        if enemies[i].fallT >= 0 { enemies[i].lift = enemies[i].eZ - enemies[i].groundZ; return }   // v4.181: falling, z is authoritative
         if enemies[i].kind == "Cooler" { return }   // fixed +0x2a height, set at spawn
         if enemies[i].kind == "MotorBoss" {
             if let g = medianRealSample(i) { enemies[i].groundZ = g }
@@ -517,6 +523,72 @@ final class ArenaScene: SKScene {
         }
         if enemies[i].lift == 0, let g = medianRealSample(i) { enemies[i].groundZ = g }
         enemies[i].eZ = enemies[i].groundZ + enemies[i].lift
+    }
+
+    // v4.181: enemy falling. Motor::process state 0x0b (handler file 0xD92DF): each tick
+    // z -= fallSpeed (+0x90), x velocity = +0xa9 (getHeightX file 0x3E340; if
+    // canMoveinAir file 0x3E4C0 fails the x velocity zeroes), then canStandGround
+    // (file 0x3E540) -> setCurHeight (file 0x3E640), +0xa9/+0xbb cleared, and landing
+    // returns to state +0xb1 when HP > 0; HP <= 0 returns only to 0x51 (death),
+    // otherwise the enemy is removed with an effect and no gems (file 0xD76E0).
+    // Still falling: x < ViewX-20 or screen row y-z+BaseHeight > ViewY+220 deletes it
+    // without gems (file 0xD7785/0xD77E4); otherwise fallSpeed++. No fall damage.
+    // Fall entry (every Motor state tail, e.g. file 0xD7FC0, and frame 1298 of the
+    // heavy/death sequence, file 0xD9066): getHeight + canFall (file 0x3E500) ->
+    // state 0x0b, +0xb1 = current state, +0x90 = 0; heavy/death also set the x drift
+    // +0xa9 = +-0x200 (2 px/tick away from the player). Ctor also starts in 0x0b with
+    // return 0x0a (file 0xD71B2), landing at once on flat spawns.
+    private func enemyCanFall(_ i: Int) -> Bool {
+        guard inStage, enemies[i].fallT < 0 else { return false }
+        refreshEnemySamples(i)
+        let z = enemies[i].eZ - 6
+        return z > CGFloat(enemies[i].sampleL) && z > CGFloat(enemies[i].sampleC) && z > CGFloat(enemies[i].sampleR)
+    }
+    private func startEnemyFall(_ i: Int, ret: Int, vx: CGFloat) {
+        enemies[i].fallT = 0; enemies[i].fallRet = ret; enemies[i].fallVX = vx; enemies[i].fallSpeed = 0
+        enemies[i].kbVX = 0; enemies[i].stun = 0
+        GameLog.log("FALL start \(enemies[i].kind) ret=\(ret) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y)))) z=\(Int(enemies[i].eZ))")
+    }
+    private static let fallKinds: Set<String> = ["Stander1", "Tracer1", "Trans1", "Chip1", "Chip2", "Disc1", "Condens", "Nut1", "Bolt1", "SummonBolt", "Roach", "Monitor", "Snow", "WalkBomb", "Mouse", "Enter", "Key2"]
+    private func maybeStartGenericFall(_ i: Int) {
+        guard Self.fallKinds.contains(enemies[i].kind), enemies[i].state.hp > 0, enemies[i].lift == 0, enemyCanFall(i) else { return }
+        startEnemyFall(i, ret: 0, vx: 0)
+    }
+    private func stepEnemyFall(_ i: Int) {
+        enemies[i].fallT += 1
+        enemies[i].eZ -= CGFloat(enemies[i].fallSpeed)
+        if enemies[i].fallVX != 0 {
+            // canMoveinAir at the candidate x: every sample <= z, else drift stops.
+            let nx = enemies[i].x + enemies[i].fallVX
+            if let f = floorMap {
+                let my = Int(mapH - enemies[i].y), h = enemies[i].half
+                let ok = [Int(nx) - h, Int(nx), Int(nx) + h].allSatisfy { CGFloat(f.z($0, my)) <= enemies[i].eZ }
+                if ok { enemies[i].x = nx } else { enemies[i].fallVX = 0 }
+            } else { enemies[i].x = nx }
+        }
+        refreshEnemySamples(i)
+        let samples = [enemies[i].sampleL, enemies[i].sampleC, enemies[i].sampleR]
+        if samples.contains(where: { CGFloat($0) >= enemies[i].eZ }), let g = medianRealSample(i), g <= enemies[i].eZ + 6, g >= enemies[i].eZ - 40 {
+            // canStandGround -> setCurHeight (median); port snaps to the median real
+            // sample so a wall marker (9999) can never become the ground.
+            enemies[i].groundZ = g; enemies[i].eZ = g; enemies[i].lift = 0
+            let ret = enemies[i].fallRet
+            enemies[i].fallT = -1; enemies[i].fallVX = 0; enemies[i].fallSpeed = 0
+            if enemies[i].kind == "Motor" { enemies[i].bs = ret == 0 ? 0 : ret; if ret == 0 { enemies[i].fr = nil } }
+            else { enemies[i].bs = 0; enemies[i].fr = nil }
+            GameLog.log("FALL land \(enemies[i].kind) ret=\(ret) ground=\(Int(g))")
+            return
+        }
+        let camL = cam.position.x - size.width / 2
+        if enemies[i].x < camL - 20 || enemies[i].eZ < enemies[i].groundZ - 280 {
+            // Off-screen deletion, no gems (exe ViewX-20 / ViewY+220; the port's
+            // 280-below-ground bound approximates the 220-row view check).
+            GameLog.log("FALL delete \(enemies[i].kind) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y)))) z=\(Int(enemies[i].eZ))")
+            enemies[i].fallT = -1; enemies[i].dead = true; enemies[i].dying = 0
+            return
+        }
+        enemies[i].fallSpeed += 1
+        enemies[i].lift = enemies[i].eZ - enemies[i].groundZ
     }
 
     /// Stage music: the exe calls cdPlay(track) when a stage loop starts (see Bgm.stageTrack); the flat arena and the special room stay silent.
@@ -1419,7 +1491,7 @@ final class ArenaScene: SKScene {
             r.t += 1; r.x += r.dir * 6
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
             var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
-            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
+            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && enemies[$0].fallT < 0 && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
                 let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
@@ -1435,6 +1507,7 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
             if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
                 if motorSnd == nil && bossSnd == nil { enemies[i].stun = 14 } else if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd!) }
+                if st.hp > 0 { maybeStartGenericFall(i) }   // v4.181
                 enemies[i].node.flash()
                 if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
                 done = true
@@ -2464,7 +2537,7 @@ final class ArenaScene: SKScene {
     private func blast(x: CGFloat, y: CGFloat, kind: Int) -> Bool {
         let (dmg, rx, ry, type): (Int, CGFloat, CGFloat, Int) = kind == 0 ? (16, 40, 20, 0x4c) : (12, 20, 10, 0x4d)
         var any = false
-        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) {
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) {
             guard abs(enemies[i].x - x) < rx, abs(enemies[i].y - y) < ry else { continue }
             any = true
             var st = enemies[i].state
@@ -2481,6 +2554,7 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
             if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if motorSnd == nil && bossSnd == nil { enemies[i].stun = 10 }
+            if st.hp > 0 { maybeStartGenericFall(i) }   // v4.181
             if let s = motorSnd { Sfx.play(s) }
             if let bs = bossSnd { Sfx.playSound(bs) }
             // HighQuality setAttacked (0x2ADC0) + tail: bomb/mine damage (attack types 0x4C/0x4D) also sends a surviving
@@ -3630,7 +3704,7 @@ final class ArenaScene: SKScene {
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
-        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -3657,7 +3731,7 @@ final class ArenaScene: SKScene {
             if e.kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }   // v4.173
             if motorSnd == nil && bossSnd == nil {
                 enemies[i].stun = 10
-                enemies[i].x += player.facingLeft ? -6 : 6
+                enemies[i].kbVX = player.facingLeft ? -0.6 : 0.6   // v4.181: slide 6 px over the stun, canFall checked per tick
             }
             // HighQuality setAttacked (0x2ADC0) + tail: a surviving hit sends HQ to the shield state 0x19 (95 ticks)
             // and forces the player into the hurt state (exe +0x41=0x0D) with no HP damage. Stun is cleared so the shield starts at once.
@@ -3982,8 +4056,12 @@ final class ArenaScene: SKScene {
     }
 
     private func stepEnemies() {
-        for i in enemies.indices { refreshEnemyZ(i) }   // v4.180: z foundation sync (no behaviour reads it yet)
+        for i in enemies.indices { refreshEnemyZ(i) }   // v4.180: z foundation sync
         for i in enemies.indices {
+            if enemies[i].fallT >= 0 {   // v4.181: fall state 0x0b (frozen by TimeWatch like other enemy states)
+                if freezeTimer == 0 { stepEnemyFall(i) }
+                continue
+            }
             if enemies[i].dead {
                 if enemies[i].kind == "Motor" { stepMotorDeath(i); continue }   // v4.150: death state 0x51 (own countdown + end actions)
                 enemies[i].dying -= 1
@@ -4009,7 +4087,17 @@ final class ArenaScene: SKScene {
                 GameLog.log("SNOWGUARD awake pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
             }
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
-            if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
+            if enemies[i].stun > 0 {
+                enemies[i].stun -= 1
+                // v4.181: generic knockback slides during the stun (exe setAttacked
+                // velocity + per-tick canFall tail); total slide stays ~6 px.
+                if enemies[i].kbVX != 0 {
+                    enemies[i].x += enemies[i].kbVX
+                    if enemies[i].stun == 0 { enemies[i].kbVX = 0 }
+                    maybeStartGenericFall(i)
+                }
+                continue
+            }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
             if enemies[i].kind == "MotorBoss" { stepMotorBoss(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Megatron" { stepMegatron(i, dx: dx, dy: dy); continue }   // v4.173
@@ -4085,7 +4173,7 @@ final class ArenaScene: SKScene {
                 e.node.showSprite(e.fr ?? 71)
                 continue
             }
-            e.node.position = CGPoint(x: nx, y: e.y + max(0, e.eZ - e.groundZ))   // v4.180: drawn by z; == e.y + e.lift by the sync invariant
+            e.node.position = CGPoint(x: nx, y: e.y + (e.kind == "MotorBoss" ? max(0, e.eZ - e.groundZ) : e.eZ - e.groundZ))   // v4.180/181: drawn by z (signed while falling); == e.y + e.lift by the sync invariant
             e.node.zPosition = 2000 - e.y
             if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
         }
@@ -4241,6 +4329,7 @@ final class ArenaScene: SKScene {
     /// reaches 432 (t >= 36) or while airborne ([0xbb] — not ported: the port has no enemy falling). Light (5/0x11) stays hittable.
     private static func motorUnhittable(_ e: Enemy) -> Bool {
         guard e.kind == "Motor" else { return false }
+        if e.fallT >= 0 { return true }   // v4.181: airborne (+0xbb)
         if e.bs == 7 { return true }
         if e.bs == 6, let f = e.fr, f >= 432 { return true }
         return false
@@ -4335,15 +4424,25 @@ final class ArenaScene: SKScene {
     /// moves by the frame-record velocity, and — for heavy (7) — bounces on the frame-record z delta. The hold counter
     /// (mHold, exe +0x6e) freezes the state tick t (the walk tail's t++ is cancelled) while the sprite shakes (see the
     /// node-position loop). Ends at the exe duration -> bs=0 (back to the generic chase, state 0x0a in the exe).
-    /// canFall -> state 0x0b (falling) is not ported: the port has no enemy falling. The landing quake at
-    /// frame 1298 (type 1) is ported (v4.151) — the exe quakes when the z bounce returns to 0 and canFall is 0.
+    /// canFall -> state 0x0b (falling) is ported in v4.181 (see startEnemyFall): light/medium
+    /// check every tick once grounded, heavy at frame 1298 with the +-2 px/tick drift;
+    /// otherwise frame 1298 quakes (type 1, v4.151).
     private func stepMotorReaction(_ i: Int) {
         let bs = enemies[i].bs
         guard bs == 5 || bs == 6 || bs == 7 || bs == 0x11 else { enemies[i].bs = 0; enemies[i].fr = nil; return }
         let f = Self.motorReactionFrame(state: bs, t: enemies[i].bt)
         let isNew = enemies[i].fr != f
         enemies[i].fr = f
-        if isNew { motorReactionImpulse(i); if bs == 7 && f == 1298 { startQuake(1) } }   // v4.151: heavy reaction lands at frame 1298 (Motor::process, file 0xD7240)
+        if isNew {
+            motorReactionImpulse(i)
+            if bs == 7 && f == 1298 {
+                if enemyCanFall(i) { startEnemyFall(i, ret: 7, vx: enemies[i].node.facingLeft ? 2 : -2); return }   // v4.181
+                startQuake(1)   // v4.151: heavy reaction lands at frame 1298 (Motor::process, file 0xD7240)
+            }
+        }
+        if (bs == 5 || bs == 6 || bs == 0x11) && enemies[i].lift == 0 && enemyCanFall(i) {   // v4.181: state-tail canFall
+            startEnemyFall(i, ret: bs, vx: 0); return
+        }
         // exe: the exit check uses t before the walk tail's t++; the hold freezes t (t-- cancels t++).
         if enemies[i].bt >= Self.motorReactionDuration(state: bs) {
             enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].lift = 0; enemies[i].mHold = 0; enemies[i].m7a = 0
@@ -4406,8 +4505,9 @@ final class ArenaScene: SKScene {
     /// enemies), hold [0x6e] freezes the frame counter while the sprite shakes (see the node-position loop),
     /// and each new frame applies the MOTORX frame-record impulse (x velocity via lunge, z bounce from e[3]:
     /// lift peaks +29, back to 0 by frame 1299). At frame >= 1293 the exe settles the height (setCurHeight);
-    /// at frame >= 1298 it falls (canFall -> state 0x0b, not ported — the port has no enemy falling) or
-    /// quakes (EffectQuake type 1, v4.151). At t>=105 (dying 0) it plays ENEMYDIE (41), spawns
+    /// at frame >= 1298 it falls (canFall -> state 0x0b return 0x51, v4.181; landing resumes the
+    /// death, falling off-screen deletes it without gems) or quakes (EffectQuake type 1, v4.151).
+    /// At t>=105 (dying 0) it plays ENEMYDIE (41), spawns
     /// EffectEnemyDie (see playMotorDieEffect) and drops the gems/items (processItemCreate), then despawns.
     private func stepMotorDeath(_ i: Int) {
         enemies[i].dying -= 1
@@ -4426,7 +4526,10 @@ final class ArenaScene: SKScene {
         if enemies[i].fr != f {
             enemies[i].fr = f
             motorReactionImpulse(i)   // new-frame impulse: x velocity + z bounce (bs 0x51, see below)
-            if f == 1298 { startQuake(1) }   // v4.151: death lands at frame 1298 (Motor::process state 0x51, file 0xD8F6F)
+            if f == 1298 {
+                if enemyCanFall(i) { startEnemyFall(i, ret: 0x51, vx: enemies[i].node.facingLeft ? 2 : -2); return }   // v4.181
+                startQuake(1)   // v4.151: death lands at frame 1298 (Motor::process state 0x51, file 0xD8F6F)
+            }
         }
         enemies[i].anim += 1
     }
