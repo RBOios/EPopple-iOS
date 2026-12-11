@@ -32,6 +32,8 @@ struct ArenaStartRequest: Equatable {
 /// v4.207: attack/jump buttons show the current character/form's attack
 /// and mid-jump sprite frames above their Korean labels, like the Android
 /// reference; swapping or levelling up updates them via ArenaControlState.
+/// v4.208: the item button likewise shows the selected item's pickup
+/// sprite (ITEM17) above its name+count label, dimmed when the count is 0.
 /// v4.206: overlay state pushed by the scene on change (swap portrait,
 /// item counts/selection). A class so the scene callback can write it.
 final class ArenaControlModel: ObservableObject {
@@ -143,24 +145,41 @@ struct ArenaView: View {
         .accessibilityLabel("캐릭터 교대")
     }
 
-    /// Item button: selected item name + count; tap uses it, long-press
-    /// cycles bomb -> mine -> rocket -> card.
+    /// Item button: selected item's pickup sprite (ITEM17 frames, the same
+    /// art as the in-world pickups) over a small name+count label; tap uses
+    /// it, long-press cycles bomb -> mine -> rocket -> card. Count 0 dims
+    /// the sprite/label/background so the button reads as empty but stays
+    /// recognisable (and cyclable). Selection/counts arrive via
+    /// ArenaControlState, so pickup auto-select, cycling, using the last
+    /// one, and character swap (shared selection) all refresh the image.
     private func itemButton(diameter: CGFloat) -> some View {
         let names = ["폭탄", "지뢰", "로켓", "카드"]
+        let frames = [224, 193, 219, 323]   // ITEM17: ItemBomb / ItemMine1 / ItemRocketPunch / TelephoneCard (ArenaScene.itemAnim bases)
         let counts = [controls.state.bombs, controls.state.mines, controls.state.rockets, controls.state.cards]
         let sel = min(max(controls.state.selectedItem, 0), 3)
+        let empty = counts[sel] <= 0
         return Button {
             if Date() < suppressItemUntil { return }   // release after a cycle long-press
             scene.itemPressed()
         } label: {
             VStack(spacing: 0) {
-                Text(names[sel]).font(Font.caption.bold())
-                Text("\(counts[sel])").font(Font.caption2.bold())
+                if let img = Library.frameImage(set: "ITEM17", frame: frames[sel]) {
+                    Image(uiImage: img)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: diameter * 0.72, height: diameter * 0.52)
+                        .saturation(empty ? 0 : 1)
+                        .opacity(empty ? 0.3 : 1)
+                }
+                Text("\(names[sel]) \(counts[sel])")
+                    .font(Font.caption.bold())
+                    .foregroundColor(.white.opacity(empty ? 0.45 : 0.98))
+                    .shadow(color: .black.opacity(0.85), radius: 1, x: 0, y: 1)
             }
-            .foregroundColor(.white.opacity(0.95))
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(Color.blue.opacity(0.4)))
-            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
+            .background(Circle().fill(Color.blue.opacity(empty ? 0.18 : 0.4)))
+            .overlay(Circle().stroke(Color.white.opacity(empty ? 0.35 : 0.7), lineWidth: 2))
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
             suppressItemUntil = Date().addingTimeInterval(0.6)
