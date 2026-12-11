@@ -56,7 +56,6 @@ struct ArenaView: View {
     @State private var heights = false
     @State private var glove = false
     @State private var debug = false
-    @State private var stick = CGSize.zero
     private let levels = ["1", "2", "3", "4", "5", "Sp"]
     private let stages = [("", "Flat arena"), ("MAP000", "Stage 0"), ("MAP001", "Stage 1"), ("MAP002", "Stage 2"), ("MAP003", "Stage 3"), ("MAP004", "Stage 4"), ("MAP006", "Stage 6"), ("MAP007", "Stage 7"), ("MAPBOSS1", "Boss 1 (HDD)"), ("MAPBOSS2", "Boss 2 (Motor)"), ("MAPBOSS3", "Boss 3 (Roach run)"), ("MAPBOSS4", "Boss 4 (Megatron)"), ("MAPOCK", "Final: Ock (placeholder)")]
     private let mixes = [("", "All enemies"), ("MAP000", "Stage 0"), ("MAP001", "Stage 1"), ("MAP002", "Stage 2"), ("MAP003", "Stage 3"), ("BOSSES", "Boss dummies (static)")]
@@ -82,18 +81,7 @@ struct ArenaView: View {
                 Toggle("BGM", isOn: $bgm).toggleStyle(.button).onChange(of: bgm) { Bgm.enabled = $0; if $0 { scene.syncBgm() } }
             }.padding(.horizontal)
             HStack(spacing: 30) {
-                ZStack {
-                    Circle().fill(Color.gray.opacity(0.25)).frame(width: 120, height: 120)
-                    Circle().fill(Color.gray.opacity(0.6)).frame(width: 44, height: 44).offset(stick)
-                }
-                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                    let r: CGFloat = 40
-                    let dx = g.translation.width, dy = g.translation.height
-                    let len = max(1, hypot(dx, dy))
-                    let k = min(1, r / len)
-                    stick = CGSize(width: dx * k, height: dy * k)
-                    scene.move = CGVector(dx: dx * k / r, dy: -dy * k / r)
-                }.onEnded { _ in stick = .zero; scene.move = .zero })
+                JoystickView { scene.move = $0 }   // v4.201: knob state lives in the child view (see below)
                 VStack(spacing: 8) {
                     Button { scene.jumpPressed() } label: { Text("JUMP").font(.caption).bold().frame(width: 56, height: 44).background(RoundedRectangle(cornerRadius: 8).fill(Color.green.opacity(0.8))).foregroundColor(.white) }
                     Button { scene.bombPressed() } label: { Text("BOMB").font(.caption).bold().frame(width: 56, height: 44).background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.85))).foregroundColor(.white) }
@@ -121,5 +109,29 @@ struct ArenaView: View {
         .onChange(of: startRequest.token) { _ in
             if startRequest.token != appliedToken { applyStartRequest(startRequest) }
         }
+    }
+}
+
+/// v4.201: the stick knob offset is @State of this child view only. It used to be
+/// @State of ArenaView, so every drag event (60-120/s while moving) re-evaluated
+/// the whole ArenaView body — SpriteView, all pickers/toggles and buttons — on
+/// the main thread, competing with the SpriteKit frame. Gesture maths and the
+/// values sent to the scene are unchanged.
+private struct JoystickView: View {
+    var onMove: (CGVector) -> Void
+    @State private var stick = CGSize.zero
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.gray.opacity(0.25)).frame(width: 120, height: 120)
+            Circle().fill(Color.gray.opacity(0.6)).frame(width: 44, height: 44).offset(stick)
+        }
+        .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+            let r: CGFloat = 40
+            let dx = g.translation.width, dy = g.translation.height
+            let len = max(1, hypot(dx, dy))
+            let k = min(1, r / len)
+            stick = CGSize(width: dx * k, height: dy * k)
+            onMove(CGVector(dx: dx * k / r, dy: -dy * k / r))
+        }.onEnded { _ in stick = .zero; onMove(.zero) })
     }
 }

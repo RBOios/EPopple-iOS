@@ -6,6 +6,25 @@ final class ActorNode: SKNode {
     let setName: String
     private let data: FrameSetJSON?
     private var cache: [Int: (SKTexture, CGSize)] = [:]
+    /// v4.201: pooled part sprites. show() used to removeAllChildren() and allocate a
+    /// fresh SKSpriteNode per part on every frame change (the hottest node churn in
+    /// the game: player + every enemy, several parts each, up to 30x/s). The pool
+    /// keeps the largest part count seen; surplus parts are hidden, not removed.
+    /// Reused parts get texture/size/position/zPosition rewritten and the flash/dim
+    /// colour blend reset, which is exactly the state a fresh node started in
+    /// (anchorPoint is set once at creation and never changes).
+    private var partNodes: [SKSpriteNode] = []
+    private func partNode(_ i: Int) -> SKSpriteNode {
+        while partNodes.count <= i {
+            let n = SKSpriteNode()
+            n.anchorPoint = CGPoint(x: 0, y: 1)
+            partNodes.append(n); addChild(n)
+        }
+        return partNodes[i]
+    }
+    private func hideParts(from start: Int) { var i = start
+        while i < partNodes.count { partNodes[i].isHidden = true; i += 1 }
+    }
     private(set) var frameIndex = -1
     var facingLeft = false { didSet { xScale = facingLeft ? -1 : 1 } }
 
@@ -19,20 +38,21 @@ final class ActorNode: SKNode {
     func show(_ f: Int) {
         guard let d = data, f >= 0, f < d.frames.count, f != frameIndex else { return }
         frameIndex = f
-        removeAllChildren()
         let p = d.frames[f].p
+        var shown = 0
         for i in 0..<(p.count / 3) {
             let idx = p[i * 3]
             var entry = cache[idx]
             if entry == nil, let t = Library.partTexture(set: setName, index: idx) { cache[idx] = t; entry = t }
             guard let e = entry else { continue }
-            let n = SKSpriteNode(texture: e.0)
-            n.anchorPoint = CGPoint(x: 0, y: 1)
-            n.size = e.1
+            let n = partNode(shown)
+            n.texture = e.0; n.size = e.1
             n.position = CGPoint(x: p[i * 3 + 1], y: -p[i * 3 + 2])
             n.zPosition = CGFloat(i)
-            addChild(n)
+            n.colorBlendFactor = 0; n.isHidden = false
+            shown += 1
         }
+        hideParts(from: shown)
     }
 
     /// v4.175: draw one PSP sprite directly (exe putSprite slot/frame), top-left at the node origin.
@@ -40,13 +60,13 @@ final class ActorNode: SKNode {
     func showSprite(_ idx: Int) {
         guard idx != frameIndex else { return }
         frameIndex = idx
-        removeAllChildren()
         var entry = cache[idx]
         if entry == nil, let t = Library.partTexture(set: setName, index: idx) { cache[idx] = t; entry = t }
-        guard let e = entry else { return }
-        let n = SKSpriteNode(texture: e.0)
-        n.anchorPoint = CGPoint(x: 0, y: 1); n.size = e.1; n.position = .zero
-        addChild(n)
+        guard let e = entry else { hideParts(from: 0); return }
+        let n = partNode(0)
+        n.texture = e.0; n.size = e.1; n.position = .zero; n.zPosition = 0
+        n.colorBlendFactor = 0; n.isHidden = false
+        hideParts(from: 1)
     }
 
     /// Hit point = (x,y) of the LAST part of the current frame (docs/HITBOX.md), in actor space with the flip applied.
@@ -210,6 +230,7 @@ final class ArenaScene: SKScene {
     private var player = ActorNode(set: "CPULV1X")
     private let debugLayer = SKNode()
     private let hud = SKLabelNode(fontNamed: "Menlo")
+    private var hudText = ""   // v4.201: last assigned HUD string (SKLabelNode.text re-rasterises on assignment)
     private var enemies: [Enemy] = []
     private var pool: [String] = ["Stander1"]
     private var rng = SplitMix64(seed: 2024)
@@ -522,8 +543,19 @@ final class ArenaScene: SKScene {
     }
     private func medianRealSample(_ i: Int) -> CGFloat? {
         guard let f = floorMap else { return 300 }
-        let real = [enemies[i].sampleL, enemies[i].sampleC, enemies[i].sampleR].filter { f.isReal($0) }.sorted()
-        return real.isEmpty ? nil : CGFloat(real[real.count / 2])
+        // v4.201: allocation-free form of filter(isReal).sorted()[count/2] over the
+        // three samples (called up to twice per enemy per tick via refreshEnemyZ):
+        // 3 real -> the median, 2 real -> the larger (sorted[1]), 1 real -> itself.
+        let a = enemies[i].sampleL, b = enemies[i].sampleC, c = enemies[i].sampleR
+        let ra = f.isReal(a), rb = f.isReal(b), rc = f.isReal(c)
+        if ra && rb && rc { return CGFloat(a + b + c - min(a, b, c) - max(a, b, c)) }
+        if ra && rb { return CGFloat(max(a, b)) }
+        if ra && rc { return CGFloat(max(a, c)) }
+        if rb && rc { return CGFloat(max(b, c)) }
+        if ra { return CGFloat(a) }
+        if rb { return CGFloat(b) }
+        if rc { return CGFloat(c) }
+        return nil
     }
     /// Spawn init for the z foundation; call once after every enemies.append.
     private func initEnemyZ(_ i: Int) {
@@ -761,7 +793,7 @@ final class ArenaScene: SKScene {
     // The three ctor timings (wait/spin/anim divisor) are not in the spawn data: 90 / 90 / 3 are guesses, as is the damage value.
     private struct Saw { let x: CGFloat, y: CGFloat; let node: ActorNode; var state = 0; var t = 0; var phase = 0 }
     private var saws: [Saw] = []
-    private var trash: [ActorNode] = []
+    private var trash: [(node: ActorNode, v: Int, k: Int)] = []   // v4.201: v/k were read back out of node.userData (dictionary + NSNumber bridging) every tick
     private var trashT = 0
     // ---- BigRock (process 0x365F0 / setAttacked 0x367F0): breakable rock drawn from the stage Back set (BACKST4 / BACKST6). ----
     // HP/stage table from the exe: variant A (ctor flag +0x4c = 1, MAP004): 60 -> 40 -> 40 -> 0 and the last stage only breaks on a hit > 20;
@@ -876,6 +908,7 @@ final class ArenaScene: SKScene {
     /// pixels (slot 14). Port: white dots around the camera with the same rates/motion.
     private var snowIntensity = 0, snowT = 0
     private var snowFlakes: [(node: SKShapeNode, x: CGFloat, y: CGFloat, type: Int, t: Int)] = []
+    private var snowFlakePool: [Int: [SKShapeNode]] = [:]   // v4.201: retired flakes by type (radius is baked into the shape path); hidden while pooled, drained with snowFlakes on stage exit
     private var snowFloorOverrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
     /// changeBlockZHeight cells: (x, y, height while pending, height after the event).
     private static let sb1Cells: [(Int, Int, Int, Int)] = [(560, 1496, 999, 644), (552, 1504, 999, 644), (544, 1512, 999, 644), (536, 1520, 999, 644)]
@@ -900,7 +933,7 @@ final class ArenaScene: SKScene {
         for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }
         snowPunches = []; sb1T = -1; sb2T = -1
         for p in snowPangs { p.node.removeFromParent() }; snowPangs = []
-        for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0
+        for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; for pool in snowFlakePool.values { for n in pool { n.removeFromParent() } }; snowFlakePool = [:]; snowIntensity = 0; snowT = 0
         snowFloorOverrides = []
         guard stage == "MAP006" else { applyOverrides(); return }
         // (mapX, mapY, event, pending segment count) — SnowBomb1/2 ctor call sites.
@@ -1053,9 +1086,11 @@ final class ArenaScene: SKScene {
             let oy = CGFloat(Int.random(in: 0..<25, using: &rng) * 2) * (dir < 2 ? 1 : -1)
             let x = camBase.x + ox, y = py + oy + 120
             let type = oy > 15 ? 2 : (oy < -8 ? 0 : 1)
-            let n = SKShapeNode(circleOfRadius: CGFloat(type + 1))
-            n.fillColor = .white; n.strokeColor = .clear; n.alpha = 0.85
-            n.position = CGPoint(x: x, y: y); n.zPosition = 3000; addChild(n)
+            let n: SKShapeNode
+            if var pool = snowFlakePool[type], let reused = pool.popLast() { snowFlakePool[type] = pool; n = reused }
+            else { n = SKShapeNode(circleOfRadius: CGFloat(type + 1)); addChild(n) }
+            n.fillColor = .white; n.strokeColor = .clear; n.alpha = 0.85; n.isHidden = false
+            n.position = CGPoint(x: x, y: y); n.zPosition = 3000
             snowFlakes.append((n, x, y, type, 0))
         }
         for i in snowFlakes.indices {
@@ -1069,7 +1104,11 @@ final class ArenaScene: SKScene {
             snowFlakes[i].node.position = CGPoint(x: snowFlakes[i].x, y: snowFlakes[i].y)
         }
         snowFlakes.removeAll { f in
-            if f.y < camBase.y - 160 || abs(f.x - camBase.x) > 320 { f.node.removeFromParent(); return true }
+            if f.y < camBase.y - 160 || abs(f.x - camBase.x) > 320 {
+                f.node.isHidden = true
+                if (snowFlakePool[f.type]?.count ?? 0) < 64 { snowFlakePool[f.type, default: []].append(f.node) } else { f.node.removeFromParent() }
+                return true
+            }
             return false
         }
     }
@@ -1184,7 +1223,9 @@ final class ArenaScene: SKScene {
         for i in footprints.indices {
             footprints[i].t += 1
             let f = footprints[i], base = f.t < 100 ? 20 : (f.t < 120 ? 22 : 24)
-            if let (tex, size) = Library.partTexture(set: "BACKST6", index: base + (f.left ? 1 : 0)) {
+            // v4.201: the frame only changes at t == 100 / 120 (spawn sets base 20);
+            // was a partTexture lookup + texture/size assignment every tick per print.
+            if f.t == 100 || f.t == 120, let (tex, size) = Library.partTexture(set: "BACKST6", index: base + (f.left ? 1 : 0)) {
                 f.node.texture = tex; f.node.size = size
             }
         }
@@ -1722,6 +1763,7 @@ final class ArenaScene: SKScene {
     /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
     /// Guesses: damage = the CPU's Attack3 damage x2 (the exe reads a byte at player+0x89), hit box, range 400 px, stops on walls.
     private func stepRockets() {
+        guard !rocketFlying.isEmpty else { return }   // v4.201: was allocating the keep array every tick
         var keep: [Rocket] = []
         for var r in rocketFlying {
             r.t += 1; r.x += r.dir * 6
@@ -1755,8 +1797,9 @@ final class ArenaScene: SKScene {
         rocketFlying = keep
     }
 
+    private static let rockShakeX: [CGFloat] = [-1, 0, 1, 0, -1, 0, 1]   // v4.201: was rebuilt every tick
     private func stepRocks() {
-        let shakeX: [CGFloat] = [-1, 0, 1, 0, -1, 0, 1]
+        let shakeX = Self.rockShakeX
         for i in rocks.indices {
             if rocks[i].brk >= 0 {
                 rocks[i].brk += 1
@@ -1776,7 +1819,7 @@ final class ArenaScene: SKScene {
     private func rebuildSaws() {
         for sw in saws { sw.node.removeFromParent() }
         saws = []
-        for t in trash { t.removeFromParent() }
+        for t in trash { t.node.removeFromParent() }
         trash = []
         guard inStage else { return }
         // Trash1: paper scraps lying on the floor (settled state: frame variant*430 + (t/4)%14). The exe also drops them from the air and the FAN wind blows them; not ported.
@@ -1786,8 +1829,7 @@ final class ArenaScene: SKScene {
                 let n = ActorNode(set: "TRASH"); n.show(args[k][0] * 430)
                 n.position = CGPoint(x: CGFloat(sp.x), y: sceneY(CGFloat(sp.y))); n.zPosition = 900 - sceneY(CGFloat(sp.y))
                 if args[k][1] != 0 { n.facingLeft = true }
-                n.userData = ["v": args[k][0] * 430, "k": k]
-                addChild(n); trash.append(n)
+                addChild(n); trash.append((node: n, v: args[k][0] * 430, k: k))
             }
         }
         for (k, sp) in Library.spawns(stage).enumerated() where sp.cls == "DiskSaw" {
@@ -1800,8 +1842,8 @@ final class ArenaScene: SKScene {
 
     private func stepTrash() {
         trashT += 1
-        for n in trash {
-            let v = (n.userData?["v"] as? Int) ?? 0, k = (n.userData?["k"] as? Int) ?? 0
+        for t in trash {
+            let n = t.node, v = t.v, k = t.k
             n.show(v + ((trashT + k * 5) / 4) % 14)
             // v4.183: Trash1::process (file 0x745E0) also rides conveyor belts
             // (getAttrConvey caller) — settled scraps drift with the belt.
@@ -4935,6 +4977,7 @@ final class ArenaScene: SKScene {
     private var bossBarRows: [SKSpriteNode] = []
     private var bossBarIcon: SKSpriteNode?
     private var bossBarKind = ""
+    private var bossBarSig = ""   // v4.201: last drawn (kind,width,flash,phase2); row colours/sizes only rewritten when it changes
     private var bossBarT = 0   // exe boss object counter +0x10 (flash cadence)
     /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
     /// does not re-fire onEnding every tick while the ending is showing (or after
@@ -5006,7 +5049,7 @@ final class ArenaScene: SKScene {
                 row.position = CGPoint(x: -58, y: size.height / 2 - 8.5 - CGFloat(r))
                 row.zPosition = 1; root.addChild(row); return row
             }
-            bossBarKind = ""
+            bossBarKind = ""; bossBarSig = ""
         }
         bossBarNode?.isHidden = false
         if bossBarKind != b.kind {
@@ -5021,6 +5064,9 @@ final class ArenaScene: SKScene {
                 GameLog.log("BOSSBAR plate missing set=\(plate.0) index=\(plate.1)", key: "bossbar:\(plate.0)")
             }
         }
+        let sig = "\(b.kind)/\(width)/\(flash)/\(e.p2)"
+        if sig == bossBarSig { return }   // v4.201: rows already show exactly this
+        bossBarSig = sig
         // BOSS1BAR.PAT row indices 238/237/238/239/240/241 -> palette offsets.
         let rowPal = [1, 0, 1, 2, 3, 4]
         for (r, row) in bossBarRows.enumerated() {
@@ -5098,7 +5144,7 @@ final class ArenaScene: SKScene {
         ev4Phase = stage == "MAP000" && !map000Ev4Done ? (map000CondenserDone ? 1 : 0) : -1; ev4T = 0; condenserHP = 50
         e1MotorNode?.removeFromParent(); e1MotorNode = nil; e1MotorState = 0   // v4.193: recreated below if the condenser already exploded
         caveT = 0; caveWait = -1; caveCollapseT = stage == "MAP004" && arrivedFromCode == 8 ? 0 : -1   // v4.192: createObjects4 (file 0xEB0CC) creates ControlCaveStage4 only when DS:0x7aac == 3 (StartPoint 3, the Boss 3 return)
-        if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
+        if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; for pool in snowFlakePool.values { for n in pool { n.removeFromParent() } }; snowFlakePool = [:]; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
         s6c1Armed = stage == "MAP006" && !map006PunchDone; s6c1Latch = true; s6c1Count = 0; s6c2State = 0; s6c5Armed = stage == "MAP006" && !map006BonusDone; s6c6Done = false   // v4.197: Stage6Control1/2/5/6 recreated per MAP006 load (createObjects6)
         for f in footprints { f.node.removeFromParent() }; footprints = []   // v4.197: Snow_StepPrints are stage-scoped effects
         for e in enemies { e.node.removeFromParent() }
@@ -6298,7 +6344,7 @@ final class ArenaScene: SKScene {
         if specialKey > 0 { t += " KEY\(specialKey)" }
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
-        hud.text = t
+        if t != hudText { hudText = t; hud.text = t }   // v4.201: was assigned every tick
     }
 
     private func stepPlayer() {
@@ -6387,7 +6433,7 @@ final class ArenaScene: SKScene {
     /// only the top h-lo+extra rows are drawn (putSizeChangeSprite), so the column grows upward from a fixed bottom.
     /// (For elevators the spawn z ~= map y, so base-h ~= y+hi-h — the same map-row anchor the sunk block uses; see layoutSunk.)
     /// Elevator3 (MAP007 424,968) is the exception: NFS frame 57 of BACKST7, drawn with `actor`, not the PSP sprite 57 (a 28x15 wedge).
-    private struct Elev { var x: Int, y: Int, lo: Int, hi: Int, period: Int, h: Int, dir: Int, t: Int, frame: Int, base: Int, set: String, extra: Int, node: SKSpriteNode?, actor: ActorNode?, active: Bool }
+    private struct Elev { var x: Int, y: Int, lo: Int, hi: Int, period: Int, h: Int, dir: Int, t: Int, frame: Int, base: Int, set: String, extra: Int, node: SKSpriteNode?, actor: ActorNode?, active: Bool, lastRows: Int = -1 }   // v4.201: lastRows = rows last applied to node (texture/size skip)
     private var elevs: [Elev] = []
     /// Stage BACK set holding the SunkBlock/Elevator sprites (slots 14 in the exe; BACKST4/6 were already in the packs, v4.127 adds 1/2/3/7).
     private static func backSetFor(_ stage: String) -> String {
@@ -6428,12 +6474,18 @@ final class ArenaScene: SKScene {
     }
     /// Elevator sprite: top h-lo+extra rows only, bottom fixed at base-lo+extra; the node is anchored top-left at (x, sceneY(base-h)).
     private func layoutElevators() {
-        for e in elevs {
+        for i in elevs.indices {
+            let e = elevs[i]
             let top = CGFloat(e.base - e.h)
             if let a = e.actor { a.position = CGPoint(x: CGFloat(e.x), y: sceneY(top)); continue }
             guard let n = e.node else { continue }
             let rows = max(1, e.h - e.lo + e.extra)
-            if let (tex, size) = Self.croppedElevatorTexture(set: e.set, frame: e.frame, rows: rows) { n.texture = tex; n.size = size }
+            // v4.201: texture/size only change with rows (h moves at most 1 per period
+            // ticks); was a string-key cache lookup + assignment every tick per elevator.
+            // lastRows is only set on success, so a missing texture still retries.
+            if rows != e.lastRows, let (tex, size) = Self.croppedElevatorTexture(set: e.set, frame: e.frame, rows: rows) {
+                n.texture = tex; n.size = size; elevs[i].lastRows = rows
+            }
             n.position = CGPoint(x: CGFloat(e.x), y: sceneY(top))
         }
     }
@@ -6479,16 +6531,24 @@ final class ArenaScene: SKScene {
         layoutElevators()
     }
     private func applyOverrides() {
-        floorMap?.overrides = elevs.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: false) }
-            + sunks.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: true) }
-            + hqFloorOverrides   // v4.153: ControlEvent1_2 changeBlockZHeight writes (sealed entrance + raised row)
-            + snowFloorOverrides   // v4.161: SnowBomb1/2 changeBlockZHeight walls / opened path
-            + (stage == "MAP007" && bridgeKeysShown > 0 ? [(x0: 1488, y0: 1088, x1: 1584, y1: 1144, h: 332, mask: false)] : [])   // v4.178: Speaker_OPEN state 9 changeBlockZHeight (file 0x1375B0)
-            + glassOverrides()   // v4.186: CtrRoom_St3 changeGlassFloor (file 0xF5650) 32x24 blocks at height 600
-            + (stage == "MAP002" && !arenaDone && arenaPhase == 0 ? Self.arenaSealCells.map { (x0: $0.0, y0: $0.1, x1: $0.0 + 8, y1: $0.1 + 8, h: 999, mask: false) } : [])   // v4.190: ControlStage2Event3 ctor seals the SW diagonal (changeBlockZHeight 999, file 0xBB720); trigger unseals to the baked 803
-            + (stage == "MAP004" && statueNode != nil ? [(x0: 744, y0: 872, x1: 792, y1: 888, h: 999, mask: false)] : [])   // v4.191: Statue ctor blocked cells (6 wide from x-24, rows y/8..y/8+1, ground+62 high-bit; 999 = unwalkable here), restored after the explosion
-            + (stage == "MAP004" && statue10Node != nil ? [(x0: 744, y0: 2264, x1: 792, y1: 2280, h: 999, mask: false)] : [])   // v4.200: Control10 Statue blocked cells, same ctor rule at (768,2264)
-            + map002Overrides()   // v4.194: Event4 platform/middle strip + Event5 bridge band heights
+        // v4.201: single reserved array, same entries in the same order (overrides
+        // match in order in FloorMap.z). Was a chain of map/+ concatenations, each
+        // copying the accumulated array, rebuilt every tick on elevator/sunk stages.
+        var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
+        out.reserveCapacity(elevs.count + sunks.count + hqFloorOverrides.count + snowFloorOverrides.count + 8)
+        for e in elevs { out.append((x0: e.x, y0: e.y, x1: e.x + 56, y1: e.y + 24, h: e.h, mask: false)) }
+        for s in sunks { out.append((x0: s.x, y0: s.y, x1: s.x + 56, y1: s.y + 24, h: s.h, mask: true)) }
+        out.append(contentsOf: hqFloorOverrides)   // v4.153: ControlEvent1_2 changeBlockZHeight writes (sealed entrance + raised row)
+        out.append(contentsOf: snowFloorOverrides)   // v4.161: SnowBomb1/2 changeBlockZHeight walls / opened path
+        if stage == "MAP007" && bridgeKeysShown > 0 { out.append((x0: 1488, y0: 1088, x1: 1584, y1: 1144, h: 332, mask: false)) }   // v4.178: Speaker_OPEN state 9 changeBlockZHeight (file 0x1375B0)
+        out.append(contentsOf: glassOverrides())   // v4.186: CtrRoom_St3 changeGlassFloor (file 0xF5650) 32x24 blocks at height 600
+        if stage == "MAP002" && !arenaDone && arenaPhase == 0 {   // v4.190: ControlStage2Event3 ctor seals the SW diagonal (changeBlockZHeight 999, file 0xBB720); trigger unseals to the baked 803
+            for c in Self.arenaSealCells { out.append((x0: c.0, y0: c.1, x1: c.0 + 8, y1: c.1 + 8, h: 999, mask: false)) }
+        }
+        if stage == "MAP004" && statueNode != nil { out.append((x0: 744, y0: 872, x1: 792, y1: 888, h: 999, mask: false)) }   // v4.191: Statue ctor blocked cells (6 wide from x-24, rows y/8..y/8+1, ground+62 high-bit; 999 = unwalkable here), restored after the explosion
+        if stage == "MAP004" && statue10Node != nil { out.append((x0: 744, y0: 2264, x1: 792, y1: 2280, h: 999, mask: false)) }   // v4.200: Control10 Statue blocked cells, same ctor rule at (768,2264)
+        out.append(contentsOf: map002Overrides())   // v4.194: Event4 platform/middle strip + Event5 bridge band heights
+        floorMap?.overrides = out
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
@@ -6511,12 +6571,14 @@ final class ArenaScene: SKScene {
             // v4.180: SunkBlock::process (file 0xEC070) lowers/raises standing enemies'
             // +0x2d/+0x31 with the slab. The port still only lets the player trigger the
             // sink (behaviour-neutral); enemy z follows whichever way the slab moves.
-            let riders = enemies.indices.filter { j in
+            // v4.201: rider test inlined (was an indices.filter allocation per sunk
+            // block per tick); e.h is the pre-move height in both passes, as before.
+            func isRider(_ j: Int) -> Bool {
                 let my = Int(mapH - enemies[j].y)
                 return enemies[j].lift == 0 && Int(enemies[j].eZ) == e.h && my >= e.y && my < e.y + 24 && Int(enemies[j].x) >= e.x && Int(enemies[j].x) < e.x + 56
             }
-            if on { if e.h > e.lo { sunks[i].h -= 1; zAbs -= 1; for j in riders { enemies[j].eZ -= 1; enemies[j].groundZ -= 1 } } }
-            else if e.h < e.hi { sunks[i].h += 1; for j in riders { enemies[j].eZ += 1; enemies[j].groundZ += 1 } }
+            if on { if e.h > e.lo { sunks[i].h -= 1; zAbs -= 1; for j in enemies.indices where isRider(j) { enemies[j].eZ -= 1; enemies[j].groundZ -= 1 } } }
+            else if e.h < e.hi { sunks[i].h += 1; for j in enemies.indices where isRider(j) { enemies[j].eZ += 1; enemies[j].groundZ += 1 } }
         }
         applyOverrides()
         layoutSunk()
@@ -9009,8 +9071,8 @@ final class ArenaScene: SKScene {
     }
 
     private func updateDebug() {
+        guard showDebug else { return }   // v4.201: layer is hidden while off (showDebug didSet), so stale children are invisible; skip the per-tick removeAllChildren
         debugLayer.removeAllChildren()
-        guard showDebug else { return }
         func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: SKColor) {
             let n = SKShapeNode(rect: CGRect(x: x - w / 2, y: y, width: w, height: h))
             n.strokeColor = c; n.fillColor = .clear; debugLayer.addChild(n)

@@ -110,9 +110,12 @@ enum Library {
     static func spawns(_ stage: String) -> [SpawnJSON] { spawnTable[stage] ?? [] }
     static func triggers(_ stage: String) -> [TriggerJSON] { triggerTable[stage] ?? [] }
     /// Frames in which the player attack scan is active (Atr == 3). Keys "CPU"/"FAN". Verified on LV1 sets only.
+    private static let attackActiveCPU: Set<Int> = Set(attackActiveTable["CPU"] ?? [])
+    private static let attackActiveFAN: Set<Int> = Set(attackActiveTable["FAN"] ?? [])
     static func attackActive(_ set: String) -> Set<Int> {
-        if set.hasPrefix("CPU") { return Set(attackActiveTable["CPU"] ?? []) }
-        if set.hasPrefix("FAN") { return Set(attackActiveTable["FAN"] ?? []) }
+        // v4.201: cached sets (was rebuilt from the table on every call)
+        if set.hasPrefix("CPU") { return attackActiveCPU }
+        if set.hasPrefix("FAN") { return attackActiveFAN }
         return []
     }
     static func effects() -> [EffectClip] { load(EffectList.self, "Data/_effects.json")?.clips ?? [] }
@@ -140,12 +143,19 @@ enum Library {
     }
 
     private static var cache: [String: SKTexture] = [:]
+    /// v4.201: paths known to be absent. Bundle contents never change at runtime,
+    /// so a miss is permanent; without this, every retry re-scanned all pack
+    /// indexes and attempted a loose-file read (e.g. a missing HD copy or a
+    /// frame part with no PNG, retried on every ActorNode.show).
+    private static var missing: Set<String> = []
 
     /// Pixel-art texture (nearest filtering). `relPath` is relative to Resources/, with extension.
     static func texture(_ relPath: String) -> SKTexture? { texture(relPath, logMiss: true) }
     private static func texture(_ relPath: String, logMiss: Bool) -> SKTexture? {
         if let t = cache[relPath] { return t }
+        if missing.contains(relPath) { return nil }
         guard let d = data(relPath), let img = UIImage(data: d) else {
+            missing.insert(relPath)
             if logMiss { GameLog.log("RES texture missing \(relPath)", key: "tex:\(relPath)") }
             return nil
         }
@@ -156,6 +166,7 @@ enum Library {
     }
 
     private static var divisorCache: [String: CGFloat] = [:]
+    private static var hdMissLogged: Set<String> = []   // v4.201
 
     /// Pixel width of a PNG resource from its IHDR header, without decoding the image.
     private static func pngPixelWidth(_ relPath: String) -> CGFloat? {
@@ -184,7 +195,7 @@ enum Library {
             let div = hdDivisor(relPath, hdWidth: t.size().width)
             return (t, CGSize(width: t.size().width / div, height: t.size().height / div))
         }
-        if hd { GameLog.log("RES HD missing \(relPath) -> SD fallback", key: "hd:\(relPath)") }
+        if hd, hdMissLogged.insert(relPath).inserted { GameLog.log("RES HD missing \(relPath) -> SD fallback", key: "hd:\(relPath)") }   // v4.201: once per asset (was a log call, string build + key check, on every lookup of an HD-less asset)
         guard let t = texture(relPath) else { return nil }
         return (t, t.size())
     }
@@ -215,12 +226,21 @@ enum Library {
 
     /// Idle frame 62 of a CPU set: parts[0] is the right (glove) hand, parts[3] the left hand. The art ships them in different colours
     /// (Lv1: teal left / red right), which reads as a mismatched pair, so the left hand gets recoloured to the glove's hue.
+    private static var handPartsCache: [String: (glove: Int, ball: Int)?] = [:]   // v4.201
     private static func handParts(_ set: String) -> (glove: Int, ball: Int)? {
-        guard let d = data("Data/\(set).json"),
-              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-              let fr = o["frames"] as? [[String: Any]], fr.count > 62,
-              let p = fr[62]["p"] as? [Int], p.count >= 12 else { return nil }
-        return (p[0], p[9])
+        // v4.201: cached (including nil). partTexture evaluates handParts before
+        // the index check, so this used to JSON-parse the whole frame-set file
+        // (thousands of frames) once per distinct player part on first use.
+        if let c = handPartsCache[set] { return c }
+        var result: (glove: Int, ball: Int)? = nil
+        if let d = data("Data/\(set).json"),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let fr = o["frames"] as? [[String: Any]], fr.count > 62,
+           let p = fr[62]["p"] as? [Int], p.count >= 12 {
+            result = (p[0], p[9])
+        }
+        handPartsCache[set] = result
+        return result
     }
 
     private static func pixels(_ cg: CGImage) -> [UInt8]? {

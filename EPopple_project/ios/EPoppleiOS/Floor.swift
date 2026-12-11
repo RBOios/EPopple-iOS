@@ -4,6 +4,7 @@ import Foundation
 /// Header: W, H cells (u32), 300 (u32); then W*H cells of 7 bytes (8x8 px each).
 final class FloorMap {
     let w: Int, h: Int
+    let wPx: Int, hPx: Int   // v4.201: w*8 / h*8 hoisted (bounds checks in z/attr/convey run per probe)
     private let d: [UInt8]
     // Diagonal masks BlockType1/2 (8x8 index into the 3 extra u16 entries).
     private static let b1: [UInt8] = (0..<64).map { i in UInt8((i % 8) + (i / 8) < 7 ? 1 : 0) }
@@ -13,7 +14,7 @@ final class FloorMap {
         guard let data = Library.data("Floor/\(name).DAT"), data.count >= 12 else { return nil }
         let b = [UInt8](data)
         func u32(_ o: Int) -> Int { Int(b[o]) | Int(b[o+1]) << 8 | Int(b[o+2]) << 16 | Int(b[o+3]) << 24 }
-        w = u32(0); h = u32(4)
+        w = u32(0); h = u32(4); wPx = w * 8; hPx = h * 8
         guard w > 0, h > 0, w < 4096, h < 4096, b.count >= 12 + w * h * 7 else { return nil }
         d = Array(b[12...])
     }
@@ -27,7 +28,7 @@ final class FloorMap {
         let key = (y >> 2) * 100_000 + (x >> 2)
         if let c = bridgeCache[key] { return c }
         var r = false
-        if x >= 0, x < w * 8, y >= 0, y < h * 8 {
+        if x >= 0, x < wPx, y >= 0, y < hPx {
             for (ax, ay) in [(1, 0), (0, 1)] {
                 var a = 0, b = 0, s = 4
                 while s < bridgeGap {
@@ -53,7 +54,7 @@ final class FloorMap {
     /// warp/spark/convey checks, ARENA.md:285). Returns 0 outside the map.
     /// Warp cell = (attr >> 2) == 1; spark = (attr & 2) != 0.
     func attr(_ x: Int, _ y: Int) -> Int {
-        guard x >= 0, x < w * 8, y >= 0, y < h * 8 else { return 0 }
+        guard x >= 0, x < wPx, y >= 0, y < hPx else { return 0 }
         return Int(d[((y >> 3) * w + (x >> 3)) * 7 + 6])
     }
 
@@ -64,8 +65,8 @@ final class FloorMap {
     /// are baked into FLOOR0/1/2/3.DAT (0x25/0x35/0x55/0x75 diagonal, 0x31/0x51/0x71
     /// horizontal). Returns 0 outside the map.
     func convey(_ x: Int, _ y: Int) -> Int {
-        guard x >= 0, x < w * 8, y >= 0, y < h * 8 else { return 0 }
-        if let v = conveyOverrides[(y >> 3) * w + (x >> 3)] { return v }
+        guard x >= 0, x < wPx, y >= 0, y < hPx else { return 0 }
+        if !conveyOverrides.isEmpty, let v = conveyOverrides[(y >> 3) * w + (x >> 3)] { return v }   // v4.201: skip the dictionary probe on stages with no runtime belt strips
         let o = ((y >> 3) * w + (x >> 3)) * 7
         let v = Int(d[o]) | Int(d[o + 1]) << 8
         if v & 0x8000 != 0 { return Int(d[o + 4]) }
@@ -94,8 +95,8 @@ final class FloorMap {
             if o.mask { let cx = (x - o.x0) >> 3, cy = (y - o.y0) >> 3; if cy == 1 ? cx > 6 : (cx < 1 || cx > 5) { continue } }   // SunkBlock octagon: rows of 7 / 5 / 5 cells (seen in FLOOR4)
             return o.h
         }
-        if x < 0 || x >= w * 8 { return 1 }
-        if y < 0 || y >= h * 8 { return 0x270f }
+        if x < 0 || x >= wPx { return 1 }
+        if y < 0 || y >= hPx { return 0x270f }
         let o = ((y >> 3) * w + (x >> 3)) * 7
         let v = Int(d[o]) | Int(d[o+1]) << 8
         if v & 0x8000 != 0 { return v & 0x7fff }

@@ -29,10 +29,11 @@ enum GameLog {
         return f
     }()
     private static var lastByKey: [String: Date] = [:]
-    private static var url: URL? {
+    // v4.201: resolved once (the Documents directory never moves); was a
+    // FileManager lookup on every log line.
+    private static let url: URL? =
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
             .appendingPathComponent("launch.log")
-    }
     /// - Parameter key: when given, at most one line per second is written for that key.
     static func log(_ msg: String, key: String? = nil) {
         if let key = key {
