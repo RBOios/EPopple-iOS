@@ -310,7 +310,8 @@ final class ArenaScene: SKScene {
     /// (Speaker_OPEN ctor file 0x136040: KeyPlace (1196,1086) holding key 64, disk at (1196,1080); Speaker_KEY ctor
     /// file 0x1353C0: KeyPlace (1036,764) holding key 65, disk at (1036,758); KeyPlace::process file 0xC4FC0
     /// releases the disk 60 ticks after activation). The port has no speaker dialog/password/switches, so walking up
-    /// to the panel (KeyButton at (1264,1080)/(936,760)) starts the 60-tick KeyPlace release (stepSpeakerDisks);
+    /// to the panel PlayButton (1264,1080)/(936,760) runs the Speaker dialog (v4.177, stepSpeakers),
+    /// whose completion starts the 60-tick KeyPlace release;
     /// the disk then uses this table's pickup path. Frames from the KeyDisk ctor (file 0x7ACD0): 64: 1550/8, 65: 1558/8.
     /// Adding the MAP007 rows also gates their elevators (248,1072)/(656,920) to inactive at stage setup (below).
     private struct KeyDiskQuest { let x: CGFloat; let y: CGFloat; let id: Int; let base: Int; let n: Int; let ax: CGFloat?; let ay: CGFloat?; let ex: CGFloat?; let ey: CGFloat? }
@@ -341,10 +342,18 @@ final class ArenaScene: SKScene {
     private struct ArrowSign { let cx: CGFloat; let cy: CGFloat; var nodes: [SKSpriteNode]; var t: Int }
     private var arrowSigns: [ArrowSign] = []
     /// v4.149: Speaker KeyPlace release state (exe KeyPlace::process, file 0xC4FC0) — the MAP007 disks are not
-    /// stage-start spawns, so they are not built by rebuildItems; stepSpeakerDisks() releases them when the player
-    /// reaches the speaker panel, after the exe's 60-tick KeyPlace timer. Reset per stage entry in reset().
+    /// stage-start spawns, so they are not built by rebuildItems; stepSpeakers() releases them after the
+    /// Speaker dialog, on the exe's 60-tick KeyPlace timer. Reset per stage entry in reset().
     private var speakerTimers: [Int: Int] = [:]   // disk id -> ticks left until the KeyPlace releases it
     private var speakerDone: Set<Int> = []        // disk ids already released this stage session
+    // v4.177: Speaker dialog/cutscene state (ControlSpeaker_ST7 process file 0x134AE0).
+    private var speakerPhase = 0        // 0 idle, 1 pan+eye-open, 3/4/5/6 OPEN cliff pan/wait/pan-back/wait
+    private var speakerPanel = ""       // "OPEN" / "KEY" / "PASSWD"
+    private var speakerT = 0
+    private var speakerTick = 0
+    private var speakerDialogDone: Set<String> = []
+    private var speakerPasswdRepeat = false
+    private var speakerEyeNodes: [ActorNode] = []
     /// v4.168: KeyDisk ids already picked this run (persisted in SaveData). DOS keeps a
     /// spawn-gate + arrow byte per disk in Stage1/2/3/7SAVE (KeyDisk::process file
     /// 0x7AE40 clears the gate; KeyProcess file 0xC4B60 clears the arrow byte on use;
@@ -887,7 +896,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive }
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 }   // v4.177: speaker camera pans lock input
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -1558,32 +1567,170 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// v4.149: Speaker KeyPlace release (exe: Speaker_OPEN/KEY ctors, files 0x136040/0x1353C0, create the KeyPlace
-    /// at (1196,1086)/(1036,764) holding key 64/65; KeyPlace::process, file 0xC4FC0, releases the disk at timer 60
-    /// — (1196,1080)/(1036,758) — and plays sound 0x33 at timer 1). The port has no speaker dialog, password
-    /// screen (ControlKeyScreen::checkPass, file 0x134970, 7-digit password DS:0x5c60 = [4,2,4,11,8,9,2]) or
-    /// Power_Switches, so walking within 100 px of the KeyPlace (which covers its KeyButton at
-    /// (1264,1080)/(936,760)) starts the 60-tick release; the disk then uses the normal KeyDisk pickup path
-    /// (arrow + quest elevator). The full speaker trigger chain is not statically decodable — the master flag
-    /// DS:0x7bc9 has no direct writer of 1 anywhere in the code — so this proximity trigger is the closest
-    /// faithful approximation, documented here and in ARENA.md.
-    private func stepSpeakerDisks() {
+    // ---- v4.177: Speaker dialog/cutscene (ControlSpeaker_ST7 + Speaker_OPEN/KEY/PASSWD) ----
+    // Exe chain, decoded from the ctors/processes (file = symbols.json addr + 0x36600):
+    // DS:0x7bc9 = 1 means auxiliary power OFF (Power_Switch, created only then, clears it to 0
+    // when all three Stage2Switches latch — file 0x137EB0; that half is v4.178). While power is
+    // off, stepping on a panel's PlayButton (40x16 floor button, isIn file 0x133BB0) makes
+    // ControlSpeaker_ST7 (process file 0x134AE0) lock the player (PauseFlag DS:0x7a88), pan the
+    // view at 2 px/tick to the ctor camera target (state 8), open the eye (state 2, Motion_Eye_Open,
+    // >73 ticks) and hold state 4 while the Speaker object runs its TALK7X dialog; the final page
+    // sets pending state 5 (eye close, control restored). Speaker_OPEN (ctor file 0x136040, process
+    // file 0x136330) state 2 dialog 0..226, then state 3 pans the view to (1363,951) and waits
+    // >100 ticks, state 4 pans back to (1000,951) and waits >70, state 5 dialog 228..496, and the
+    // final page activates the KeyPlace (disk 64) and clears DS:0x7bc5. Speaker_KEY (ctor file
+    // 0x1353C0, process file 0x1354D0) dialog 500..616, final page activates its KeyPlace (disk 65)
+    // and clears DS:0x7bd3. Speaker_PASSWD (ctor file 0x1358E0, process file 0x135990) dialog
+    // 620..768 teaches the password 424.892, then state 4 repeats page 746..768 on later triggers.
+    // Panel ctor args: OPEN eye (1158,1007) type 1, view (1000,951), PlayButton (1264,1080);
+    // KEY eye (952,122) type 3, view (870,80), PlayButton (936,760); PASSWD eye (671,180) type 2,
+    // view (553,136), PlayButton (752,824). The v4.149 comment called the PlayButtons "KeyButton";
+    // KeyButton is the password keypad button (ControlKeyScreen ctor file 0x1342D0).
+    private struct SpeakerPanel { let name: String; let eyeX: CGFloat; let eyeY: CGFloat; let type: Int
+        let viewX: CGFloat; let viewY: CGFloat; let btnX: CGFloat; let btnY: CGFloat; let disk: Int }
+    private static let speakerPanels: [SpeakerPanel] = [
+        SpeakerPanel(name: "OPEN", eyeX: 1158, eyeY: 1007, type: 1, viewX: 1000, viewY: 951, btnX: 1264, btnY: 1080, disk: 64),
+        SpeakerPanel(name: "KEY", eyeX: 952, eyeY: 122, type: 3, viewX: 870, viewY: 80, btnX: 936, btnY: 760, disk: 65),
+        SpeakerPanel(name: "PASSWD", eyeX: 671, eyeY: 180, type: 2, viewX: 553, viewY: 136, btnX: 752, btnY: 824, disk: 0),
+    ]
+
+    /// Per-tick MAP007 speaker work: eye drawing, KeyPlace timers, PlayButton triggers.
+    /// The trigger keeps the v4.149 proximity fallback (within 100 px of the KeyPlace/button)
+    /// alongside the exe PlayButton rect, so disks 64/65 stay obtainable even if the exact
+    /// button rect is hard to hit with touch controls; the dialog itself is the exe flow and
+    /// its completion is what releases the disk. If TALK7X is missing from the packs the
+    /// v4.149 proximity release runs instead, so the disks can never soft-lock.
+    private func stepSpeakers() {
         guard stage == "MAP007" else { return }
+        speakerTick += 1
+        updateSpeakerEyes()
         for q in (Self.keyDiskQuests["MAP007"] ?? []) {
-            if speakerDone.contains(q.id) || pickedKeyDisks.contains(q.id) { continue }   // v4.168: picked speaker disks are not released again
+            if speakerDone.contains(q.id) || pickedKeyDisks.contains(q.id) { continue }
             if let t = speakerTimers[q.id] {
                 speakerTimers[q.id] = t - 1
-                if t - 1 <= 0 {
-                    speakerTimers[q.id] = nil; speakerDone.insert(q.id)
-                    spawnSpeakerDisk(q)
+                if t - 1 <= 0 { speakerTimers[q.id] = nil; speakerDone.insert(q.id); spawnSpeakerDisk(q) }
+            }
+        }
+        guard speakerPhase == 0, !dialogActive, !locked, !playerDead, jumpT < 0, fallT < 0 else { return }
+        let my = sceneY(py)
+        for panel in Self.speakerPanels {
+            if panel.disk > 0, pickedKeyDisks.contains(panel.disk) || speakerDialogDone.contains(panel.name) { continue }
+            let onButton = px >= panel.btnX && px < panel.btnX + 40 && my >= panel.btnY && my < panel.btnY + 16
+            let near = abs(px - panel.btnX) < 100 && abs(my - panel.btnY) < 100
+            guard onButton || near else { continue }
+            if Library.frameSet("TALK7X") == nil {
+                if panel.disk > 0 { startSpeakerRelease(panel.disk) }   // fallback: v4.149 proximity release
+                speakerDialogDone.insert(panel.name)
+                GameLog.log("SPEAKER \(panel.name) dialog skipped (TALK7X missing) stage=MAP007")
+                return
+            }
+            speakerPanel = panel.name; speakerPhase = 1; speakerT = 0
+            camOverride = camBase
+            GameLog.log("SPEAKER \(panel.name) trigger pos=(\(Int(px)),\(Int(my))) onButton=\(onButton) stage=MAP007")
+            return
+        }
+    }
+
+    /// Start the exe KeyPlace 60-tick release (KeyPlace::process file 0xC4FC0: sound 0x33 at
+    /// timer 1, disk spawns at timer 60; the holder frame 473+counter is not drawn).
+    private func startSpeakerRelease(_ disk: Int) {
+        guard !speakerDone.contains(disk), !pickedKeyDisks.contains(disk), speakerTimers[disk] == nil else { return }
+        speakerTimers[disk] = 60
+        Sfx.playSound(51)   // playSound(0x33) = KEYCOVER
+        GameLog.log("SPEAKER keyplace start id=\(disk) stage=MAP007")
+    }
+
+    /// Camera-pan phases of the cutscene; returns true while it owns the tick.
+    private func stepSpeakerCutscene() -> Bool {
+        invuln = max(invuln, 2)   // exe PauseFlag + event movement: the player cannot be hit mid-cutscene
+        speakerTick += 1
+        updateSpeakerEyes()
+        func centre(_ viewX: CGFloat, _ viewY: CGFloat) -> CGPoint {
+            CGPoint(x: min(max(viewX + 160, size.width / 2), max(size.width / 2, mapW - size.width / 2)),
+                    y: min(max(sceneY(viewY + 100), size.height / 2), max(size.height / 2, mapH - size.height / 2)))
+        }
+        switch speakerPhase {
+        case 1:   // ControlSpeaker state 8 pan (2 px/tick) + state 2 eye-open (>73 ticks)
+            guard let panel = Self.speakerPanels.first(where: { $0.name == speakerPanel }) else { speakerPhase = 0; camOverride = nil; return false }
+            if panCamera(to: centre(panel.viewX, panel.viewY), speedX: 2, speedY: 2) {
+                speakerT += 1
+                if speakerT > 73 {
+                    speakerPhase = 0; speakerT = 0
+                    let key = panel.name == "PASSWD" && speakerPasswdRepeat ? "MAP007_PASSWD2" : "MAP007_\(panel.name)"
+                    startDialog(key, force: true)
+                    GameLog.log("SPEAKER \(panel.name) dialog \(key) stage=MAP007")
+                    if !dialogActive { finishSpeakerDialog(key) }   // dialog set vanished: never soft-lock
                 }
-                continue
             }
-            if abs(px - q.x) < 100, abs(sceneY(q.y) - py) < 100 {
-                speakerTimers[q.id] = 60
-                Sfx.playSound(51)   // exe KeyPlace::process timer==1: playSound(0x33); port byId 51 = KEYCOVER
-                GameLog.log("SPEAKER keyplace start id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=MAP007")
+        case 3:   // Speaker_OPEN state 3: pan to the cliff view (1363,951), wait >100
+            if panCamera(to: centre(1363, 951), speedX: 2, speedY: 2) {
+                speakerT += 1
+                if speakerT > 100 { speakerPhase = 4; speakerT = 0 }
             }
+        case 4:   // Speaker_OPEN state 4: pan back to (1000,951), wait >70, then state 5 dialog
+            if panCamera(to: centre(1000, 951), speedX: 2, speedY: 2) {
+                speakerT += 1
+                if speakerT > 70 {
+                    speakerPhase = 0; speakerT = 0
+                    startDialog("MAP007_OPEN2", force: true)
+                    GameLog.log("SPEAKER OPEN dialog MAP007_OPEN2 stage=MAP007")
+                    if !dialogActive { finishSpeakerDialog("MAP007_OPEN2") }
+                }
+            }
+        default:
+            speakerPhase = 0; camOverride = nil; return false
+        }
+        refreshPlayer()
+        return true
+    }
+
+    /// Dialog completion effects (exe final-page handlers).
+    private func finishSpeakerDialog(_ key: String) {
+        switch key {
+        case "MAP007_OPEN":   // -> cliff pan (states 3/4), camera stays overridden
+            speakerPhase = 3; speakerT = 0; speakerPanel = "OPEN"; return
+            GameLog.log("SPEAKER OPEN cliff pan stage=MAP007")
+        case "MAP007_OPEN2":  // KeyPlace +0x1d = 1, DS:0x7bc5 = 0 (file 0x137043)
+            speakerDialogDone.insert("OPEN"); camOverride = nil; startSpeakerRelease(64)
+        case "MAP007_KEY":    // KeyPlace +0x1d = 1, DS:0x7bd3 = 0 (file 0x1357C3)
+            speakerDialogDone.insert("KEY"); camOverride = nil; startSpeakerRelease(65)
+        case "MAP007_PASSWD": // -> repeat state (DS:0x7bcf is never cleared; see reset note)
+            speakerPasswdRepeat = true; camOverride = nil
+            GameLog.log("SPEAKER PASSWD password taught stage=MAP007")
+        default:              // MAP007_PASSWD2 reminder
+            camOverride = nil
+        }
+        speakerPanel = ""
+    }
+
+    /// ControlSpeaker_ST7::show (file 0x135270): BACKST7 plate frame 31 + eye frame
+    /// (type bases 13/19/25, closed = base+3) drawn twice at type offsets, mouth frame 35
+    /// blinking while talking. Eye blink uses a simple alternation (Motion_Eye table
+    /// DS:0x5ccc not reproduced). Only the three Speaker panels are drawn; the seven
+    /// decorative standalone eye controls in createObjects7 are not.
+    private func updateSpeakerEyes() {
+        guard stage == "MAP007" else { return }
+        if speakerEyeNodes.isEmpty {
+            for panel in Self.speakerPanels {
+                let plate2: (CGFloat, CGFloat) = panel.type == 1 ? (60, 9) : panel.type == 2 ? (59, 17) : (60, 3)
+                let eye2: (CGFloat, CGFloat) = panel.type == 1 ? (45, 0) : panel.type == 2 ? (44, 8) : (45, -6)
+                let mouth: (CGFloat, CGFloat) = panel.type == 1 ? (37, 62) : panel.type == 2 ? (29, 63) : (43, 57)
+                for (dx, dy) in [(15, 9), (0, 0), plate2, eye2, mouth] as [(CGFloat, CGFloat)] {
+                    let n = ActorNode(set: "BACKST7")
+                    n.position = CGPoint(x: panel.eyeX + dx, y: sceneY(panel.eyeY + dy))
+                    n.zPosition = 2000 - sceneY(panel.eyeY)
+                    addChild(n); speakerEyeNodes.append(n)
+                }
+            }
+        }
+        for (i, panel) in Self.speakerPanels.enumerated() {
+            let base = [13, 19, 25][panel.type - 1]
+            let active = speakerPanel == panel.name && (speakerPhase != 0 || dialogActive)
+            let eye = active && (speakerTick / 20) % 2 == 0 ? base : base + 3
+            let nodes = Array(speakerEyeNodes[(i * 5)..<(i * 5 + 5)])
+            nodes[0].show(31); nodes[1].show(eye); nodes[2].show(31); nodes[3].show(eye)
+            nodes[4].show(35)
+            nodes[4].isHidden = !(active && (speakerTick / 5) % 2 == 1)
         }
     }
 
@@ -1872,6 +2019,8 @@ final class ArenaScene: SKScene {
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; respawnTimers = []; rebuildItems()
             speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
+            speakerPhase = 0; speakerPanel = ""; speakerT = 0; speakerDialogDone = []; speakerPasswdRepeat = false   // v4.177: Speaker controls are recreated per MAP007 load (createObjects7, file 0x109CC0); PASSWD full dialog replays on re-entry because DS:0x7bcf is never cleared in the exe
+            for n in speakerEyeNodes { n.removeFromParent() }; speakerEyeNodes = []
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
@@ -2198,7 +2347,15 @@ final class ArenaScene: SKScene {
         // ControlBoss4Event2 process (file 0x128980) state 5 pages 100-115/117-138/
         // 140-159/161-168/170-191/193-217/247-270 (the 219-245 variant is the other
         // character), show (file 0x129E70) at (165,138)/(137,142).
-        "MAPBOSS4_END": ("TALKHQX", [DLine(x: 137, y: 142, a: 100, b: 115, sp: 5), DLine(x: 165, y: 138, a: 117, b: 138, sp: 5), DLine(x: 137, y: 142, a: 140, b: 159, sp: 5), DLine(x: 165, y: 138, a: 161, b: 168, sp: 5), DLine(x: 137, y: 142, a: 170, b: 191, sp: 5), DLine(x: 165, y: 138, a: 193, b: 217, sp: 5), DLine(x: 137, y: 142, a: 247, b: 270, sp: 5)])]
+        "MAPBOSS4_END": ("TALKHQX", [DLine(x: 137, y: 142, a: 100, b: 115, sp: 5), DLine(x: 165, y: 138, a: 117, b: 138, sp: 5), DLine(x: 137, y: 142, a: 140, b: 159, sp: 5), DLine(x: 165, y: 138, a: 161, b: 168, sp: 5), DLine(x: 137, y: 142, a: 170, b: 191, sp: 5), DLine(x: 165, y: 138, a: 193, b: 217, sp: 5), DLine(x: 137, y: 142, a: 247, b: 270, sp: 5)]),
+        // v4.177: MAP007 Speaker dialogs (TALK7X, already in packs). Speaker_OPEN process file 0x136330
+        // states 2/5, Speaker_KEY file 0x1354D0, Speaker_PASSWD file 0x135990 state 2 + repeat state 4;
+        // bubble positions from the show functions (files 0x137B70/0x135800/0x135EE0), sp 5 typewriter.
+        "MAP007_OPEN": ("TALK7X", [DLine(x: 93, y: 120, a: 0, b: 18, sp: 5), DLine(x: 146, y: 158, a: 20, b: 43, sp: 5), DLine(x: 93, y: 120, a: 45, b: 76, sp: 5), DLine(x: 93, y: 120, a: 78, b: 97, sp: 5), DLine(x: 146, y: 158, a: 99, b: 110, sp: 5), DLine(x: 93, y: 120, a: 112, b: 136, sp: 5), DLine(x: 93, y: 120, a: 138, b: 164, sp: 5), DLine(x: 93, y: 120, a: 166, b: 194, sp: 5), DLine(x: 93, y: 120, a: 196, b: 214, sp: 5), DLine(x: 93, y: 120, a: 216, b: 226, sp: 5)]),
+        "MAP007_OPEN2": ("TALK7X", [DLine(x: 146, y: 158, a: 228, b: 246, sp: 5), DLine(x: 146, y: 158, a: 248, b: 260, sp: 5), DLine(x: 93, y: 120, a: 262, b: 281, sp: 5), DLine(x: 93, y: 120, a: 283, b: 306, sp: 5), DLine(x: 93, y: 120, a: 308, b: 328, sp: 5), DLine(x: 146, y: 158, a: 330, b: 350, sp: 5), DLine(x: 146, y: 158, a: 352, b: 362, sp: 5), DLine(x: 93, y: 120, a: 364, b: 377, sp: 5), DLine(x: 93, y: 120, a: 379, b: 413, sp: 5), DLine(x: 93, y: 120, a: 415, b: 419, sp: 5), DLine(x: 146, y: 158, a: 421, b: 426, sp: 5), DLine(x: 93, y: 120, a: 428, b: 463, sp: 5), DLine(x: 93, y: 120, a: 465, b: 479, sp: 5), DLine(x: 146, y: 158, a: 481, b: 496, sp: 5)]),
+        "MAP007_KEY": ("TALK7X", [DLine(x: 150, y: 110, a: 500, b: 511, sp: 5), DLine(x: 90, y: 180, a: 513, b: 538, sp: 5), DLine(x: 90, y: 180, a: 540, b: 551, sp: 5), DLine(x: 150, y: 110, a: 553, b: 579, sp: 5), DLine(x: 150, y: 110, a: 581, b: 603, sp: 5), DLine(x: 150, y: 110, a: 605, b: 616, sp: 5)]),
+        "MAP007_PASSWD": ("TALK7X", [DLine(x: 173, y: 114, a: 620, b: 626, sp: 5), DLine(x: 173, y: 114, a: 628, b: 640, sp: 5), DLine(x: 86, y: 153, a: 642, b: 652, sp: 5), DLine(x: 86, y: 153, a: 654, b: 673, sp: 5), DLine(x: 173, y: 114, a: 675, b: 689, sp: 5), DLine(x: 86, y: 153, a: 691, b: 704, sp: 5), DLine(x: 86, y: 153, a: 706, b: 723, sp: 5), DLine(x: 173, y: 114, a: 725, b: 740, sp: 5), DLine(x: 173, y: 114, a: 742, b: 768, sp: 5)]),
+        "MAP007_PASSWD2": ("TALK7X", [DLine(x: 173, y: 114, a: 746, b: 768, sp: 5)])]
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
     private var dlgNode: ActorNode?
     private var dlgSeen: Set<String> = []
@@ -2206,10 +2363,11 @@ final class ArenaScene: SKScene {
     func pickStage(_ v: String) { dlgSeen.removeAll(); arrivedFromCode = 0; stage = v; logSession("pick \(v.isEmpty ? "flat" : v)") }
     private static let lateDialogs: Set<String> = ["MAPBOSS3", "MAP007", "MAP001", "MAP002", "MAP004"]   // started by position (Control2Boss3: camera x > 1200, players walk to x 1502), not on arrival
     private var dialogActive: Bool { dlgIdx >= 0 }
-    private func startDialog(_ key: String? = nil) {
+    private func startDialog(_ key: String? = nil, force: Bool = false) {
         dlgNode?.removeFromParent(); dlgNode = nil; dlgIdx = -1
         let k = key ?? stage
         if key == nil && Self.lateDialogs.contains(k) { return }
+        if force { dlgSeen.remove(k) }   // v4.177: Speaker dialogs are repeatable (PASSWD reminder)
         guard inStage, !dlgSeen.contains(k), let d = Self.dialogs[k], Library.frameSet(d.set) != nil else { return }
         dlgSeen.insert(k); dlgKey = k
         dlgIdx = 0; dlgT = 0; showDialogLine()
@@ -2245,6 +2403,7 @@ final class ArenaScene: SKScene {
             if dlgKey == "MAPBOSS1" { finishBoss1Intro() }   // v4.167: control state 26 (file 0xABA95)
             if dlgKey == "MAPBOSS2" { finishMotorBossIntro() }   // v4.171: control state 6 (file 0xE8E33)
             if dlgKey == "MAPBOSS2_END" { finishMotorBossEndDialog() }   // v4.171: control states 10-12 (file 0xE96CB)
+            if dlgKey.hasPrefix("MAP007_") { finishSpeakerDialog(dlgKey) }   // v4.177: Speaker_OPEN/KEY/PASSWD
             return
         }
         showDialogLine()
@@ -2758,7 +2917,8 @@ final class ArenaScene: SKScene {
         if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
-        if dialogActive { stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
+        if speakerPhase != 0, stepSpeakerCutscene() { return }   // v4.177: ControlSpeaker_ST7 camera pan / eye-open / OPEN cliff pan
+        if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
@@ -2804,7 +2964,7 @@ final class ArenaScene: SKScene {
                 if bossClearTimer == 1 && stage == "MAPBOSS4" { startDialog("MAPBOSS4_END") }   // v4.176: ControlBoss4Event2
                 if bossClearTimer > 240 && !dialogActive { finishBoss() }
             }
-        } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
