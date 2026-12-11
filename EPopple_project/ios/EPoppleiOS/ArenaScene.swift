@@ -138,10 +138,12 @@ final class ArenaScene: SKScene {
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
         var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002)
         var bState = 1, bTick = 0   // v4.163: Boss1 exe state (+0x42) and its counter (+0x83, or +0x43 in reactions)
-        var bHitCount = 0      // Boss1 +0x8b: reactions since the last reset; == 1 arms the state-0x13 counterattack
+        var bHitCount = 0      // Boss1 +0x8b: reactions since the last reset; == 2 (pre-transform) / == 1 (post) arms the state-0x13 counterattack
         var bHitFlag = false   // Boss1 +0x98: set when an attack scan connects, cleared on attack entry
         var bHold = 0          // Boss1 +0x6e: hit-reaction hold ticks
         var bFallRet = 0       // Boss1 +0x97: fall return state (0x0d suppresses the +0x8b increment)
+        var bTransformed = false   // v4.167: Boss1 +0x99 (set by the HP<30 state-0x14 transform, file 0xA68D8)
+        var bFrameOff = 0      // v4.167: Boss1 +0x87 frame offset (0 pre-transform, 1100 after, file 0xA68C8)
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -1629,7 +1631,7 @@ final class ArenaScene: SKScene {
 
     func reset() {
         dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
-        bossWalk = false; bossWalkDone = false
+        bossWalk = false; bossWalkDone = false; bossTalkNode?.removeFromParent(); bossTalkNode = nil; bossTalkT = -1   // v4.167: cancel a Boss1 transform TalkBox
         // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
         // cutscene replays on stage re-entry; a reset cancels any run in progress and removes its Backobjs.
         hqEventStep = stage == "MAP000" ? 1 : 0; hqEventPage = 0; hqEventT = 0; hqEventSub = 0; hqEventWait = 0
@@ -1669,6 +1671,14 @@ final class ArenaScene: SKScene {
             node.position = CGPoint(x: b.x, y: sceneY(b.y))
             node.zPosition = 2000 - sceneY(b.y)
             node.show(k.walkBase)
+            if b.kind == "Boss1" {
+                // v4.167: BossStage1Control ctor (file 0xAB060) overrides the Boss1 ctor state
+                // 0x21 with 0x17 (file 0xAB0F2): the boss stands in the 0x17 pose (frame
+                // 779 + (c/2) % 184, handler file 0xA6553), facing right (+0x14 = 0), through
+                // the opening dialog until the control turns it (state 0x16 -> 0x15).
+                enemies[enemies.count - 1].bState = 0x17; enemies[enemies.count - 1].bTick = 0
+                enemies[enemies.count - 1].fr = 779; node.facingLeft = false; node.show(779)
+            }
             let sv = speeds(b.kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
             GameLog.log("BOSS enter stage=\(stage) kind=\(b.kind) hp=\(k.hp.first ?? 1)")
         }
@@ -1926,6 +1936,7 @@ final class ArenaScene: SKScene {
     private func showDialogLine() {
         dlgNode?.removeFromParent(); dlgNode = nil
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
+        boss1DialogPose()   // v4.167: BossStage1Control boss-pose choreography for this line
         let l = d.lines[dlgIdx]
         let n = ActorNode(set: d.set); n.zPosition = 7000
         // v4.140: DLine (x,y) are DOS 320x200 screen coords, but the scene viewport is 480x270 —
@@ -1943,9 +1954,83 @@ final class ArenaScene: SKScene {
     }
     private func advanceDialog() {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
+        if dlgKey == "MAPBOSS1", let i = enemies.firstIndex(where: { $0.kind == "Boss1" && !$0.dead }), enemies[i].bState == 0x16 { return }   // v4.167: the turn finishes before line 6 (control state 25 -> 6 waits for boss state 0x15, file 0xAB55C)
         let l = d.lines[dlgIdx]
         if l.a + dlgT / l.sp < l.b { dlgT = (l.b - l.a) * l.sp; return }   // first press finishes the typing
-        dlgIdx += 1; showDialogLine()
+        dlgIdx += 1
+        if dlgIdx >= d.lines.count {
+            showDialogLine()
+            if dlgKey == "MAPBOSS1" { finishBoss1Intro() }   // v4.167: control state 26 (file 0xABA95)
+            return
+        }
+        showDialogLine()
+    }
+
+    // ---- Boss1 intro / transform (v4.167) ----
+    // BossStage1Control (ctor file 0xAB060, process file 0xAB1D0) drives the boss through
+    // pose states during the dialog: 0x17 from the ctor (frame 779 + (c/2) % 184, file
+    // 0xA6553, facing right), control state 25 sets 0x16 (frame 564 + c, file 0xA8579;
+    // at c == 26 facing flips and it becomes 0x15, frame 964 + (c/2) % 117, file
+    // 0xA65A8), control state 24 (after dialog handlers 6 and 12) sets 0x18 (frame
+    // 661 + c % 117, file 0xA6582), and dialog handlers 9-12/16-20 reset 0x15 at each
+    // line. The 1P script table (DS:0x50b8) order is handlers 1,22,2,5,25,6,8,9,10,12,
+    // 13,14,15,17,19,20,26 — the port plays all 20 lines (FAN/2P lines included, a
+    // pre-existing deviation), so poses are mapped by line index (handler = line + 1).
+    // Control state 26 (file 0xABA95) ends the intro: player control restored, two
+    // ControlTrans1 (240,310)/(260,360) armed (patrol 100..500, HP 40/gems 3, counter
+    // 14975 -> pang + spawn 26 ticks later), boss state 0x12 (jump-teleport onto the
+    // player) — the fight does NOT start in idle. State 0x14 is not an intro state:
+    // idle (file 0xA6987) enters it when +0x99 == 0 and HP < 30 (file 0xA69AA).
+    private var bossTalkNode: ActorNode?
+    private var bossTalkT = -1   // transform TalkBox (TALKHDX 353...363, sp 7) tick, -1 = none
+    private func boss1DialogPose() {
+        guard dlgKey == "MAPBOSS1", let i = enemies.firstIndex(where: { $0.kind == "Boss1" && !$0.dead }) else { return }
+        switch dlgIdx {
+        case 0...4: if enemies[i].bState != 0x17 { enemies[i].bState = 0x17; enemies[i].bTick = 0 }
+        case 5: enemies[i].bState = 0x16; enemies[i].bTick = 0   // turn, then 0x15 for the line
+        case 6, 7, 12, 13, 14: enemies[i].bState = 0x18; enemies[i].bTick = 0
+        default: enemies[i].bState = 0x15; enemies[i].bTick = 0
+        }
+    }
+    /// Animate a Boss1 pose state (0x15-0x18) one tick; returns true while the 0x16
+    /// turn is still running (the dialog typing waits for it, as in the exe).
+    @discardableResult
+    private func stepBoss1Pose() -> Bool {
+        guard let i = enemies.firstIndex(where: { $0.kind == "Boss1" && !$0.dead }) else { return false }
+        let c = enemies[i].bTick
+        switch enemies[i].bState {
+        case 0x17: enemies[i].fr = 779 + (c / 2) % 184
+        case 0x18: enemies[i].fr = 661 + c % 117
+        case 0x15: enemies[i].fr = 964 + (c / 2) % 117
+        case 0x16:
+            enemies[i].fr = 564 + c
+            if c == 26 {
+                enemies[i].node.facingLeft = !enemies[i].node.facingLeft
+                enemies[i].bState = 0x15; enemies[i].bTick = 0; enemies[i].fr = 964
+                if let f = enemies[i].fr { enemies[i].node.show(f) }
+                return false
+            }
+        default: return false
+        }
+        enemies[i].bTick += 1
+        if let f = enemies[i].fr { enemies[i].node.show(f) }
+        return enemies[i].bState == 0x16
+    }
+    /// Arm a ControlTrans1 pair the v4.154 way (pang warning + pending spawn in 26
+    /// ticks, HP 40). Used by the Boss1 intro end and the state-0x14 transform.
+    private func armBoss1TransPair(_ pts: [(CGFloat, CGFloat)], gems: Int) {
+        for (sx, sy) in pts {
+            pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, gems, 0))
+            let n = ActorNode(set: "ITEM17"); n.show(556)
+            n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
+            addChild(n); pangs.append((n, 0))
+        }
+    }
+    private func finishBoss1Intro() {
+        guard let i = enemies.firstIndex(where: { $0.kind == "Boss1" && !$0.dead }) else { return }
+        armBoss1TransPair([(240, 310), (260, 360)], gems: 3)
+        boss1Teleport(i)
+        GameLog.log("BOSS1 intro end: state 0x12 teleport + Trans1 pair (240,310),(260,360)")
     }
 
     // MARK: loop
@@ -2336,11 +2421,12 @@ final class ArenaScene: SKScene {
         if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
-        if dialogActive { stepDialog(); return }
+        if dialogActive { if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
         stepBanner(); stepGemFX()
+        if dropT >= 0 && dropHalf { stepBoss1Pose() }   // v4.167: boss holds its 0x17 intro pose while the player drops in
         if dropT >= 0 {
             dropT += 1
             // v4.147: revive (0x41) falls table[counter] (1,2,3..cap 35); stage entry (0x42) falls
@@ -2630,7 +2716,7 @@ final class ArenaScene: SKScene {
     /// (+0x35 = 0x11/0x13) and in the light/medium reactions entered from those, clear in state
     /// 0x13 (#2/#5, +0x35 = 0x10), state 0x36 (#3, +0x35 = 0x14) and the slam fall.
     private func boss1Unhittable(_ e: Enemy) -> Bool {
-        e.kind == "Boss1" && (e.bs == 11 || e.bs == 12 || e.bs == 14 || e.bState == 0x12 || e.bState == 0x0c)
+        e.kind == "Boss1" && (e.bs == 11 || e.bs == 12 || e.bs == 14 || e.bState == 0x12 || e.bState == 0x0c || e.bState == 0x14)   // v4.167: state 0x14 also refuses damage in setAttacked (file 0xA97AE)
     }
 
     /// v4.163: Boss1::setAttacked (file 0xA9790) pending-state choice. Attack type 0x32 (melee
@@ -2747,19 +2833,20 @@ final class ArenaScene: SKScene {
     /// the body-slam fall after the state-0x12 jump-teleport (ported in v4.164, wired from
     /// the turn c == 12 hash, idle-close z-mismatch hash, stomp-exit hash, #2/#5-exit hash
     /// and the idle already-hit check). Hashes that include the DS:0x3454 global
-    /// use a coin flip for that term; position-only hashes use exact parity. The intro states
-    /// (0x14-0x17, +0x99) are not reproduced: the stage dialog already ran, so the fight starts
-    /// post-intro in idle, facing right as in the ctor (+0x14 = 0, file 0xA6370).
+    /// use a coin flip for that term; position-only hashes use exact parity. Intro pose
+    /// states 0x15-0x18 and the HP<30 transform state 0x14 (+0x99/+0x87) are ported in
+    /// v4.167 (boss1DialogPose / the 0x14 case below); the fight starts with the
+    /// control's state-0x12 teleport, not idle.
     private func boss1StartAttack(_ i: Int, _ atk: Int) {
         enemies[i].bs = 10 + atk; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].bTick = 0
     }
     private func boss1Idle(_ i: Int) {
-        enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].bState = 1; enemies[i].bTick = 0; enemies[i].fr = 0
+        enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].bState = 1; enemies[i].bTick = 0; enemies[i].fr = enemies[i].bFrameOff   // idle frame = +0x87
     }
     /// v4.164: enter state 0x12 jump-teleport (handler file 0xA85C8).
     private func boss1Teleport(_ i: Int) {
         enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].bState = 0x12; enemies[i].bTick = 0
-        enemies[i].fr = 176; enemies[i].lift = 0; enemies[i].stun = 0
+        enemies[i].fr = 176 + enemies[i].bFrameOff; enemies[i].lift = 0; enemies[i].stun = 0
     }
     private func boss1Stomp(_ i: Int, resetHitCount: Bool) {
         if resetHitCount { enemies[i].bHitCount = 0 }
@@ -2785,8 +2872,11 @@ final class ArenaScene: SKScene {
         case 0x32, 0x34:
             let base = enemies[i].bState == 0x32 ? 257 : 264
             let last = enemies[i].bState == 0x32 ? 4 : 21
-            enemies[i].fr = base + enemies[i].bTick
-            if enemies[i].bHitCount == 1 {
+            enemies[i].fr = base + enemies[i].bTick + enemies[i].bFrameOff
+            // v4.167: the counterattack arms at +0x8b == 1 only after the transform
+            // (+0x99 = 1, files 0xA7CB7/0xA8502); before it the threshold is 2
+            // (files 0xA7CE2/0xA7DFD).
+            if enemies[i].bHitCount == (enemies[i].bTransformed ? 1 : 2) {
                 // Counterattack: state 0x13 at c == 0 (#5). The exe terrain gate at c == 0
                 // (floor height 50 px ahead equal, 100 px ahead different, file 0xA78AA)
                 // truncates it to c == 96 (#2) on flat ground; MAPBOSS1 is flat, so #2 is
@@ -2802,10 +2892,10 @@ final class ArenaScene: SKScene {
             }
             if enemies[i].bHold > 0 { enemies[i].bHold -= 1; return }
             if enemies[i].bTick == 0 && enemies[i].bFallRet != 0x0d { enemies[i].bHitCount += 1 }
-            lunge(i, frame: base + enemies[i].bTick)
+            lunge(i, frame: base + enemies[i].bTick + enemies[i].bFrameOff)
             if enemies[i].bTick > last { boss1Idle(i) } else { enemies[i].bTick += 1 }
         case 2:
-            enemies[i].fr = 564 + enemies[i].bTick
+            enemies[i].fr = 564 + enemies[i].bTick + enemies[i].bFrameOff
             if enemies[i].bTick == 12 && (1000 + Int(enemies[i].x) - Int(px)) & 1 == 1 {
                 boss1Teleport(i)
             } else if enemies[i].bTick == 26 {
@@ -2815,12 +2905,12 @@ final class ArenaScene: SKScene {
             let st = enemies[i].bState
             let base = st == 0x1e ? 1 : (st == 0x0f ? 37 : 72)
             let f = base + (enemies[i].bTick / 3) % 34
-            enemies[i].fr = f
+            enemies[i].fr = f + enemies[i].bFrameOff
             let foot = st == 0x1e ? [11, 28] : (st == 0x0f ? [47, 64] : [82, 99])
             if enemies[i].bTick % 3 == 0 && foot.contains(f) { startQuake(1) }
             if enemies[i].bTick % 3 == 0 {
-                let vx = CGFloat(boss1FrameVel(f, 2)) * (faceLeft ? -1 : 1)
-                let vy = st == 0x1e ? 0 : -CGFloat(boss1FrameVel(f, 3))   // map y down -> scene y up
+                let vx = CGFloat(boss1FrameVel(f + enemies[i].bFrameOff, 2)) * (faceLeft ? -1 : 1)
+                let vy = st == 0x1e ? 0 : -CGFloat(boss1FrameVel(f + enemies[i].bFrameOff, 3))   // map y down -> scene y up
                 if vx != 0 || vy != 0 {
                     if walkable(enemies[i].x + vx, enemies[i].y + vy) {
                         enemies[i].x += vx; enemies[i].y += vy
@@ -2853,26 +2943,81 @@ final class ArenaScene: SKScene {
             // clamped height. Unhittable throughout (+0x35 = 0x14). The exe then nudges x/y
             // by floor-height probes (file 0xA7487); the boss floor is flat, so no nudge.
             let c = enemies[i].bTick
-            enemies[i].fr = c > 30 ? 207 : 176 + c
+            enemies[i].fr = (c > 30 ? 207 : 176 + c) + enemies[i].bFrameOff
             if c > 15 { enemies[i].lift = min(136, enemies[i].lift + CGFloat(2 * (c - 15))) }
             if c > 50 {
                 enemies[i].x = px; enemies[i].y = py; enemies[i].lift = 136
-                enemies[i].bState = 0x0c; enemies[i].bTick = 0; enemies[i].fr = 407
+                enemies[i].bState = 0x0c; enemies[i].bTick = 0; enemies[i].fr = 407 + enemies[i].bFrameOff
             } else { enemies[i].bTick += 1 }
         case 0x0c:
             // Body-slam fall (file 0xA7533): frame 407, z drops by the counter each tick
             // (accelerating); on landing state 0x0d (#4), +0x8b reset, players within
             // |dx| < 27 and |dy| < 27 take 18 damage, Badak 1/2 by (x + y) parity (the
             // quake/sound fire at #4 t 0 in stepMultiAttack, as before).
-            enemies[i].fr = 407
+            enemies[i].fr = 407 + enemies[i].bFrameOff
             enemies[i].lift -= CGFloat(enemies[i].bTick)
             if enemies[i].lift <= 0 {
                 enemies[i].lift = 0; enemies[i].bHitCount = 0; enemies[i].bFallRet = 0x0d
                 if abs(dx) < 27 && abs(dy) < 27 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(18) }
                 enemies[i].bState = 0x0d; boss1StartAttack(i, 3)
             } else { enemies[i].bTick += 1 }
+        case 0x15, 0x16, 0x17, 0x18:
+            // Intro poses are stepped by stepBoss1Pose while the dialog/drop owns the
+            // tick; reaching here means the dialog was skipped (already seen), so run
+            // the control's ending at once (teleport + Trans1 pair).
+            finishBoss1Intro()
+        case 0x14:
+            // v4.167: HP<30 transform (handler file 0xA66CB, entered from idle file
+            // 0xA69AA when +0x99 == 0 and HP < 30): frame 592 + c/4 (+0x87 still 0),
+            // +0x35 = 0x14 and setAttacked refuses damage, no movement. At c == 60 a
+            // TalkBox (TALKHDX 353...363, sp 7, wait 0, at boss-x-minus-view-x,130)
+            // types out and deletes itself at the end frame (~70 ticks, TalkBox
+            // process file 0x80C10); at c == 110/120 two EffectPang sparks spawn
+            // around the boss (frame 604) and playSound(78) fires at c == 120. At
+            // c > 270: +0x87 = 1100, +0x99 = 1, state 0x12 (teleport, counter then
+            // incremented to 1), and — if both EnemyInfo slots are free
+            // (DS:0x7d3a/0x7d40 == 0) — two ControlTrans1 (160,350)/(320,350),
+            // patrol 100..500, HP 40/gems 3, counter 14975.
+            let c = enemies[i].bTick
+            enemies[i].fr = 592 + c / 4
+            if c == 60 {
+                bossTalkNode?.removeFromParent()
+                let n = ActorNode(set: "TALKHDX"); n.zPosition = 7000
+                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * 1.35)
+                cam.addChild(n); bossTalkNode = n; bossTalkT = 0
+            }
+            if bossTalkT >= 0, let n = bossTalkNode {
+                n.show(min(363, 353 + bossTalkT / 7))
+                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * 1.35)
+                bossTalkT += 1
+                if bossTalkT > 70 { n.removeFromParent(); bossTalkNode = nil; bossTalkT = -1 }
+            }
+            if c == 110 || c == 120 {
+                for (ox, oy) in (c == 110 ? [(-8, -60), (5, -30)] : [(2, -50), (-2, -20)]) as [(CGFloat, CGFloat)] {   // exe EffectPang positions (map offsets)
+                    let n = ActorNode(set: "ITEM17"); n.show(556)
+                    n.position = CGPoint(x: enemies[i].x + ox, y: enemies[i].y - oy)
+                    n.zPosition = 2000 - enemies[i].y
+                    addChild(n); pangs.append((n, 0))
+                }
+                if c == 120 { Sfx.playSound(78) }
+            }
+            if c > 270 {
+                enemies[i].bTransformed = true; enemies[i].bFrameOff = 1100
+                if !enemies.contains(where: { $0.kind == "Trans1" && !$0.dead }) {
+                    armBoss1TransPair([(160, 350), (320, 350)], gems: 3)
+                }
+                boss1Teleport(i); enemies[i].bTick = 1
+                GameLog.log("BOSS1 transform done: +0x99=1 frameOff=1100 state 0x12")
+            } else { enemies[i].bTick += 1 }
         default:   // idle state 1
-            enemies[i].fr = 0
+            enemies[i].fr = enemies[i].bFrameOff
+            if !enemies[i].bTransformed && enemies[i].state.hp < 30 {
+                // Exe idle head (file 0xA6996): +0x99 == 0 and HP (+0x3a) < 30 ->
+                // state 0x14, counter 0, before any decision timer.
+                enemies[i].bState = 0x14; enemies[i].bTick = 0; enemies[i].fr = 592
+                GameLog.log("BOSS1 transform start hp=\(enemies[i].state.hp)")
+                return
+            }
             if enemies[i].lift > 10 { boss1Teleport(i); return }   // exe: z > BaseHeight + 10
             if enemies[i].bTick <= 30 { enemies[i].bTick += 1; return }
             if enemies[i].bHitFlag && abs(dx) > 180 {
@@ -3573,9 +3718,9 @@ final class ArenaScene: SKScene {
         // Snow: frame = base + t. #1 619, t <= 66, 10 dmg for 638 < f < 644; #2 688, t <= 142, 4 dmg for 710 < f < 716 and 720 < f < 737, 14 dmg for 757 < f < 772.
         // Trans1: frame/velocity from the 42-entry DS tables (transFrames/transVel), t <= 40, 4 dmg while the attack value is 3 (t 15...25 = frames 73...81).
         "Trans1": [(0, 41, 1, 0, [(72, 82, 4)])],
-        // Boss1 (HDD, set HDDBOSS; Boss1::process file 0xA6500, frames are the pre-intro copy —
-        // the exe adds +0x87 = 1100 after the intro, file 0xA68C8; the port uses the same copy
-        // for every Boss1 frame). #1 state 4 (file 0xA7311): frame 209 + c, scanAttack 6 dmg
+        // Boss1 (HDD, set HDDBOSS; Boss1::process file 0xA6500; v4.167: frames below are
+        // the pre-transform copy — stepMultiAttack adds +0x87 = 1100 after the HP<30
+        // state-0x14 transform, file 0xA68C8). #1 state 4 (file 0xA7311): frame 209 + c, scanAttack 6 dmg
         // for 12 < c < 25, ends c > 35. #2/#5 are the two entries of state 0x13 (file 0xA78AA):
         // frame 448 + c, ends c > 113; entered at c == 96 from idle-close (#2, frames 544...562,
         // scanAttack 10 dmg for 95 < c < 109) or at c == 0 from the hit reactions (#5, which
@@ -3630,7 +3775,7 @@ final class ArenaScene: SKScene {
             }
         }
         if enemies[i].kind == "Boss1" && enemies[i].bs == 13 { f = 412 + (t / 4) % 35 }   // v4.163: exe (c/4) % 35
-        enemies[i].fr = f
+        enemies[i].fr = enemies[i].kind == "Boss1" ? f + enemies[i].bFrameOff : f   // v4.167: +0x87; windows below still test the pre-offset frame
         if enemies[i].kind == "Boss1" {
             // v4.157: Boss1 ground quakes (EffectQuake ctor file 0x58C70; Boss1::process file 0xA6500,
             // Boss1Badak::process file 0xA9E70). Attack #3 (frame 288 + counter, counter starts
@@ -3655,25 +3800,31 @@ final class ArenaScene: SKScene {
             if atk == 4 && t == 48 { startQuake(1); Sfx.playSound(77); startBadak(3) }
             if atk == 5 && (t == 16 || t == 43) { startQuake(1) }
         }
-        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
+        if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: enemies[i].kind == "Boss1" ? f + enemies[i].bFrameOff : f, scale: 1) }
         for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg - 1000); break }
         for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg); break }
         if t >= a.len - 1 {
             if enemies[i].kind == "Boss1" {
-                // v4.163: exe attack exits (no generic cooldown). #6 stomp (state 0x11, file
-                // 0xA6C75): post-intro hash odd repeats the stomp, even goes to state 0x12.
-                // #2/#5 (state 0x13, file
-                // 0xA7C3B): waits on the last frame until (boss x + target y - boss y) is odd,
-                // then state 0x12. #1/#3/#4 return to idle.
+                // v4.163: exe attack exits (no generic cooldown). #1/#3/#4 return to idle.
+                // v4.167: the #6/#2/#5 exits depend on +0x99. Post-transform: #6 hash
+                // odd repeats the stomp, even goes to state 0x12 (file 0xA6CD4); #2/#5
+                // wait on the last frame until (boss x + target y - boss y) is odd,
+                // then state 0x12 (file 0xA7C3B). Pre-transform: #6 goes to 0x12 on
+                // hash % 3 == 0, else idle (file 0xA6D04); #2/#5 return straight to
+                // idle with +0x8b reset (file 0xA7C6E).
                 let atk = enemies[i].bs - 10
                 if atk == 5 {
-                    let parity = (Int(px) + Int(mapH - py) + Int(enemies[i].x) + Int(mapH - enemies[i].y)) & 1
-                    if (parity ^ Int.random(in: 0..<2, using: &rng)) == 1 { enemies[i].bt = 0; return }
-                    boss1Teleport(i)
+                    if enemies[i].bTransformed {
+                        let parity = (Int(px) + Int(mapH - py) + Int(enemies[i].x) + Int(mapH - enemies[i].y)) & 1
+                        if (parity ^ Int.random(in: 0..<2, using: &rng)) == 1 { enemies[i].bt = 0; return }
+                        boss1Teleport(i)
+                    } else if Int.random(in: 0..<3, using: &rng) == 0 { boss1Teleport(i) } else { boss1Idle(i) }
                 } else if atk == 1 || atk == 4 {
-                    let parity = (Int(enemies[i].x) + Int(mapH - py) - Int(mapH - enemies[i].y)) & 1
-                    if parity == 0 { enemies[i].bt = a.len - 1; return }
-                    boss1Teleport(i)
+                    if enemies[i].bTransformed {
+                        let parity = (Int(enemies[i].x) + Int(mapH - py) - Int(mapH - enemies[i].y)) & 1
+                        if parity == 0 { enemies[i].bt = a.len - 1; return }
+                        boss1Teleport(i)
+                    } else { enemies[i].bHitCount = 0; boss1Idle(i) }
                 } else { boss1Idle(i) }
             } else { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
         }
