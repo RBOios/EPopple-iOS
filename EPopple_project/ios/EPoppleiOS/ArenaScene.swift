@@ -136,6 +136,7 @@ final class ArenaScene: SKScene {
         var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
         var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
+        var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002)
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -224,11 +225,15 @@ final class ArenaScene: SKScene {
     private var arenaFloor: SKShapeNode?
     private static let eventGroups = Library.load([String: [EventGroupJSON]].self, "Data/_event_groups.json") ?? [:]
     private var eventDone: [Bool] = []
-    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat, sp: [Int]?, hp: Int?, gem: Int)] = []
+    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat, sp: [Int]?, hp: Int?, gem: Int, tag: Int)] = []
     /// v4.154: EffectItemPang spawn warnings (exe EffectPang ctor file 0x57870 / process file 0x578B0 /
     /// show file 0x578F0): ITEM17 frame 556 + t/4, alive while t <= 28. ControlTrans1 (process file
     /// 0x81160) creates one at timer 14975, 26 ticks before the Trans1 itself spawns at timer 15001.
     private var pangs: [(node: ActorNode, t: Int)] = []
+    /// v4.156: ControlKey1Stage2 (ctor file 0xB6ED0 / process file 0xB6F20, MAP002) state:
+    /// 0 = waiting for the camera trigger, 1 = ambush pair armed/alive, 2 = KeyPlace release counting, 3 = done.
+    private var key1Stage2State = 0
+    private var key1ReleaseT = 0
     /// v4.145: Motor respawn timers (ControlMotor, process file 0x81720). Every Motor built with index 0
     /// (all stage-load Motors) creates a ControlMotor at construction with counter 0; it spawns a
     /// replacement Motor (variant 0, HP 147) at the same spot when the counter passes 15000, then deletes
@@ -1123,6 +1128,7 @@ final class ArenaScene: SKScene {
         for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil || (sp.cls == "KeyDisk" && keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) != nil) {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
+            if sp.cls == "KeyDisk", stage == "MAP002", sp.x == 1965, sp.y == 854 { continue }   // v4.156: disk 59 is held by ControlKey1Stage2's KeyPlace (1965,860), released after the ambush — not a stage-start item
             let q = sp.cls == "KeyDisk" ? keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) : nil   // v4.143: KeyDisk frames are ITEM17 (565/578), set by disk id
             let n = ActorNode(set: "ITEM17")
             n.show(sp.cls == "SpecialKey" ? specialKeyAnim.base : (q?.base ?? Self.itemAnim[sp.cls]!.base))
@@ -1198,7 +1204,7 @@ final class ArenaScene: SKScene {
             // ControlList on death/despawn, e.g. file 0x47D4C) is the generic Trans1 respawn system the
             // port does not have for any Trans1, so it is not reproduced here either.
             for (sx, sy) in [(1082, 1022), (1073, 1006)] as [(CGFloat, CGFloat)] {
-                pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, 2))
+                pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, 2, 0))
                 let n = ActorNode(set: "ITEM17"); n.show(556)
                 n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
                 addChild(n); pangs.append((n, 0))
@@ -1364,6 +1370,7 @@ final class ArenaScene: SKScene {
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
+            key1Stage2State = 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
@@ -2400,8 +2407,56 @@ final class ArenaScene: SKScene {
     }
 
     /// Spawns stage enemies (positions from the exe's spawn list) when the player comes near.
+    /// v4.156: ControlKey1Stage2 ambush (MAP002). Exe process (file 0xB6F20) state 0: while the view origin
+    /// (DS:0x5d72/0x5d76) is NOT (< 1906, < 58) it waits; once both hold it builds ControlCondens (2022,898)
+    /// (ctor file 0x814F0, counter 14975) and ControlTrans1 (1907,898) (patrol 800..950, speed bytes 2/1,
+    /// ints 40/2, EnemyInfo index 7, counter 14975, variant 0), marks EnemyInfo slots 6/7 and goes to state 1.
+    /// ControlCondens::process (file 0x81530) is the same delayed spawner as ControlTrans1: pang warning
+    /// (ITEM17 556) at counter 14975, Condens (ctor file 0xC5130: HP 32, gems 2, speeds 128/64) 26 ticks later.
+    /// State 1: when the Trans1 slot clears with its killed flag set and the Condens slot clears, it activates
+    /// the KeyPlace (1965,860) holding disk 59 (ctor file 0xB6ED0 creates it; +0x1d = 1, timer = 0), arms two
+    /// counter-0 ControlCondens respawn timers at (1907,898)/(2022,898), clears DS:0x7b0c and deletes itself.
+    /// Port: same pair via pending/pangs (Trans1 HP 40/gems 2/speeds 128/64, Condens HP 32/gems 2/128/64);
+    /// when both tagged enemies are gone, the KeyPlace release counts 60 ticks (sound 51 = KEYCOVER, as v4.149)
+    /// and disk 59 spawns as a normal KeyDisk item. Deviations: the port viewport is 480x270 (DOS 320x200), so
+    /// the trigger uses the camera's left/top edges (camBase - 240 / mapH - camBase.y - 135), and a proximity
+    /// fallback (player within 300x220 of a spawn point, the event-group convention) also fires it so the
+    /// ambush/disk stay reachable if the top-strip camera route is missed; the counter-0 respawn timers and the
+    /// EnemyInfo killed-vs-despawned distinction are not reproduced (same chain deviation as v4.154).
+    private func stepKey1Stage2() {
+        guard stage == "MAP002" else { return }
+        switch key1Stage2State {
+        case 0:
+            let viewX = camBase.x - size.width / 2
+            let viewY = mapH - camBase.y - size.height / 2
+            let near = [(1907, 898), (2022, 898)].contains { abs(CGFloat($0.0) - px) < 300 && abs(sceneY(CGFloat($0.1)) - py) < 220 }
+            guard (viewX < 1906 && viewY < 58) || near else { return }
+            key1Stage2State = 1
+            for (cls, sx, sy, hp) in [("Trans1", 1907, 898, 40), ("Condens", 2022, 898, 32)] as [(String, CGFloat, CGFloat, Int)] {
+                pending.append((26, cls, sx, sceneY(sy), [128, 64], hp, 2, 1))
+                let n = ActorNode(set: "ITEM17"); n.show(556)
+                n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
+                addChild(n); pangs.append((n, 0))
+            }
+            GameLog.log("KEY1STAGE2 ambush armed view=\(Int(viewX)),\(Int(viewY)) near=\(near) stage=MAP002")
+        case 1:
+            guard !pending.contains(where: { $0.tag == 1 }), !enemies.contains(where: { $0.tag == 1 && !$0.dead }) else { return }
+            key1Stage2State = 2; key1ReleaseT = 60
+            Sfx.playSound(51)   // exe KeyPlace::process timer==1: playSound(0x33); port byId 51 = KEYCOVER
+            GameLog.log("KEY1STAGE2 ambush cleared, KeyPlace release start stage=MAP002")
+        case 2:
+            key1ReleaseT -= 1
+            guard key1ReleaseT <= 0 else { return }
+            key1Stage2State = 3
+            if let q = Self.keyDiskQuests["MAP002"]?.first(where: { $0.id == 59 }) { spawnSpeakerDisk(q) }
+        default:
+            break
+        }
+    }
+
     private func stageSpawn() {
         guard let cfg = cfg else { return }
+        stepKey1Stage2()   // v4.156: ControlKey1Stage2 camera-trigger ambush (MAP002)
         // event groups (exe hard-coded waves): fire once when the player is near one of their spawn points,
         // then each enemy appears after its own delay (ticks = 15000 - ctor arg). Camera conditions not used.
         if let groups = Self.eventGroups[stage] {
@@ -2409,7 +2464,7 @@ final class ArenaScene: SKScene {
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
                 guard near else { continue }
                 eventDone[gi] = true
-                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0)) }
+                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0)) }
             }
         }
         for i in pangs.indices { pangs[i].t += 1; pangs[i].node.show(556 + pangs[i].t / 4) }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0)
@@ -2423,6 +2478,7 @@ final class ArenaScene: SKScene {
             enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: p.hp ?? Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
             let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
             enemies[enemies.count - 1].gem = p.gem   // v4.154: variant gem override (disk 59 Trans1 pair: 2)
+            enemies[enemies.count - 1].tag = p.tag   // v4.156: ControlKey1Stage2 ambush pair marker
             if p.hp != nil { GameLog.log("PENDING spawn \(p.cls) pos=(\(Int(p.x)),\(Int(sceneY(p.y)))) hp=\(p.hp!) gem=\(p.gem) stage=\(stage)") }
             if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)); enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.145: the event Motor also builds a ControlMotor (counter 0); v4.146: heavy-hit threshold follows the HP variant (spawnHP)
         }
