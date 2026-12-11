@@ -183,6 +183,7 @@ final class ArenaScene: SKScene {
     private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
     private var lastGood = CGPoint(x: 120, y: 110)
     private var dropT = -1, dropZ: CGFloat = 0    // revive drop-in (state 0x41): z starts above the screen top, falls 1,2,3.. (cap 35) per tick until grounded
+    private var dropHalf = false                 // v4.147: stage-entry drop (state 0x42): half-speed fall table[counter/2] + entrance frames, vs revive (0x41) full-speed + frame 0
     private var spawnPoint = CGPoint(x: 120, y: 110)    // exe Player +0x8a/+0x8e: the position the player was created at; A_DecideDead respawns there
     private var pHP = 50, maxHP = 50
     private var invuln = 0
@@ -1139,6 +1140,7 @@ final class ArenaScene: SKScene {
     /// (94,284)/(31,374)/(241,288)/(165,169); MAPBOSS4's boss was also wrong (450,330 -> 378,319, initBoss4Stage writes
     /// [this+0]=0x17a, [this+4]=0x13f to the MegatronBoss object, HP 600 at +0x3a). MAPBOSS1/2 bosses were already right.
     private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 31, 374), "MAPBOSS1": ("Boss1", 340, 306, 94, 284), "MAPBOSS4": ("Megatron", 378, 319, 241, 288), "MAPOCK": ("Ocking2", 323, 169, 165, 169)]   // v4.140: MAPOCK spawns were wrong (boss 350,220 / player 60,320) — exe initViewPlayerBossOck spawns the player at (165,169) and the OckStageControl ctor puts the boss at (323,169). The wrong spawns left every player-speaking line's tail pointing at empty space (tail-tip gap 165-167 vs 44-55 in DOS) and opened the fight 307 apart instead of 158.
+    private static let entryDropZ: [String: Int] = ["MAPOCK": 180, "MAPBOSS1": 150, "MAPBOSS3": 180]   // v4.147: stage-entry drop heights = exe z (480/450/480) minus floor 300 at the spawn point (FLOOROCK/FLOORBS1/FLOORBS3 all read 300 there). MAPBOSS2 stands, MAPBOSS4 arrives by warp (state 0x50), regular stages spawn on the ground.
     private var bossClearTimer = 0
     /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
     /// does not re-fire onEnding every tick while the ending is showing (or after
@@ -1177,7 +1179,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
-        dropT = -1; jumpT = -1; pz = 0; fallT = -1
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -1192,6 +1194,11 @@ final class ArenaScene: SKScene {
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
         } else { px = 120; py = 110 }
         spawnPoint = CGPoint(x: px, y: py)
+        // v4.147: boss-stage entry drop-in (A_EntranceSpecial, state 0x42, file 0x94FC0) — the exe
+        // spawns the player at z 480/450/480 over floor 300 and falls at half speed; control is
+        // locked by dropT (see `locked`). The stage dialog starts on landing (below), because
+        // step() returns early while a dialog is active and the drop would freeze behind it.
+        if inStage, let h = Self.entryDropZ[stage] { dropZ = CGFloat(h); dropT = 0; dropHalf = true; GameLog.log("ENTRY drop stage=\(stage) dropZ=\(h)") }
         enemies = []; bossClearTimer = 0; endingFired = false
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
@@ -1221,7 +1228,7 @@ final class ArenaScene: SKScene {
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
         refreshPlayer()
-        startDialog()
+        if !(dropT >= 0 && dropHalf) { startDialog() }   // v4.147: with an entry drop the dialog starts on landing (exe: first TalkBox 180 ticks in, long after the ~27-tick fall; MAPBOSS1/MAPBOSS3 have no opening dialog so this is a no-op there)
     }
 
     private func loadMaxHP() -> Int {
@@ -1485,9 +1492,20 @@ final class ArenaScene: SKScene {
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
         stepBanner(); stepGemFX()
-        if dropT >= 0 { dropT += 1; dropZ -= CGFloat(min(dropT, 35)); invuln = max(invuln, 2); if dropZ <= 0 { dropZ = 0; dropT = -1; invuln = max(invuln, 200); GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") } }    // landing: +0x13e = 0xc8 = the invincibility/blink timer (process 0x5e063: decremented per tick, blink every 4)
+        if dropT >= 0 {
+            dropT += 1
+            // v4.147: revive (0x41) falls table[counter] (1,2,3..cap 35); stage entry (0x42) falls
+            // table[counter/2] (1,1,2,2,3,3..) — A_EntranceSpecial, file 0x94FC0. At tick N (dropT=N
+            // after the increment) the exe counter is N-1, so the step is table[(N-1)/2] = (N-1)/2+1.
+            dropZ -= CGFloat(min(dropHalf ? (dropT - 1) / 2 + 1 : dropT, 35)); invuln = max(invuln, 2)
+            if dropZ <= 0 {
+                dropZ = 0; dropT = -1; invuln = max(invuln, 200)   // landing: +0x13e = 0xc8 = the invincibility/blink timer (process 0x5e063: decremented per tick, blink every 4)
+                if dropHalf { dropHalf = false; GameLog.log("ENTRY landed stage=\(stage) invuln=200"); startDialog() }   // landing quake (EffectQuake ctor, file 0x58C70) not ported — no quake infra in the port
+                else { GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") }
+            }
+        }
         if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
-        stepEnemies()
+        if !(dropT >= 0 && dropHalf) { stepEnemies() }   // v4.147: the boss holds its spawn pose until the entry drop lands (exe: Ocking sits in idle state 0x11 through the dialog; without this it could move/attack during the ~26-tick fall and the v4.140 dialog tail would point at the wrong place)
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
         if inStage, stage == "MAPBOSS3" { stepCoolers(); if px > 1225, !bossWalkDone, !dialogActive { bossWalk = true; bossWalkDone = true } }
@@ -2550,7 +2568,7 @@ final class ArenaScene: SKScene {
         }
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1
-        if dropT >= 0 { player.show(0); return }      // state 0x41 (0x6e961): frame 0 while dropping in
+        if dropT >= 0 { if dropHalf { player.show((character == "FAN" ? 1756 : 1741) + max(dropT - 1, 0) % 9) } else { player.show(0) }; return }      // state 0x42 (0x94FC0): entrance frames 1741+counter%9 (CPU) / 1756+counter%9 (FAN), all present in the LV1..SP sets; state 0x41 (0x6e961): frame 0 while dropping in
         if levelUpT > 0 {       // A_LevelUpStart 0x4b212: player frame = 0x361 + counter (+0x12e, 0..0x99), same numbering in every level set
             player.show(0x361 + min(levelUpT - 1, 0x99)); return
         }
