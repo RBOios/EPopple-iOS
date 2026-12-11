@@ -136,7 +136,8 @@ final class ArenaScene: SKScene {
         var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
         var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
-        var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002)
+        var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002); v4.169: 2 = guard Snow
+        var patrolLo: CGFloat = 0, patrolHi: CGFloat = 0   // v4.170: Trans1 +0xab/+0xaf player-y activation band (map-y); 0/0 = none
         var bState = 1, bTick = 0   // v4.163: Boss1 exe state (+0x42) and its counter (+0x83, or +0x43 in reactions)
         var bHitCount = 0      // Boss1 +0x8b: reactions since the last reset; == 2 (pre-transform) / == 1 (post) arms the state-0x13 counterattack
         var bHitFlag = false   // Boss1 +0x98: set when an attack scan connects, cleared on attack entry
@@ -238,7 +239,16 @@ final class ArenaScene: SKScene {
     private var arenaFloor: SKShapeNode?
     private static let eventGroups = Library.load([String: [EventGroupJSON]].self, "Data/_event_groups.json") ?? [:]
     private var eventDone: [Bool] = []
-    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat, sp: [Int]?, hp: Int?, gem: Int, tag: Int)] = []
+    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat, sp: [Int]?, hp: Int?, gem: Int, tag: Int, patrolLo: CGFloat, patrolHi: CGFloat, respawn: Bool)] = []
+    /// v4.170: Trans1/Condens respawn chain timers. A Trans1 (ctor file 0x46AA0) or Condens
+    /// (ctor file 0xC5130) built with EnemyInfo index 0 creates its own ControlTrans1 /
+    /// ControlCondens at construction with counter 0 (stored at +0x7f, added to the control
+    /// list when the enemy dies/despawns, e.g. Trans1 process file 0x47D4C); the control
+    /// (process files 0x81160 / 0x81530) drops the pang warning at counter 14975 and spawns
+    /// the replacement at counter 15001, which creates the next control — the Motor pattern
+    /// (v4.145), NOT death-triggered. Scripted enemies with a nonzero EnemyInfo index
+    /// (ControlKey1Stage2 pair 6/7, Boss1 pairs) have no self-chain.
+    private var respawnTimers: [(cls: String, x: CGFloat, y: CGFloat, sp: [Int]?, hp: Int?, gem: Int, patrolLo: CGFloat, patrolHi: CGFloat, t: Int)] = []
     /// v4.154: EffectItemPang spawn warnings (exe EffectPang ctor file 0x57870 / process file 0x578B0 /
     /// show file 0x578F0): ITEM17 frame 556 + t/4, alive while t <= 28. ControlTrans1 (process file
     /// 0x81160) creates one at timer 14975, 26 ticks before the Trans1 itself spawns at timer 15001.
@@ -1494,10 +1504,10 @@ final class ArenaScene: SKScene {
             // which are the variant-1 values). The port has no A_UseKey, so — like the elevator above —
             // the pair is armed on pickup instead of on key-use. Their self-respawn chain (each Trans1
             // with EnemyInfo index 0 builds its own ControlTrans1 with timer = variant, added to the
-            // ControlList on death/despawn, e.g. file 0x47D4C) is the generic Trans1 respawn system the
-            // port does not have for any Trans1, so it is not reproduced here either.
+            // ControlList on death/despawn, e.g. file 0x47D4C) is ported in v4.170 (respawnTimers),
+            // as is the 900..1100 player-y patrol band (+0xab/+0xaf).
             for (sx, sy) in [(1082, 1022), (1073, 1006)] as [(CGFloat, CGFloat)] {
-                pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, 2, 0))
+                pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, 2, 0, 900, 1100, true))   // v4.170: patrol band 900..1100, EnemyInfo 0 -> respawn chain
                 let n = ActorNode(set: "ITEM17"); n.show(556)
                 n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
                 addChild(n); pangs.append((n, 0))
@@ -1729,7 +1739,7 @@ final class ArenaScene: SKScene {
         if stage == "MAPSPCL" { specialRoomDone = false; spclDlg1Done = false; spclDlg2Done = false; dlgSeen.remove("MAPSPCL"); dlgSeen.remove("MAPSPCL2"); GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs; dialog replays on re-entry
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
-            eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
+            eventDone = eventDone.map { _ in false }; pending = []; respawnTimers = []; rebuildItems()
             speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
@@ -2103,7 +2113,7 @@ final class ArenaScene: SKScene {
     /// ticks, HP 40). Used by the Boss1 intro end and the state-0x14 transform.
     private func armBoss1TransPair(_ pts: [(CGFloat, CGFloat)], gems: Int) {
         for (sx, sy) in pts {
-            pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, gems, 0))
+            pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, gems, 0, 100, 500, false))   // v4.170: patrol band 100..500, EnemyInfo slot -> no self-chain
             let n = ActorNode(set: "ITEM17"); n.show(556)
             n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
             addChild(n); pangs.append((n, 0))
@@ -3221,6 +3231,13 @@ final class ArenaScene: SKScene {
                 continue
             }
             if enemies[i].kind == "Boss1" { stepBoss1(i, dx: dx, dy: dy); continue }   // v4.163: exe state machine
+            // v4.170: Trans1 patrol band (+0xab/+0xaf, process file 0x47981): while the
+            // player's map-y is outside lo..hi the walk state drops to idle (state 0x1e);
+            // inside, it chases. An attack already running (bs >= 10) finishes.
+            if enemies[i].kind == "Trans1", enemies[i].patrolHi > enemies[i].patrolLo, enemies[i].bs < 10 {
+                let pmy = sceneY(py)
+                if pmy < enemies[i].patrolLo || pmy > enemies[i].patrolHi { enemies[i].node.facingLeft = dx < 0; continue }
+            }
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Piano" { stepPiano(i, dx: dx, dy: dy); continue }
@@ -3307,7 +3324,7 @@ final class ArenaScene: SKScene {
             guard (viewX < 1906 && viewY < 58) || near else { return }
             key1Stage2State = 1
             for (cls, sx, sy, hp) in [("Trans1", 1907, 898, 40), ("Condens", 2022, 898, 32)] as [(String, CGFloat, CGFloat, Int)] {
-                pending.append((26, cls, sx, sceneY(sy), [128, 64], hp, 2, 1))
+                pending.append((26, cls, sx, sceneY(sy), [128, 64], hp, 2, 1, cls == "Trans1" ? 800 : 0, cls == "Trans1" ? 950 : 0, false))   // v4.170: Trans1 patrol band 800..950, EnemyInfo 6/7 -> no self-chain
                 let n = ActorNode(set: "ITEM17"); n.show(556)
                 n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
                 addChild(n); pangs.append((n, 0))
@@ -3316,6 +3333,13 @@ final class ArenaScene: SKScene {
         case 1:
             guard !pending.contains(where: { $0.tag == 1 }), !enemies.contains(where: { $0.tag == 1 && !$0.dead }) else { return }
             key1Stage2State = 2; key1ReleaseT = 60
+            // v4.170: exe arms two counter-0 ControlCondens respawn timers at the ambush
+            // positions (ControlKey1Stage2 process file 0xB6F20); first Condens spawns
+            // 15001 ticks later (pang at 14975), then chains via EnemyInfo 0.
+            for (sx, sy) in [(1907, 898), (2022, 898)] as [(CGFloat, CGFloat)] {
+                respawnTimers.append((cls: "Condens", x: sx, y: sceneY(sy), sp: [128, 64], hp: 32, gem: 2, patrolLo: 0, patrolHi: 0, t: 15001))
+            }
+            GameLog.log("KEY1STAGE2 respawn timers armed pos=(1907,898),(2022,898) spawnIn=15001")
             Sfx.playSound(51)   // exe KeyPlace::process timer==1: playSound(0x33); port byId 51 = KEYCOVER
             GameLog.log("KEY1STAGE2 ambush cleared, KeyPlace release start stage=MAP002")
         case 2:
@@ -3338,7 +3362,7 @@ final class ArenaScene: SKScene {
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
                 guard near else { continue }
                 eventDone[gi] = true
-                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0)) }
+                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0, 0, 0, false)) }
             }
         }
         for i in pangs.indices { pangs[i].t += 1; pangs[i].node.show(556 + pangs[i].t / 4) }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0)
@@ -3353,6 +3377,8 @@ final class ArenaScene: SKScene {
             let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
             enemies[enemies.count - 1].gem = p.gem   // v4.154: variant gem override (disk 59 Trans1 pair: 2)
             enemies[enemies.count - 1].tag = p.tag   // v4.156: ControlKey1Stage2 ambush pair marker
+            enemies[enemies.count - 1].patrolLo = p.patrolLo; enemies[enemies.count - 1].patrolHi = p.patrolHi   // v4.170
+            if p.respawn { respawnTimers.append((cls: p.cls, x: p.x, y: p.y, sp: p.sp, hp: p.hp, gem: p.gem, patrolLo: p.patrolLo, patrolHi: p.patrolHi, t: 15001)) }   // v4.170: ctor-created control, counter 0
             if p.hp != nil { GameLog.log("PENDING spawn \(p.cls) pos=(\(Int(p.x)),\(Int(sceneY(p.y)))) hp=\(p.hp!) gem=\(p.gem) stage=\(stage)") }
             if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)); enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.145: the event Motor also builds a ControlMotor (counter 0); v4.146: heavy-hit threshold follows the HP variant (spawnHP)
         }
@@ -3372,6 +3398,23 @@ final class ArenaScene: SKScene {
             enemies[enemies.count - 1].s60 = 128; enemies[enemies.count - 1].s64 = 64   // Motor ctor hardcodes +0x60=128, +0x64=64
             GameLog.log("MOTOR respawn stage=\(stage) pos=(\(Int(m.x)),\(Int(m.y))) hp=147")
         }
+        // v4.170: Trans1/Condens respawn chain (see respawnTimers). Pang warning 26 ticks
+        // before the replacement (counter 14975 -> 15001), same pending machinery.
+        for i in respawnTimers.indices {
+            respawnTimers[i].t -= 1
+            let r = respawnTimers[i]
+            if r.t == 26 {
+                let n = ActorNode(set: "ITEM17"); n.show(556)
+                n.position = CGPoint(x: r.x, y: r.y); n.zPosition = 2000 - r.y
+                addChild(n); pangs.append((n, 0))
+                GameLog.log("RESPAWN pang \(r.cls) pos=(\(Int(r.x)),\(Int(sceneY(r.y)))) stage=\(stage)")
+            }
+            if r.t <= 0 {
+                pending.append((1, r.cls, r.x, r.y, r.sp, r.hp, r.gem, 0, r.patrolLo, r.patrolHi, true))
+                GameLog.log("RESPAWN \(r.cls) pos=(\(Int(r.x)),\(Int(sceneY(r.y)))) hp=\(r.hp ?? -1) gem=\(r.gem) stage=\(stage)")
+            }
+        }
+        respawnTimers.removeAll { $0.t <= 0 }
         for i in stageSpawns.indices where !stageSpawns[i].done {
             let s = stageSpawns[i]
             guard abs(s.x - px) < 300, abs(s.y - py) < 200, let k = cfg.enemies[s.cls] else { continue }
