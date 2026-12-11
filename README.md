@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.184)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.185)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.185은 아직 빌드·테스트 전입니다. 변경분: 대사 종료 프롬프트와 MAPOCK 카메라 잠금 (원작 TalkBox 기준 타이핑이 끝나면 ITEM17 스프라이트 612/613이 20틱 주기로 번갈아 표시, 기존 알파 깜빡임 제거; 최종보스 스테이지는 원작대로 카메라가 뷰 (64,16)에 고정). TelephoneCard 0x36은 원작에서 생성 경로가 없는 미사용 콘텐츠로, Player +0x36은 현재 체력(에너지) 값으로 확인해 문서에 기록.
 v4.184은 아직 빌드·테스트 전입니다. 변경분: 일반 스테이지 Trans1/Condens 리스폰 체인 연결 (원작 EnemyInfo 인덱스 해독 — createObjects가 만드는 개체는 전부 인덱스 0이라 자기 리스폰 컨트롤을 만들고, 이벤트 그룹은 Control1Stage1 Trans1과 Control1Stage2 Condens 쌍만 인덱스 0; 등장 후 약 15001틱에 팡 경고와 함께 교체 개체 등장).
 v4.183은 아직 빌드·테스트 전입니다. 변경분: 스테이지 이벤트 전수 감사와 컨베이어 벨트 연결 (원작 getAttrConvey/changeAttrConvey 기준 — MAP000/001/002 대각 벨트와 MAP003 가로 벨트 위에서 플레이어·Chip·종이조각이 벨트 방향으로 밀림; 감사 결과 미포팅 이벤트 목록은 docs/ARENA.md v4.183 항목 참조, 가장 큰 것은 MAP003EV 이벤트 스테이지 전체).
 v4.182은 아직 빌드·테스트 전입니다. 변경분: Boss1 낙하 상태와 Motor/Boss1 이동 게이트 연결 (원작 MovZEnemyFALL 표 기준 가속 낙하, 착지 카운터 14 미만이면 EffectQuake 타입 2·이상이면 Badak 3 후 공격 재개; Motor와 Boss1은 원작 canMove 규칙대로 구덩이 가장자리·높은 단차 앞에서 멈추고 bridgeGap으로 건너지 않음 — MAPBOSS1은 평지라 평소 플레이 영향 없음).

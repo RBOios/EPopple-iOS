@@ -2782,13 +2782,15 @@ final class ArenaScene: SKScene {
         "MAP007_OPEN4": ("TALK7X", [DLine(x: 93, y: 120, a: 886, b: 906, sp: 5), DLine(x: 93, y: 120, a: 908, b: 924, sp: 5), DLine(x: 146, y: 158, a: 926, b: 930, sp: 5), DLine(x: 93, y: 120, a: 932, b: 951, sp: 5), DLine(x: 93, y: 120, a: 953, b: 971, sp: 5), DLine(x: 93, y: 120, a: 973, b: 987, sp: 5)])]
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
     private var dlgNode: ActorNode?
+    private var dlgPrompt: SKSpriteNode?   // v4.185: TalkBox end-of-line prompt (ITEM17.PSP sprites 612/613)
+    private var dlgDoneT = 0
     private var dlgSeen: Set<String> = []
     /// Stage picked from the UI menu = fresh start: dialogs may play again, no gate arrival.
     func pickStage(_ v: String) { dlgSeen.removeAll(); arrivedFromCode = 0; stage = v; logSession("pick \(v.isEmpty ? "flat" : v)") }
     private static let lateDialogs: Set<String> = ["MAPBOSS3", "MAP007", "MAP001", "MAP002", "MAP004"]   // started by position (Control2Boss3: camera x > 1200, players walk to x 1502), not on arrival
     private var dialogActive: Bool { dlgIdx >= 0 }
     private func startDialog(_ key: String? = nil, force: Bool = false) {
-        dlgNode?.removeFromParent(); dlgNode = nil; dlgIdx = -1
+        dlgNode?.removeFromParent(); dlgNode = nil; dlgPrompt?.removeFromParent(); dlgPrompt = nil; dlgIdx = -1
         let k = key ?? stage
         if key == nil && Self.lateDialogs.contains(k) { return }
         if force { dlgSeen.remove(k) }   // v4.177: Speaker dialogs are repeatable (PASSWD reminder)
@@ -2798,6 +2800,7 @@ final class ArenaScene: SKScene {
     }
     private func showDialogLine() {
         dlgNode?.removeFromParent(); dlgNode = nil
+        dlgPrompt?.removeFromParent(); dlgPrompt = nil; dlgDoneT = 0
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
         boss1DialogPose()   // v4.167: BossStage1Control boss-pose choreography for this line
         motorBossDialogPose()   // v4.171: ControlMotorBoss boss-pose choreography for this line
@@ -2808,12 +2811,31 @@ final class ArenaScene: SKScene {
         // fraction as DOS. (The bubble sprites themselves stay native-size.)
         n.position = CGPoint(x: (l.x - 160) * 1.5, y: (100 - l.y) * 1.35)
         cam.addChild(n); dlgNode = n; dlgT = 0
+        // v4.185: TalkBox::show (file 0x80CD0) draws the end-of-line prompt once typing
+        // finishes: counter % 20 < 7 -> ITEM17.PSP sprite 612 at screen (150,150), else
+        // sprite 613 at (143,148) (putFixedSprite file 0x37BD0, slot 4 = ITEM17.PSP,
+        // loadSprite(0x5A, 4)); the counter (TalkBox +0x1e) starts at typing completion
+        // (process file 0x80C57). Same centre scaling as the bubble; hidden until done.
+        if let (tex, sz) = Library.partTexture(set: "ITEM17", index: 612) {
+            let p = SKSpriteNode(texture: tex, size: sz)
+            p.anchorPoint = CGPoint(x: 0, y: 1); p.zPosition = 7001; p.isHidden = true
+            cam.addChild(p); dlgPrompt = p
+        }
     }
     private func stepDialog() {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count, let n = dlgNode else { dlgIdx = -1; return }
         let l = d.lines[dlgIdx]
         n.show(min(l.b, l.a + dlgT / l.sp))
-        n.alpha = (l.a + dlgT / l.sp >= l.b && (dlgT / 10) % 2 == 1) ? 0.75 : 1   // blink while waiting for the button
+        if l.a + dlgT / l.sp >= l.b, let p = dlgPrompt {
+            let first = dlgDoneT % 20 < 7
+            if let (tex, sz) = Library.partTexture(set: "ITEM17", index: first ? 612 : 613) {
+                p.texture = tex; p.size = sz
+            }
+            let sx: CGFloat = first ? 150 : 143, sy: CGFloat = first ? 150 : 148
+            p.position = CGPoint(x: (sx - 160) * 1.5, y: (100 - sy) * 1.35)
+            p.isHidden = false
+            dlgDoneT += 1
+        }
         dlgT += 1
     }
     private func advanceDialog() {
@@ -5813,6 +5835,12 @@ final class ArenaScene: SKScene {
         if inStage {
             if let o = camOverride {   // v4.153: scripted camera (ControlEvent1_2 pans DS:0x5d72/0x5d76); the follow cam resumes when it clears
                 camBase = o; cam.position = CGPoint(x: o.x, y: o.y - quakeShift)
+            } else if stage == "MAPOCK" {
+                // v4.185: processBossOckViewBackXY (file 0x5BC90) locks the DOS view at
+                // (64,16) every tick; centre of the 320x200 view is map (224,116), i.e.
+                // scene (224, mapH-116) = (224,284) on the 496x400 FLOOROCK. The 480x270
+                // viewport then shows ~16 units of dark background left and ~19 on top.
+                camBase = CGPoint(x: 224, y: mapH - 116); cam.position = CGPoint(x: 224, y: mapH - 116 - quakeShift)
             } else {
                 let cx = mapW <= size.width ? mapW / 2 : max(size.width / 2, min(mapW - size.width / 2, px))     // small map (special room 336x240): centred
                 let cy = mapH <= size.height ? mapH / 2 : max(size.height / 2, min(mapH - size.height / 2, py + 40))
