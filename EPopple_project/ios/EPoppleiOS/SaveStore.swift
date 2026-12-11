@@ -150,6 +150,10 @@ struct SaveData: Codable, Equatable {
     /// (423,1328) DS:0x7af2, 3 = MAP002 (1190,1248) DS:0x7b02; inverted,
     /// true = done). Default [] so older saves decode (they replay once).
     var extraCondensersDone: [Int] = []
+    /// v4.200: MAP004 Control10Stage4 statue exploded — exe DS:0x7b4f
+    /// (Stage4SAVE+0x03, cleared file 0xEFE57), inverted here. Default
+    /// false so older saves decode (the statue replays once).
+    var map004Statue10Done: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {

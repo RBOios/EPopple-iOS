@@ -284,6 +284,7 @@ final class ArenaScene: SKScene {
     // stage mode
     private let cam = SKCameraNode()
     private var bg: SKSpriteNode?
+    private var ockBackNode: SKSpriteNode?   // v4.200: MAPOCK parallax back layer (OCKBACK.PCX), behind bg
     private var floorMap: FloorMap?
     private var mapW: CGFloat = 480, mapH: CGFloat = 270
     private var stageSpawns: [(cls: String, x: CGFloat, y: CGFloat, done: Bool, sp: [Int]?, tag: Int)] = []
@@ -658,7 +659,7 @@ final class ArenaScene: SKScene {
     }
 
     private func buildStage() {
-        bg?.removeFromParent(); bg = nil; floorMap = nil; stageSpawns = []
+        bg?.removeFromParent(); bg = nil; ockBackNode?.removeFromParent(); ockBackNode = nil; floorMap = nil; stageSpawns = []
         for e in elevs { e.node?.removeFromParent(); e.actor?.removeFromParent() }; elevs = []
         for s in sunks { s.node?.removeFromParent() }; sunks = []
         for it in items { it.node?.removeFromParent() }; items = []
@@ -718,6 +719,7 @@ final class ArenaScene: SKScene {
         let node = SKSpriteNode(texture: img)
         node.anchorPoint = .zero; node.size = CGSize(width: mapW, height: mapH)
         node.zPosition = -100; addChild(node); bg = node
+        if stage == "MAPOCK" { buildOckBack() }   // v4.200: BadakControl parallax layer behind the tile border
         arenaFloor?.isHidden = true
         let kinds = Set(cfg?.enemies.keys.map { $0 } ?? [])
         eventDone = Array(repeating: false, count: Self.eventGroups[stage]?.count ?? 0)
@@ -741,7 +743,7 @@ final class ArenaScene: SKScene {
                 if s.ev == true { return false }
                 return !(s.cls == "Diod" && !arenaDone)
             }
-            .map { (cls: $0.cls == "ControlSummonBoltCommander" ? "Bolt1" : $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: $0.ev == true ? 3 : 0) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain); v4.198: ControlSummonBoltCommander (ctor file 0xBDDB0) builds its Bolt1 at the spawn point
+            .map { (cls: $0.cls == "ControlSummonBoltCommander" ? "Bolt1" : $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: stage == "MAP004" && !map004Statue10Done && $0.cls == "Stander1" && $0.x == 708 && $0.y == 2305 ? 16 : ($0.ev == true ? 3 : 0)) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain); v4.198: ControlSummonBoltCommander (ctor file 0xBDDB0) builds its Bolt1 at the spawn point; v4.200: tag 16 = Control10Stage4's Stander1 (EnemyInfo 20), its death activates the statue
         // v4.169: Stage6Control3 guard Snow x7 (ctor file 0x11F990) — created with SnowBomb1
         // while DS:0x7baa is pending, so absent on a MAP006 entry after completion. Snow ctor
         // (file 0x113190): HP 86, gems 3, speeds (+0x60/+0x64) and facing (+0x14) per guard,
@@ -2788,14 +2790,70 @@ final class ArenaScene: SKScene {
     // MARK: v4.198 small leftovers sweep
     //
     // BadakControl (ctor file 0x13C940, process file 0x13C9A0, only caller
-    // playBossOckStage call file 0x138F22): NOT ported. It drifts a fixed-point
-    // point (init 204,180) toward BossOckPTR (DS:0x8d34) at <=0.094 px/tick
-    // (XInc/YInc DS:0x5d1c/0x5d38 = [-3..3], velocity table[counter/5]*8) and
-    // writes DS:0x5d7a = x%320+16, DS:0x5d7e = y%200 — the parallax
-    // background-layer scroll (BackX/BackY; initViewPlayerBossOck file
-    // 0x5B4D0 sets view (64,16), back (220,180)). The port has one composite
-    // stage image and a locked MAPOCK camera (v4.185), no separate back
-    // layer; shifting the composite would move the painted floor too.
+    // playBossOckStage call file 0x138F22) — ported v4.200. It drifts a
+    // fixed-point point (init (204,180)<<8, counters init 15, range 0..34)
+    // toward BossOckPTR (DS:0x8d34) at <=0.094 px/tick (XInc/YInc
+    // DS:0x5d1c/0x5d38 = [-3..3], velocity table[counter/5]*8) and writes
+    // BackX DS:0x5d7a = x%320+16, BackY DS:0x5d7e = y%200.
+    // The layer it scrolls is NOT a PSP set: loadBossOckStage (file
+    // 0x138770) loadPCX(48) (call file 0x1387D7) loads OCKBACK.PCX
+    // (da1[48], 656x400, palette MAPOCK.PAL da1[5]) into the back-scroll
+    // buffer DS:0x5d8e (loadPCX file 0x39F50). The tile renderer (setView,
+    // file 0x140BB0, installed as setViewPTR by setScreenSize file
+    // 0x3D140) copies tile-0 cells and masked-tile transparent pixels from
+    // that buffer at (BackX,BackY) with stride 656, under the tile layer
+    // (loadTile(42) = MAPOCK.PTL da5[42], loadMap(26) = MAPOCK.DAT da5[26]:
+    // 31x25 tiles, interior all tile 0, masked border tiles 0x8001..0x8008).
+    // initViewPlayerBossOck (file 0x5B4D0) sets view (64,16), back
+    // (220,180); processBossOckViewBackXY (file 0x5BC90) locks only the
+    // view, so BackX/BackY are BadakControl's alone on MAPOCK. The 320x200
+    // window at (BackX,BackY) always fits the 656x400 image (BackX<=335,
+    // BackY<=199) and the pattern is near-periodic at 320x200, so the
+    // x%320 / y%200 wrap is near-seamless by design.
+    // Port: Stages/MAPOCK.png turned out to be only the tile border frame
+    // (496x400, 1788 opaque px of one colour, interior transparent), so
+    // OCKBACK (tools/export_ockback.py, game2.pack) goes behind it as its
+    // own node; the locked camera (v4.185) is unchanged. Screen pixel
+    // (sx,sy) of the DOS view shows back (BackX+sx, BackY+sy) and map
+    // (64+sx, 16+sy), so the node origin in map coords is (64-BackX,
+    // 16-BackY). Deviation: SD texture also under the HD border (no HD
+    // OCKBACK), and the port viewport's extra margin shows the layer
+    // where DOS showed nothing (map x<64 / y<16).
+    private var badakX = 204 << 8, badakY = 180 << 8   // BadakControl +0x28/+0x2c fixed point
+    private var badakCX = 15, badakCY = 15             // +0x10/+0x14 counters, 0..34
+    private var ockBackX = 220, ockBackY = 180         // DS:0x5d7a/0x5d7e
+    private func buildOckBack() {
+        guard let d = Library.data("Stages/OCKBACK.png"), let ui = UIImage(data: d) else {
+            GameLog.log("RES OCKBACK missing stage=MAPOCK", key: "ockback"); return
+        }
+        let tex = SKTexture(image: ui); tex.filteringMode = .nearest
+        let n = SKSpriteNode(texture: tex)
+        n.anchorPoint = .zero; n.size = CGSize(width: 656, height: 400)
+        n.zPosition = -101; addChild(n); ockBackNode = n
+        layoutOckBack()
+        GameLog.log("OCKBACK layer built stage=MAPOCK back=(\(ockBackX),\(ockBackY))")
+    }
+    private func layoutOckBack() {
+        // map origin (64-BackX, 16-BackY); scene y is up, node anchor bottom-left
+        ockBackNode?.position = CGPoint(x: 64 - ockBackX, y: mapH - 416 + CGFloat(ockBackY))
+    }
+    private func resetOckBack() {
+        badakX = 204 << 8; badakY = 180 << 8; badakCX = 15; badakCY = 15
+        ockBackX = 220; ockBackY = 180; layoutOckBack()
+    }
+    private func stepOckBack() {
+        guard stage == "MAPOCK", ockBackNode != nil else { return }
+        let boss = enemies.first { $0.kind == "Ocking2" }
+        let bx = boss.map { Int($0.x) } ?? 323, by = boss.map { Int(sceneY($0.y)) } ?? 169
+        badakCX = badakX >> 8 > bx ? max(0, badakCX - 1) : min(34, badakCX + 1)
+        badakCY = badakY >> 8 > by ? max(0, badakCY - 1) : min(34, badakCY + 1)
+        let tab = [-3, -2, -1, 0, 1, 2, 3]   // XInc/YInc
+        badakX = max(0, badakX + tab[badakCX / 5] * 8)
+        badakY = max(0, badakY + tab[badakCY / 5] * 8)
+        ockBackX = (badakX >> 8) % 320 + 16
+        ockBackY = (badakY >> 8) % 200
+        layoutOckBack()
+    }
     //
     // BossEndControl (ctor file 0xABF10, process file 0xABBE0): no direct
     // ctor caller — Boss1::process builds it inline (vtable store file
@@ -3609,6 +3667,25 @@ final class ArenaScene: SKScene {
     private var hq4T = 0
     private var hq4FightSpawned = false
     private var statueNode: ActorNode?
+    // v4.200: Control10Stage4 (ctor file 0xEFDA0, process file 0xEFE30,
+    // only caller createObjects4 call file 0xEA0C2 while DS:0x7b4f ==
+    // Stage4SAVE+0x03 is 1; else branch file 0xEA0D5 spawns the same
+    // Stander1 plain). The ctor spawns Stander1(708,2305, EnemyInfo 20)
+    // and Statue(768,2264,drawY 2270,frame 13,item 12,count 1,flip 1)
+    // (Statue ctor file 0x5C060: +0x1e drawY, +0x15 frame, +0x23 item,
+    // +0x24 count, +0x14 flip; show file 0x5C590 showFlipBackFrame).
+    // Process: while EnemyInfo[20] is live return 1; once it clears,
+    // statue +0x22 = 1 (activate), DS:0x7b4f = 0, delete. The statue then
+    // explodes (process file 0x5C120, counters 0/10/16/20/22/25, done past
+    // 30) and createItem(768,2264,12,1) = ItemEnergy2 x1 (createItem file
+    // 0x5BCB0, type 0x0c branch call file 0x5BD0E). NOT data-only — the
+    // Stander1 was already in _spawns.json, the statue/item were missing.
+    // Port: the Stander1 keeps its proximity spawn, tagged 16 while
+    // pending; statue node + blocked cells like the Control9 statue.
+    private var map004Statue10Done = false   // persisted (SaveData.map004Statue10Done): DS:0x7b4f clear
+    private var statue10Node: ActorNode?
+    private var statue10Phase = -1   // -1 inactive/done, 0 armed (Stander1 alive), 1 exploding
+    private var statue10T = 0
 
     /// The event HQ at its ctor spot/pose (the plain proximity spawn is suppressed in buildStage).
     private func spawnMap004HQ() {
@@ -3823,6 +3900,48 @@ final class ArenaScene: SKScene {
                 onStatus?("Statue destroyed")
             }
             return false
+        }
+    }
+
+    /// v4.200: Control10Stage4 statue (768,2264), BACKST4 frame 13 flipped,
+    /// drawn at the exe drawY 2270; blocked cells via applyOverrides.
+    private func createStatue10() {
+        guard statue10Node == nil else { return }
+        let n = ActorNode(set: "BACKST4"); n.show(13); n.facingLeft = true
+        n.position = CGPoint(x: 768, y: sceneY(2270)); n.zPosition = 2000 - sceneY(2264)
+        addChild(n); statue10Node = n
+        applyOverrides()
+        GameLog.log("MAP004 Control10 statue created stage=MAP004")
+    }
+
+    /// v4.200: Control10Stage4 process (file 0xEFE30) + Statue explosion
+    /// (file 0x5C120). Runs alongside the world like the other MAP004
+    /// controls; the Stander1 spawn itself is the tagged stage spawn.
+    private func stepStatue10() {
+        guard stage == "MAP004", statue10Phase >= 0 else { return }
+        if statue10Phase == 0 {
+            let standerSpawned = stageSpawns.contains { $0.tag == 16 && $0.done }
+            let standerAlive = enemies.contains { $0.tag == 16 && !$0.dead }
+            if standerSpawned && !standerAlive {
+                if !map004Statue10Done { map004Statue10Done = true; autoSave() }   // DS:0x7b4f cleared (file 0xEFE57)
+                statue10Phase = 1; statue10T = 0
+                GameLog.log("MAP004 Control10 stander down, statue explodes stage=MAP004")
+            }
+            return
+        }
+        if [0, 10, 16, 20, 22, 25].contains(statue10T) {
+            Sfx.playSound(41)   // ENEMYDIE (playSoundStereo 41)
+            let offs: [(CGFloat, CGFloat)] = [(0, 0), (-14, -30), (14, -46), (-8, -62), (10, -20), (0, -52)]
+            let o = offs[[0, 10, 16, 20, 22, 25].firstIndex(of: statue10T) ?? 0]
+            playMotorDieEffect(at: CGPoint(x: 768 + o.0, y: sceneY(2264) + 30 - o.1))
+        }
+        statue10T += 1
+        if statue10T > 30 {
+            statue10Node?.removeFromParent(); statue10Node = nil
+            applyOverrides()   // floor cells restored (ground + high bit)
+            dropItem("ItemEnergy2", n: 1, x: 768, y: sceneY(2264))   // createItem(768,2264,12,1)
+            statue10Phase = -1; statue10T = 0
+            GameLog.log("MAP004 Control10 statue gone, ItemEnergy2 dropped stage=MAP004")
         }
     }
 
@@ -4950,7 +5069,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
-        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false; bossTalkNode?.removeFromParent(); bossTalkNode = nil; bossTalkT = -1   // v4.167: cancel a Boss1 transform TalkBox
         // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
         // cutscene replays on stage re-entry; a reset cancels any run in progress and removes its Backobjs.
@@ -4973,6 +5092,7 @@ final class ArenaScene: SKScene {
         // while their Stage4SAVE bytes are pending; a reset cancels any run.
         // The event HQ/statue themselves are (re)created below, after enemies=[].
         statueNode?.removeFromParent(); statueNode = nil
+        statue10Node?.removeFromParent(); statue10Node = nil; statue10Phase = stage == "MAP004" && !map004Statue10Done ? 0 : -1; statue10T = 0   // v4.200: Control10Stage4 recreated per MAP004 load while DS:0x7b4f pending
         hq4Phase = stage == "MAP004" && map004HQStage < 2 ? 0 : -1; hq4T = 0; hq4FightSpawned = false
         ev3Phase = stage == "MAP000" ? 0 : -1; ev3T = 0; ev3Spawned = false   // v4.193: a reset cancels any Event3 run and re-arms
         ev4Phase = stage == "MAP000" && !map000Ev4Done ? (map000CondenserDone ? 1 : 0) : -1; ev4T = 0; condenserHP = 50
@@ -5014,6 +5134,7 @@ final class ArenaScene: SKScene {
         enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0; bossBarT = 0
         if stage == "MAP004" {   // v4.191: ctor-time actors (Control8's posed HQ / Control9's statue)
             if map004HQStage == 0 { spawnMap004HQ() } else if map004HQStage == 1 { createStatue(pang: false) }
+            if !map004Statue10Done { createStatue10() }   // v4.200: Control10 ctor-time statue
             applyOverrides()
         }
         if stage == "MAP000" {   // v4.193: ExpCondenser ctor-time actor (ControlEvent4 / createObjects0 else branch)
@@ -5110,7 +5231,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted())   // v4.198
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done)   // v4.200
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -5142,6 +5263,7 @@ final class ArenaScene: SKScene {
         map001OldStage = s.map001OldStage   // v4.196: before buildStage — KeyOldman/SpecialKey/Jail gating reads it
         map006PunchDone = s.map006PunchDone; map006BonusDone = s.map006BonusDone; map006Rock280Done = s.map006Rock280Done; map006Rock264Done = s.map006Rock264Done   // v4.197: before buildStage — Stage6Control1/5 arming + gate-rock spawns read them
         extraCondensersDone = Set(s.extraCondensersDone)   // v4.198: before buildStage/reset — remnant drawing reads it
+        map004Statue10Done = s.map004Statue10Done   // v4.200: before buildStage — Stander1 tag + statue gating read it
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -5177,6 +5299,7 @@ final class ArenaScene: SKScene {
         map001OldStage = 0   // v4.196
         map006PunchDone = false; map006BonusDone = false; map006Rock280Done = false; map006Rock264Done = false   // v4.197
         extraCondensersDone = []   // v4.198
+        map004Statue10Done = false   // v4.200
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -6097,6 +6220,7 @@ final class ArenaScene: SKScene {
     private func step() {
         stepQuake()   // v4.151: the quake is a screen effect
         stepBadak()   // v4.165: Boss1 floor ripple
+        stepOckBack()   // v4.200: BadakControl parallax drift (control-list actor, runs through the dialog)
         updateBossBar()   // v4.174: boss show draws the bar every tick, dialogs included
         if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
@@ -6108,6 +6232,7 @@ final class ArenaScene: SKScene {
         if stepMap001Events() { refreshPlayer(); return }   // v4.196: MAP001 old-man cutscene freezes; actors animate alongside otherwise
         stepCaveCollapse()   // v4.192: ControlCaveStage4 is a control-list actor — it runs even while the MAP004 HQ cutscene freezes the world
         stepMap004Controls()   // v4.195: Control1~5 + ControlMist run alongside (control-list actors, no freeze)
+        stepStatue10()   // v4.200: Control10Stage4 statue activation/explosion
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
@@ -6362,6 +6487,7 @@ final class ArenaScene: SKScene {
             + glassOverrides()   // v4.186: CtrRoom_St3 changeGlassFloor (file 0xF5650) 32x24 blocks at height 600
             + (stage == "MAP002" && !arenaDone && arenaPhase == 0 ? Self.arenaSealCells.map { (x0: $0.0, y0: $0.1, x1: $0.0 + 8, y1: $0.1 + 8, h: 999, mask: false) } : [])   // v4.190: ControlStage2Event3 ctor seals the SW diagonal (changeBlockZHeight 999, file 0xBB720); trigger unseals to the baked 803
             + (stage == "MAP004" && statueNode != nil ? [(x0: 744, y0: 872, x1: 792, y1: 888, h: 999, mask: false)] : [])   // v4.191: Statue ctor blocked cells (6 wide from x-24, rows y/8..y/8+1, ground+62 high-bit; 999 = unwalkable here), restored after the explosion
+            + (stage == "MAP004" && statue10Node != nil ? [(x0: 744, y0: 2264, x1: 792, y1: 2280, h: 999, mask: false)] : [])   // v4.200: Control10 Statue blocked cells, same ctor rule at (768,2264)
             + map002Overrides()   // v4.194: Event4 platform/middle strip + Event5 bridge band heights
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
