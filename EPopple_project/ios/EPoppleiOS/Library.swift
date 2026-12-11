@@ -299,7 +299,7 @@ struct SunkJSON: Codable { let x: Int; let y: Int; let lo: Int; let hi: Int; let
 struct GateJSON: Codable { let x: Int; let y: Int; let codes: [Int]; let start: Int; let face: Int }
 
 struct EventGroupJSON: Codable {
-    struct Spawn: Codable { let cls: String; let x: Int; let y: Int; let delay: Int }
+    struct Spawn: Codable { let cls: String; let x: Int; let y: Int; let delay: Int; let sp: [Int]? }
     let ev: String
     // "conds" (camera-origin comparisons) exist in the JSON but their direction is unreliable; not decoded.
     let spawns: [Spawn]

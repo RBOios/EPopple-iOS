@@ -196,7 +196,14 @@ final class ArenaScene: SKScene {
     private var arenaFloor: SKShapeNode?
     private static let eventGroups = Library.load([String: [EventGroupJSON]].self, "Data/_event_groups.json") ?? [:]
     private var eventDone: [Bool] = []
-    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat)] = []
+    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat, sp: [Int]?)] = []
+    /// v4.145: Motor respawn timers (ControlMotor, process file 0x81720). Every Motor built with index 0
+    /// (all stage-load Motors) creates a ControlMotor at construction with counter 0; it spawns a
+    /// replacement Motor (variant 0, HP 147) at the same spot when the counter passes 15000, then deletes
+    /// itself, and the replacement creates its own ControlMotor, so the chain repeats. The respawn is NOT
+    /// on death — the counter runs from construction regardless of whether the Motor lives or dies.
+    /// One timer per stage-load Motor, restarted in reset(); event-group Motors add theirs when they spawn.
+    private var motorTimers: [(x: CGFloat, y: CGFloat, t: Int)] = []
     // pickups: ItemEnergy1/2/3 heal 25/100/50 % of max HP (process code: maxHP*pct/100 added to HP)
     private static let energyPct = ["ItemEnergy1": 25, "ItemEnergy2": 100, "ItemEnergy3": 50]
     // ItemPowerGlove1 -> inventory type 0x22 (power glove), ItemGod -> status object, +0x13e = 0x4b0 (1200 ticks) on the player
@@ -1172,6 +1179,7 @@ final class ArenaScene: SKScene {
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
+            motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
         } else { px = 120; py = 110 }
         spawnPoint = CGPoint(x: px, y: py)
@@ -1746,7 +1754,7 @@ final class ArenaScene: SKScene {
         let mv = PlayerMove.all[m]
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
-        for i in enemies.indices where !enemies[i].dead && !hitThisAttack.contains(enemies[i].id) {
+        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -1887,7 +1895,7 @@ final class ArenaScene: SKScene {
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
                 guard near else { continue }
                 eventDone[gi] = true
-                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)))) }
+                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp)) }
             }
         }
         for i in pending.indices { pending[i].t -= 1 }
@@ -1897,9 +1905,25 @@ final class ArenaScene: SKScene {
             addChild(node)
             nextID += 1
             enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
-            let sv = speeds(p.cls, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)) }   // v4.145: the event Motor also builds a ControlMotor (counter 0)
         }
         pending.removeAll { $0.t <= 0 }
+        // v4.145: Motor respawn timers (see motorTimers). The replacement is always variant 0 (HP 147):
+        // the Motor-ctor-created ControlMotor passes variant byte 0, even for the MAP004 Motor.
+        for i in motorTimers.indices {
+            motorTimers[i].t -= 1
+            guard motorTimers[i].t <= 0 else { continue }
+            motorTimers[i].t = 15001
+            let m = motorTimers[i]
+            guard let k = cfg.enemies["Motor"], walkable(m.x, m.y) else { continue }
+            let node = ActorNode(set: k.set)
+            addChild(node)
+            nextID += 1
+            enemies.append(Enemy(id: nextID, kind: "Motor", node: node, state: Combat.State(hp: 147), x: m.x, y: m.y, strong: false))
+            enemies[enemies.count - 1].s60 = 128; enemies[enemies.count - 1].s64 = 64   // Motor ctor hardcodes +0x60=128, +0x64=64
+            GameLog.log("MOTOR respawn stage=\(stage) pos=(\(Int(m.x)),\(Int(m.y))) hp=147")
+        }
         for i in stageSpawns.indices where !stageSpawns[i].done {
             let s = stageSpawns[i]
             guard abs(s.x - px) < 300, abs(s.y - py) < 200, let k = cfg.enemies[s.cls] else { continue }
@@ -2051,9 +2075,36 @@ final class ArenaScene: SKScene {
     /// States 1/2/0x1E are stationary waits (frames from the ActEnemy tables in docs/analysis/tables_by_class.json,
     /// all identity tables, so frame = base + t: STAND 0..97, STAND2 240..279, SHIELD1 140..236). The +0x35=4 states
     /// (0x0A..0x0F) are hit-reaction animations the player cannot reach, so they are not implemented. State 0x19 is the
-    /// shield the player triggers by hitting HQ (see applyPlayerHits). State 0x22 (runaway) has an unknown trigger.
+    /// shield the player triggers by hitting HQ (see applyPlayerHits).
+    /// v4.145: state 0x22 (runaway) — trigger is the scripted ControlEvent1_2 (process file 0xB37F0), NOT an
+    /// HP/distance/timer condition on HQ itself. Its step 1 waits for a grounded player inside the MAP000 rect
+    /// x 2607..3200, y 1090..1200 (ctor file 0xB3780); after the scripted sequence its step-4 sub-step 2 sets
+    /// HighQualityPTR (the MAP000 HQ) to state 0x22, t=0 (file 0xB3E6A). The port has no cutscene system, so the
+    /// rect check alone sends HQ to 0x22 (no camera pan, no dialog). The MAP004 HQ has no such event and keeps fighting.
+    /// In 0x22 HQ is unhittable (+0x35=0), plays the run frames below, and despawns at t==130 (file 0x50CFA:
+    /// HighQualityPTR and the 0x7d34 table slot are cleared; no gems drop). Run frames are the word table at
+    /// DS 0x2836 (file 0x152E36), indexed by t % 132.
+    private static let hqRunFrames: [Int] = [
+        280, 281, 282, 283, 284, 285, 286, 287, 288, 288, 289, 289,
+        290, 290, 291, 291, 292, 292, 293, 293, 294, 294, 295, 295,
+        296, 296, 297, 297, 298, 298, 299, 299, 300, 300, 301, 301,
+        302, 302, 303, 303, 304, 304, 305, 305, 306, 306, 307, 307,
+        308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319,
+        320, 320, 320, 320, 320, 320, 320, 320, 321, 321, 322, 322,
+        323, 323, 324, 324, 325, 325, 326, 327, 328, 329, 330, 331,
+        332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343,
+        343, 343, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352,
+        353, 354, 355, 355, 355, 356, 357, 358, 359, 360, 361, 362,
+        363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374,
+    ]
     private func stepHighQuality(_ i: Int, dx: CGFloat, dy: CGFloat) {
         if enemies[i].bs == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+        // v4.145: ControlEvent1_2 trigger rect (MAP000 only, grounded player inside x 2607..3200, y 1090..1200).
+        if stage == "MAP000" && enemies[i].bs != 0x22 && jumpT < 0 && fallT < 0 && pz == 0
+            && px > 2607 && px < 3200 && py > sceneY(1200) && py < sceneY(1090) {
+            enemies[i].bs = 0x22; enemies[i].bt = 0
+            GameLog.log("HQ runaway stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
+        }
         enemies[i].node.facingLeft = dx < 0
         let near = abs(dx) < 65 && abs(dy) < 20
         switch enemies[i].bs {
@@ -2083,6 +2134,13 @@ final class ArenaScene: SKScene {
             enemies[i].bt += 1
             enemies[i].fr = 140 + enemies[i].bt
             if enemies[i].bt > 95 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        case 0x22:
+            // v4.145: runaway (see header comment). Unhittable (applyPlayerHits skips bs 0x22); the run
+            // frames come from the exe table; at t==130 HQ despawns with no gems and no death sound.
+            enemies[i].bt += 1
+            let t = enemies[i].bt
+            if t <= 131 { enemies[i].fr = Self.hqRunFrames[t % Self.hqRunFrames.count] }
+            if t >= 130 { enemies[i].dead = true; enemies[i].dying = 0 }
         default:
             enemies[i].bs = 0x1E; enemies[i].bt = 0
         }

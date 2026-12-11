@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.144)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.145)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.145는 아직 빌드·테스트 전입니다. 변경분: 적 AI 미확인 3건 해결 — 피아노 이벤트 그룹 속도 연결 (MAP007 파도 피아노 3대 (60,40)/(80,30)/(70,30), 원작 ControlPianoKeyboard 기준; 기존에는 (64,40) 폴백으로 잘못 움직였음), HighQuality 도주(0x22) 연결 (MAP000에서 플레이어가 직사각형 x 2607..3200, y 1090..1200에 들어서면 원작 런 프레임 280..374로 도주 후 130틱에 사라짐; MAP004 HQ는 그대로 싸움), Motor 리스폰 연결 (죽어서가 아니라 생성 후 15001틱 뒤 같은 자리에 HP 147 Motor 재생성, 반복; +0xb7은 setAttacked 피해량 임계값 10/11).
 v4.144는 아직 빌드·테스트 전입니다. 변경분: MAP002/MAP003 KeyDisk 퀘스트 연결 (디스크 59/60/61/62/63, 원작 createObjects/KeyProcess 기준; 디스크 61은 화살표·엘리베이터 없음, 디스크 62/63은 화살표만 있음; 디스크 64는 스테이지 시작 스폰이 없어 미포팅).
 v4.143은 아직 빌드·테스트 전입니다. 변경분: ItemDrinkHot 프레임 수정 (원작 ctor 기준 78, ITEM17 프레임 78이 뜨거운 음료) + MAP001 KeyDisk 퀘스트 연결 (디스크 55/56 줍기 → 화살표 표시 → 해당 엘리베이터 움직이기 시작; 화살표는 원작 ITEM17 삼각형 4개, 엘리베이터는 디스크 줍기 전에는 정지).
 v4.142는 아직 빌드·테스트 전입니다. 변경분: 스페셜 룸 대사 연결 (원작 TALKSPX/FNTSPX에서 대사 7쪽 추출·렌더링해 확인, 레벨업 전 5쪽 + 레벨업 후 2쪽, ATTACK으로 넘김; game2.pack에 TALKSPX 세트 추가).
