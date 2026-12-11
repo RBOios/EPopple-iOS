@@ -132,7 +132,9 @@ enum Library {
         return Array(Set(files.filter { $0.hasSuffix(".flac") })).sorted()
     }
 
-    /// true = use the 2x Scale2x-upscaled copies under Resources/HD (falls back to the original if missing).
+    /// true = use the upscaled copies under Resources/HD (falls back to the original if missing).
+    /// The HD layer mixes 2x and 4x assets (v4.189), so the scale divisor is derived per asset
+    /// (see hdDivisor) instead of assuming everything is 2x.
     static var hd: Bool = UserDefaults.standard.bool(forKey: "hd") {
         didSet { UserDefaults.standard.set(hd, forKey: "hd") }
     }
@@ -153,10 +155,34 @@ enum Library {
         return t
     }
 
-    /// Texture plus its logical (original-pixel) size. The HD copy is 2x, so its logical size is half.
+    private static var divisorCache: [String: CGFloat] = [:]
+
+    /// Pixel width of a PNG resource from its IHDR header, without decoding the image.
+    private static func pngPixelWidth(_ relPath: String) -> CGFloat? {
+        guard let d = data(relPath), d.count >= 24,
+              d.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) else { return nil }
+        let w = (Int(d[d.startIndex + 16]) << 24) | (Int(d[d.startIndex + 17]) << 16)
+            | (Int(d[d.startIndex + 18]) << 8) | Int(d[d.startIndex + 19])
+        return w > 0 ? CGFloat(w) : nil
+    }
+
+    /// HD scale divisor for an asset: round(hdPixelWidth / sdPixelWidth), so 2x assets divide
+    /// by 2 and 4x assets by 4. Defaults to 2 when the SD counterpart is missing or unreadable.
+    private static func hdDivisor(_ relPath: String, hdWidth: CGFloat) -> CGFloat {
+        if let c = divisorCache[relPath] { return c }
+        var div: CGFloat = 2
+        if let sdWidth = pngPixelWidth(relPath), sdWidth > 0 {
+            div = max(1, (hdWidth / sdWidth).rounded())
+        }
+        divisorCache[relPath] = div
+        return div
+    }
+
+    /// Texture plus its logical (original-pixel) size: the HD copy's pixel size over its scale divisor.
     static func textureWithSize(_ relPath: String) -> (SKTexture, CGSize)? {
         if hd, let t = texture("HD/" + relPath, logMiss: false) {
-            return (t, CGSize(width: t.size().width / 2, height: t.size().height / 2))
+            let div = hdDivisor(relPath, hdWidth: t.size().width)
+            return (t, CGSize(width: t.size().width / div, height: t.size().height / div))
         }
         if hd { GameLog.log("RES HD missing \(relPath) -> SD fallback", key: "hd:\(relPath)") }
         guard let t = texture(relPath) else { return nil }
@@ -270,7 +296,10 @@ enum Library {
 
     /// Full stage image, honoring the HD switch. Returns (image, scale divisor).
     static func stageImage(_ name: String) -> (UIImage, CGFloat)? {
-        if hd, let d = data("HD/Stages/\(name).png"), let i = UIImage(data: d) { return (i, 2) }
+        if hd, let d = data("HD/Stages/\(name).png"), let i = UIImage(data: d) {
+            let hdWidth = CGFloat(i.cgImage?.width ?? Int(i.size.width * i.scale))
+            return (i, hdDivisor("Stages/\(name).png", hdWidth: hdWidth))
+        }
         if hd { GameLog.log("RES HD missing Stages/\(name).png -> SD fallback", key: "hd:Stages/\(name).png") }
         if let d = data("Stages/\(name).png"), let i = UIImage(data: d) { return (i, 1) }
         GameLog.log("RES stage image missing \(name)", key: "stageimg:\(name)")

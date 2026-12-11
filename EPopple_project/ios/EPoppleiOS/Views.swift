@@ -28,7 +28,7 @@ struct FramesView: View {
                 .aspectRatio(4.0 / 3.0, contentMode: .fit)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("HD (Scale2x)", isOn: $hd)
+                    Toggle("HD", isOn: $hd)
                         .onChange(of: hd) { v in Library.hd = v; scene.show(frame: frame) }
                     Toggle("Hit point (last part)", isOn: $hitPoint)
                         .onChange(of: hitPoint) { scene.showHitPoint = $0 }
@@ -147,7 +147,7 @@ struct StagesView: View {
 
     var body: some View {
         VStack {
-            Toggle("HD (Scale2x)", isOn: $hd).padding(.horizontal)
+            Toggle("HD", isOn: $hd).padding(.horizontal)
                 .onChange(of: hd) { Library.hd = $0 }
             Toggle("Spawns", isOn: $showSpawns).padding(.horizontal)
             if !stages.isEmpty {
@@ -163,7 +163,7 @@ struct StagesView: View {
                             .frame(width: img.size.width * img.scale / div, height: img.size.height * img.scale / div)
                             .overlay(alignment: .topLeading) {
                                 if showSpawns {
-                                    // the frame is always sized to the original map pixels (HD is divided by 2), so spawn coords map 1:1
+                                    // the frame is always sized to the original map pixels (HD is divided by its scale divisor), so spawn coords map 1:1
                                     let k: CGFloat = 1
                                     ZStack(alignment: .topLeading) {
                                         ForEach(Array(Library.triggers(stages[idx]).enumerated()), id: \.offset) { _, t in
