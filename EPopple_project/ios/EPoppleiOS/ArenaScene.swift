@@ -216,16 +216,28 @@ final class ArenaScene: SKScene {
         "SpecialKey": (1491, 13)]
     /// SpecialKey appearance by keys held (ITEM17 NFS frames, verified against Popple.da3 ITEM17.NFS + the pack's ITEM17.json).
     private var specialKeyAnim: (base: Int, n: Int) { let k = min(specialKey, 4); return ([1491, 1505, 1519, 1533, 1547][k], k == 4 ? 1 : 13) }
-    /// v4.143: KeyDisk quest (MAP001) — exe KeyDisk ctor (file 0x8ACD0) frame base/count by disk id (55: 565/12, 56: 578/12);
-    /// arrow centre (ax,ay) from KeyDisk::process (file 0x8AE40) + EffectArrowSign::show (file 0x68F20) — the show draws at
+    /// v4.143: KeyDisk quest (MAP001) — exe KeyDisk ctor (file 0x7ACD0) frame base/count by disk id (55: 565/12, 56: 578/12);
+    /// arrow centre (ax,ay) from KeyDisk::process (file 0x7AE40) + EffectArrowSign::show (file 0x58F20) — the show draws at
     /// (edx,ecx), not the actor position (edx,ebx); elevator (ex,ey) from KeyProcess (file 0xC4B60). The arrow is four
-    /// ITEM17 triangle sprites (177 down, 178 right, 179 up, 180 left) pointing inward at (ax,ay). MAP002/003 disks
-    /// (59-64) are not mapped yet — their KeyProcess branches and ControlKey*Stage2/3 spawns still need verification.
-    private struct KeyDiskQuest { let x: CGFloat; let y: CGFloat; let id: Int; let base: Int; let n: Int; let ax: CGFloat; let ay: CGFloat; let ex: CGFloat; let ey: CGFloat }
+    /// ITEM17 triangle sprites (177 down, 178 right, 179 up, 180 left) pointing inward at (ax,ay).
+    /// v4.144: MAP002/003 added. ax/ay/ex/ey are nil when the exe has none: disk 61 has no arrow and no KeyProcess branch
+    /// (pickup only clears DS:0x7b12); disks 62/63 have arrows but no elevator branch (63 only clears DS:0x7b33).
+    /// Disk 64 has no stage-start spawn (Speaker_OPEN releases it in MAP007, file 0x1362E0; its elevator (248,1072) sits
+    /// in _elevators.json but no KeyDisk spawns in MAP007), so it is not in this table.
+    private struct KeyDiskQuest { let x: CGFloat; let y: CGFloat; let id: Int; let base: Int; let n: Int; let ax: CGFloat?; let ay: CGFloat?; let ex: CGFloat?; let ey: CGFloat? }
     private static let keyDiskQuests: [String: [KeyDiskQuest]] = [
         "MAP001": [
             KeyDiskQuest(x: 300, y: 1160, id: 55, base: 565, n: 12, ax: 475, ay: 1012, ex: 448, ey: 1080),
             KeyDiskQuest(x: 836, y: 662, id: 56, base: 578, n: 12, ax: 171, ay: 482, ex: 144, ey: 736),
+        ],
+        "MAP002": [
+            KeyDiskQuest(x: 1965, y: 854, id: 59, base: 1355, n: 12, ax: 1036, ay: 551, ex: 1008, ey: 1016),
+            KeyDiskQuest(x: 1124, y: 957, id: 60, base: 1370, n: 6, ax: 40, ay: 341, ex: 616, ey: 896),
+            KeyDiskQuest(x: 947, y: 1010, id: 61, base: 1377, n: 28, ax: nil, ay: nil, ex: nil, ey: nil),
+        ],
+        "MAP003": [
+            KeyDiskQuest(x: 1467, y: 865, id: 62, base: 1452, n: 12, ax: 1095, ay: 913, ex: nil, ey: nil),
+            KeyDiskQuest(x: 1091, y: 1067, id: 63, base: 1465, n: 16, ax: 2441, ay: 556, ex: nil, ey: nil),
         ],
     ]
     private func keyDiskQuest(atX x: CGFloat, y: CGFloat) -> KeyDiskQuest? {
@@ -1030,22 +1042,27 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// v4.143: KeyDisk pickup (exe KeyDisk::process, file 0x8AE40) — the arrow sign appears at the exe centre and the
+    /// v4.143: KeyDisk pickup (exe KeyDisk::process, file 0x7AE40) — the arrow sign appears at the exe centre and the
     /// quest elevator starts moving. The arrow is four ITEM17 triangle sprites (177 down, 178 right, 179 up, 180 left)
-    /// around the centre, bobbing with the ArrowMove table (EffectArrowSign::show, file 0x68F20). The port has no key-use
+    /// around the centre, bobbing with the ArrowMove table (EffectArrowSign::show, file 0x58F20). The port has no key-use
     /// action (A_UseKey), so the arrow stays for the stage session and the elevator starts on pickup; in the exe the
     /// elevator appears only when the key is used (KeyProcess, file 0xC4B60, also raises the floor cells) and the arrow
     /// dies then (its flagPtr byte is cleared).
+    /// v4.144: arrow/elevator are optional — disk 61 has neither, disks 62/63 have an arrow but no elevator.
     private func onKeyDiskPickup(_ q: KeyDiskQuest) {
-        var nodes: [SKSpriteNode] = []
-        for idx in [177, 178, 179, 180] {
-            guard let (tex, size) = Library.partTexture(set: "ITEM17", index: idx) else { continue }
-            let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1)
-            n.zPosition = 2000 - q.ay; addChild(n); nodes.append(n)
+        if let ax = q.ax, let ay = q.ay {
+            var nodes: [SKSpriteNode] = []
+            for idx in [177, 178, 179, 180] {
+                guard let (tex, size) = Library.partTexture(set: "ITEM17", index: idx) else { continue }
+                let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1)
+                n.zPosition = 2000 - ay; addChild(n); nodes.append(n)
+            }
+            arrowSigns.append(ArrowSign(cx: ax, cy: ay, nodes: nodes, t: 0))
         }
-        arrowSigns.append(ArrowSign(cx: q.ax, cy: q.ay, nodes: nodes, t: 0))
-        if let i = elevs.firstIndex(where: { $0.x == Int(q.ex) && $0.y == Int(q.ey) }) { elevs[i].active = true }
-        GameLog.log("KEYDISK pickup id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=\(stage) arrow=(\(Int(q.ax)),\(Int(q.ay))) elevator=(\(Int(q.ex)),\(Int(q.ey)))")
+        if let ex = q.ex, let ey = q.ey, let i = elevs.firstIndex(where: { $0.x == Int(ex) && $0.y == Int(ey) }) { elevs[i].active = true }
+        let arrow = q.ax != nil && q.ay != nil ? "(\(Int(q.ax!)),\(Int(q.ay!)))" : "none"
+        let elev = q.ex != nil && q.ey != nil ? "(\(Int(q.ex!)),\(Int(q.ey!)))" : "none"
+        GameLog.log("KEYDISK pickup id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=\(stage) arrow=\(arrow) elevator=\(elev)")
     }
     private func stepArrowSigns() {
         guard !arrowSigns.isEmpty else { return }
