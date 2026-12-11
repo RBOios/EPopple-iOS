@@ -326,6 +326,22 @@ final class ArenaScene: SKScene {
     private var score = 0
     private var spawnTimer = 30
     private var acc = 0.0, last = 0.0
+    // v4.215: render interpolation between the 30Hz logic ticks (user
+    // request: smooth 60fps). Logic/timing stays tick-based; only node
+    // positions are lerped between the last two tick states. Tracking is
+    // generic over scene children: every world-space mover (player,
+    // camera, enemies, projectiles, elevators, parallax, effects) is a
+    // direct scene child, while screen-space HUD/dialogue/boss-bar/warp
+    // nodes are camera children and stay tick-rate. Buffers are reused
+    // (removeAll keepingCapacity / in-place compaction), so the hot path
+    // does not allocate per frame.
+    private var interpNodes: [SKNode] = []
+    private var interpPrev: [CGPoint] = []
+    private var interpCurr: [CGPoint] = []
+    private var interpSnap: [Bool] = []
+    private var interpSnapAll = true   // stage load / reset / viewport change: no sliding
+    private var interpRestoreOnSnap = false   // viewport change only: logic positions were not rewritten, so restore curr before re-tracking (reset/buildStage rewrite them, restoring would undo that)
+    private static let interpSnapDist2: CGFloat = 40 * 40   // >40px in one tick = teleport/cut, not motion (fastest legit mover is the 35px/tick entry drop)
     // stage mode
     private let cam = SKCameraNode()
     private var bg: SKSpriteNode?
@@ -564,6 +580,7 @@ final class ArenaScene: SKScene {
         let insetsChanged = abs(insets.left - safeInsetsScene.left) > 0.5 || abs(insets.right - safeInsetsScene.right) > 0.5
             || abs(insets.top - safeInsetsScene.top) > 0.5 || abs(insets.bottom - safeInsetsScene.bottom) > 0.5
         guard sizeChanged || insetsChanged else { return }
+        interpSnapAll = true; interpRestoreOnSnap = true   // v4.215: rotation/resize reframes the camera; do not slide into it
         safeInsetsScene = insets
         if sizeChanged {
             size = target   // didChangeSize -> layoutViewport
@@ -634,6 +651,7 @@ final class ArenaScene: SKScene {
         let levelSet = character + "LV" + (level == "Sp" ? "SP" : level) + "X"
         let useSet = Library.frameSet(levelSet) != nil ? levelSet : (chr?.set ?? "CPULV1X")
         player = ActorNode(set: useSet)
+        player.position = CGPoint(x: px, y: py + pz)   // v4.215: swap/level rebuild between ticks must not render one frame at the origin
         addChild(player)
     }
 
@@ -837,6 +855,7 @@ final class ArenaScene: SKScene {
     }
 
     private func buildStage() {
+        interpSnapAll = true   // v4.215: stage load — reused nodes (player/camera) must not slide across maps
         bg?.removeFromParent(); bg = nil; for t in ockBackNodes { t.n.removeFromParent() }; ockBackNodes = []; floorMap = nil; stageSpawns = []
         for e in elevs { e.node?.removeFromParent(); e.actor?.removeFromParent() }; elevs = []
         for s in sunks { s.node?.removeFromParent() }; sunks = []
@@ -5307,6 +5326,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
+        interpSnapAll = true   // v4.215: reset/stage entry — no interpolation slide
         dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false; bossTalkNode?.removeFromParent(); bossTalkNode = nil; bossTalkT = -1   // v4.167: cancel a Boss1 transform TalkBox
         // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
@@ -6134,7 +6154,108 @@ final class ArenaScene: SKScene {
     override func update(_ currentTime: TimeInterval) {
         if last == 0 { last = currentTime }
         acc += min(currentTime - last, 0.25); last = currentTime
-        while acc >= 1.0 / tickRate { acc -= 1.0 / tickRate; step() }
+        while acc >= 1.0 / tickRate {
+            acc -= 1.0 / tickRate
+            interpBeginTick()
+            step()
+            interpEndTick()
+        }
+        // v4.215: render between the last two tick states. alpha is the
+        // fraction of the next tick already elapsed, so at 60Hz display /
+        // 30Hz logic the in-between frame shows the halfway position.
+        // With several catch-up steps in one frame, prev/curr are the last
+        // two ticks, as they should be.
+        applyInterp(CGFloat(acc * tickRate))
+    }
+
+    /// v4.215: before each logic tick, undo the interpolated positions
+    /// (a few logic paths read node positions back: cam.position for
+    /// activation ranges / level-up banner / drop height, conveyor-ridden
+    /// node positions in stepConvey) and roll curr into prev. Children
+    /// added outside a tick (UI handlers, stage build) start snapped at
+    /// their spawn position.
+    private func interpBeginTick() {
+        if interpSnapAll {
+            if interpRestoreOnSnap {
+                // cam/player positions were already rewritten from logic by
+                // setViewport (layoutViewport + refreshPlayer); restoring
+                // them would undo the reframe (flat-arena cam is not
+                // recomputed in step). Everything else goes back to curr.
+                for i in interpNodes.indices where interpNodes[i].parent === self && interpNodes[i] !== cam && interpNodes[i] !== player {
+                    interpNodes[i].position = interpCurr[i]
+                }
+                interpRestoreOnSnap = false
+            }
+            interpNodes.removeAll(keepingCapacity: true)
+            interpPrev.removeAll(keepingCapacity: true)
+            interpCurr.removeAll(keepingCapacity: true)
+            interpSnap.removeAll(keepingCapacity: true)
+            for n in children {
+                interpNodes.append(n); interpPrev.append(n.position); interpCurr.append(n.position); interpSnap.append(true)
+            }
+            return
+        }
+        var w = 0
+        for r in interpNodes.indices {
+            let n = interpNodes[r]
+            guard n.parent === self else { continue }   // removed since last tick: compact out
+            n.position = interpCurr[r]
+            if w != r {
+                interpNodes[w] = n; interpPrev[w] = interpCurr[r]; interpCurr[w] = interpCurr[r]; interpSnap[w] = interpSnap[r]
+            } else {
+                interpPrev[w] = interpCurr[r]
+            }
+            w += 1
+        }
+        if w < interpNodes.count {
+            interpNodes.removeLast(interpNodes.count - w)
+            interpPrev.removeLast(interpPrev.count - w)
+            interpCurr.removeLast(interpCurr.count - w)
+            interpSnap.removeLast(interpSnap.count - w)
+        }
+        if children.count > interpNodes.count {
+            for n in children where !interpNodes.contains(where: { $0 === n }) {
+                interpNodes.append(n); interpPrev.append(n.position); interpCurr.append(n.position); interpSnap.append(true)
+            }
+        }
+    }
+
+    /// v4.215: after each logic tick, capture curr positions and decide
+    /// per node whether this tick's move interpolates or snaps
+    /// (teleport / warp / respawn / camera cut / stage load).
+    private func interpEndTick() {
+        for i in interpNodes.indices {
+            let n = interpNodes[i]
+            guard n.parent === self else { interpSnap[i] = true; continue }
+            interpCurr[i] = n.position
+            let dx = interpCurr[i].x - interpPrev[i].x
+            let dy = interpCurr[i].y - interpPrev[i].y
+            interpSnap[i] = interpSnapAll || dx * dx + dy * dy > Self.interpSnapDist2
+            if interpSnap[i] { interpPrev[i] = interpCurr[i] }
+        }
+        if children.count > interpNodes.count {
+            for n in children where !interpNodes.contains(where: { $0 === n }) {
+                interpNodes.append(n); interpPrev.append(n.position); interpCurr.append(n.position); interpSnap.append(true)
+            }
+        }
+        interpSnapAll = false
+    }
+
+    /// v4.215: place tracked nodes between prev and curr. Logic state is
+    /// never touched; interpBeginTick restores curr before the next tick.
+    /// Static nodes (prev == curr) are left alone.
+    private func applyInterp(_ alpha: CGFloat) {
+        for i in interpNodes.indices {
+            let p = interpPrev[i], c = interpCurr[i]
+            if p.x == c.x && p.y == c.y { continue }
+            let n = interpNodes[i]
+            guard n.parent === self else { continue }
+            if interpSnap[i] || alpha >= 1 {
+                n.position = c
+            } else {
+                n.position = CGPoint(x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha)
+            }
+        }
     }
 
     /// Control2Boss3 (exe 0xA69F0): once the camera passes x 1200 the players are walked through the wall line at x 1248 (floor value 999, solid for normal
