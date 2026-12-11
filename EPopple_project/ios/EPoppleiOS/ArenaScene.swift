@@ -35,6 +35,20 @@ final class ActorNode: SKNode {
         }
     }
 
+    /// v4.175: draw one PSP sprite directly (exe putSprite slot/frame), top-left at the node origin.
+    /// Used for B3BACK, whose cooler/laser indices are sprite numbers, not NFS frames.
+    func showSprite(_ idx: Int) {
+        guard idx != frameIndex else { return }
+        frameIndex = idx
+        removeAllChildren()
+        var entry = cache[idx]
+        if entry == nil, let t = Library.partTexture(set: setName, index: idx) { cache[idx] = t; entry = t }
+        guard let e = entry else { return }
+        let n = SKSpriteNode(texture: e.0)
+        n.anchorPoint = CGPoint(x: 0, y: 1); n.size = e.1; n.position = .zero
+        addChild(n)
+    }
+
     /// Hit point = (x,y) of the LAST part of the current frame (docs/HITBOX.md), in actor space with the flip applied.
     func hitPoint() -> CGPoint? {
         guard let d = data, frameIndex >= 0, frameIndex < d.frames.count else { return nil }
@@ -1696,8 +1710,9 @@ final class ArenaScene: SKScene {
     private var boss2EndT = 0
     private var boss3Active = false   // v4.172: Boss3 event started (DS:0x8c31 -> coolers + RedAlert on)
     private var boss3Timer = 0        // v4.172: Boss3 laser-style timer (+0x20, 0..600)
-    private var laserBolts: [(node: SKShapeNode, x: CGFloat, y: CGFloat, vx: CGFloat)] = []
-    private var redAlertNode: SKShapeNode?
+    private var laserBolts: [(node: ActorNode, x: CGFloat, y: CGFloat, vx: CGFloat, age: Int)] = []   // v4.175: B3BACK bolt sprites
+    private var redAlertNode: ActorNode?   // v4.175: B3BACK sprite 45-47 at map (1635,83)
+    private var coolerDeaths: [(node: ActorNode, x: CGFloat, top: CGFloat, t: Int)] = []   // v4.175: CoolerShow death anim (sprites 80-95)
     // v4.174: boss HP bar (exe loadBar/putBar, files 0x7DFE0/0x7E040). The frame
     // plate is a sprite from the boss's own set; the fill is BOSS1BAR.PAT
     // (da5[28], 120x6 solid palette rows) drawn as six shape rows so the
@@ -1872,6 +1887,7 @@ final class ArenaScene: SKScene {
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
         redAlertNode?.removeFromParent(); redAlertNode = nil
+        for d in coolerDeaths { d.node.removeFromParent() }; coolerDeaths = []
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
@@ -1910,11 +1926,17 @@ final class ArenaScene: SKScene {
         coolerSeen = false
         if inStage, stage == "MAPBOSS3", let k = cfg?.enemies["Cooler"] {
             coolerSeen = true
-            // Boss 3: three Coolers (ds ctor args: x, y-8, HP 240/240/125) sit on the fans painted into the background; sprites are not ported, the nodes are hidden.
-            for (cx, cy, chp) in [(1652, 181, 240), (1692, 227, 240), (1678, 206, 125)] as [(CGFloat, CGFloat, Int)] {
-                let node = ActorNode(set: k.set); addChild(node); node.isHidden = true; nextID += 1
+            // Boss 3: three Coolers (ctor file 0xE1990 args x, y, index, z, mid, HP:
+            // (1652,189,1,0,7,240), (1692,235,2,0,26,240), (1678,214,3,56,68,125)).
+            // v4.175: drawn with B3BACK sprites via CoolerShow (file 0xE1950): top-left
+            // at (x-17, y-61+16-mid) = tops 137/164/101; m7a stores cy-top for the draw loop.
+            for (cx, cy, chp, top) in [(1652, 181, 240, 137), (1692, 227, 240, 164), (1678, 206, 125, 101)] as [(CGFloat, CGFloat, Int, CGFloat)] {
+                let node = ActorNode(set: "B3BACK"); addChild(node); nextID += 1
                 enemies.append(Enemy(id: nextID, kind: "Cooler", node: node, state: Combat.State(hp: chp), x: cx, y: sceneY(cy), strong: false))
                 enemies[enemies.count - 1].bTargetX = 50   // v4.172: Cooler spin-up counter +0x4d (ctor file 0xE1990)
+                enemies[enemies.count - 1].m7a = Int(cy - top)
+                enemies[enemies.count - 1].fr = 71
+                node.position = CGPoint(x: cx - 17, y: sceneY(top)); node.zPosition = 2000 - sceneY(cy); node.showSprite(71)
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
@@ -3602,6 +3624,12 @@ final class ArenaScene: SKScene {
             if (e.kind == "Motor" || e.kind == "MotorBoss") && e.mHold > 0 {   // v4.171: MotorBoss::show (file 0xE7490) shakes on +0x6e too
                 nx += ((e.mHold & 1) == 1) == e.node.facingLeft ? CGFloat(e.m7a) : -CGFloat(e.m7a)
             }
+            if e.kind == "Cooler" {   // v4.175: CoolerShow top-left (x-17, top), PSP sprite index in fr
+                e.node.position = CGPoint(x: e.x - 17, y: e.y + CGFloat(e.m7a))
+                e.node.zPosition = 2000 - e.y
+                e.node.showSprite(e.fr ?? 71)
+                continue
+            }
             e.node.position = CGPoint(x: nx, y: e.y + e.lift)
             e.node.zPosition = 2000 - e.y
             if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
@@ -4706,12 +4734,15 @@ final class ArenaScene: SKScene {
     /// RedAlert (states 1/2/3) and shortens the laser interval (+0x5e 40/15/10).
     /// Laser ports: 9 at x 1281+40i, y 162 and 11 at x 1281+40i, y 250 (client
     /// ctor file 0xDFE20); bolts vx -4.5/0/+4.5, vy +5 (map), 10 damage.
-    /// Deviations: Cooler/CoolerShow/RedAlert/Laser art sets are not in the packs,
-    /// so coolers stay hidden on the painted fans, RedAlert is a red flash overlay
-    /// and bolts are shape nodes; scanBlow keeps the strongest-cooler-only push
+    /// v4.175: art is B3BACK (da3[85] NFS + da4[2] PSP, POWBOSS.PAL da1[10], slot 14
+    /// from loadBoss3Stage file 0xDE290) drawn as PSP sprites: cooler 71/74/77-79,
+    /// CoolerShow death 80-95, RedAlert 45-47, laser bolts 53-70. LaserPortClient
+    /// caps (sprite 25, charging 27-44) are not drawn — the background already
+    /// paints the caps. Deviations: scanBlow keeps the strongest-cooler-only push
     /// (exe sums velocity into the player, whose friction model is not ported);
     /// laser port selection/timing is approximated from the server styles.
     private func stepCoolers() {
+        stepCoolerDeaths()   // v4.175: runs even after the last cooler is removed
         let idxs = enemies.indices.filter { enemies[$0].kind == "Cooler" }
         if idxs.isEmpty {
             if coolerSeen {
@@ -4786,6 +4817,11 @@ final class ArenaScene: SKScene {
                 if age == 1 {
                     startQuake(1); Sfx.playSound(17)
                     spawnPang(x: enemies[i].x, y: enemies[i].y)
+                    // v4.175: Cooler frame 0 triggers CoolerShow state 1 (process file
+                    // 0xE17F0): sprites 80-95 fly left/up, blinking, then delete.
+                    let dn = ActorNode(set: "B3BACK"); dn.zPosition = 2000 - enemies[i].y; addChild(dn)
+                    coolerDeaths.append((node: dn, x: enemies[i].x - 17, top: (mapH - enemies[i].y) - CGFloat(enemies[i].m7a), t: 0))
+                    enemies[i].node.isHidden = true
                 }
                 if age == 3 {
                     spawnPang(x: enemies[i].x - 10, y: enemies[i].y)
@@ -4800,6 +4836,27 @@ final class ArenaScene: SKScene {
         if push > 0, !playerDead, walkable(px - push, py) { px -= push }
         stepBoss3Lasers(destroyed: destroyed)
         stepRedAlert(destroyed: destroyed)
+    }
+
+    /// CoolerShow death (process file 0xE17F0, show file 0xE1950): state 1 (20 ticks)
+    /// x -= 4, count 0->20; state 2 (20 ticks) x -= 2, count 20->0, then delete.
+    /// Sprite 80 + (t/2) % 16; hidden when count % 4 == 0 (state 1) / % 3 == 0 (state 2);
+    /// draw offset (-gapX, -count + gapY) from g_CoolerShowGap (DS:0x53D4).
+    private func stepCoolerDeaths() {
+        let gap: [(CGFloat, CGFloat)] = [(4, 2), (14, 6), (23, 16), (24, 28), (23, 16), (14, 6), (4, 2), (0, 0),
+                                         (4, 2), (14, 6), (23, 16), (24, 28), (23, 16), (14, 6), (4, 2), (0, 0)]
+        coolerDeaths = coolerDeaths.filter { d in
+            var d = d; d.t += 1
+            if d.t > 40 { d.node.removeFromParent(); return false }
+            d.x -= d.t <= 20 ? 4 : 2
+            let count = d.t <= 20 ? d.t : 40 - d.t
+            let spr = 80 + (d.t / 2) % 16
+            d.node.showSprite(spr)
+            d.node.isHidden = count % (d.t <= 20 ? 4 : 3) == 0
+            let g = gap[spr - 80]
+            d.node.position = CGPoint(x: d.x - g.0, y: sceneY(d.top - CGFloat(count) + g.1))
+            return true
+        }
     }
 
     private func spawnPang(x: CGFloat, y: CGFloat) {
@@ -4822,17 +4879,21 @@ final class ArenaScene: SKScene {
                 let port = max(0, min(ports - 1, near + Int.random(in: -2...2, using: &rng)))
                 let x = CGFloat(1281 + 40 * port), my: CGFloat = top ? 162 : 250
                 let vx: CGFloat = [-4.5, 0, 4.5][Int.random(in: 0..<3, using: &rng)]
-                let n = SKShapeNode(rectOf: CGSize(width: 3, height: 14))
-                n.fillColor = .cyan; n.strokeColor = .white
-                n.position = CGPoint(x: x, y: sceneY(my)); n.zPosition = 2500
+                // v4.175: B3BACK bolt sprite (Laser process file 0xDF600): spawn burst
+                // 53-55 diagonal / 62-64 vertical for 3 ticks, then travel 60 / 69.
+                let n = ActorNode(set: "B3BACK")
+                n.position = CGPoint(x: x - 11, y: sceneY(my)); n.zPosition = 2500
+                n.showSprite(vx == 0 ? 62 : 53)
                 addChild(n)
-                laserBolts.append((node: n, x: x, y: sceneY(my), vx: vx))
+                laserBolts.append((node: n, x: x, y: sceneY(my), vx: vx, age: 0))
             }
         }
         laserBolts = laserBolts.filter { b in
             var b = b
+            b.age += 1
             b.x += b.vx; b.y -= 5   // map vy +5 = scene y down
-            b.node.position = CGPoint(x: b.x, y: b.y)
+            b.node.position = CGPoint(x: b.x - 11, y: b.y)
+            b.node.showSprite(b.age < 3 ? (b.vx == 0 ? 62 + b.age : 53 + b.age) : (b.vx == 0 ? 69 : 60))
             if abs(b.x - px) < 14 && abs(b.y - py) < 20 && jumpT < 0 && fallT < 0
                 && invuln == 0 && godTimer == 0 && !playerDead {
                 hurtPlayer(10); b.node.removeFromParent(); return false
@@ -4842,19 +4903,19 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// RedAlert (ctor file 0xE2060 at (1635,183), frame 45): alarm flash whose
-    /// cycle speeds up as coolers are destroyed (states 1/2/3, process file
-    /// 0xE20B0). Art set not in packs: red overlay flash instead.
+    /// RedAlert (ctor file 0xE2060 at (1635,183), sprite 45; show file 0xE2170 draws
+    /// slot 14 at (x, y-100) = map (1635,83)): alarm light cycling sprites 45-47,
+    /// faster as coolers are destroyed (states 1/2/3, process file 0xE20B0).
     private func stepRedAlert(destroyed: Int) {
         guard boss3Active else { redAlertNode?.isHidden = true; return }
         if redAlertNode == nil {
-            let n = SKShapeNode(rectOf: CGSize(width: 480, height: 270))
-            n.fillColor = .red; n.strokeColor = .clear; n.alpha = 0; n.zPosition = 6000
-            cam.addChild(n); redAlertNode = n
+            let n = ActorNode(set: "B3BACK")
+            n.position = CGPoint(x: 1635, y: sceneY(83)); n.zPosition = 2500
+            addChild(n); redAlertNode = n
         }
         let period = destroyed >= 2 ? 10 : (destroyed == 1 ? 20 : 30)
         redAlertNode?.isHidden = false
-        redAlertNode?.alpha = (boss3Timer / period) % 3 == 0 ? 0.12 : 0
+        redAlertNode?.showSprite(45 + (boss3Timer / period) % 3)
     }
 
     /// Ock volley (state 2, 0x1147D9): frame 802 + t % 64, a homing Miss is fired at t == 24, the state ends at t == 44 (+ a guessed 90 tick rest).
