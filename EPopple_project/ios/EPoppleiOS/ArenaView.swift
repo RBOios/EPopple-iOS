@@ -41,6 +41,19 @@ struct ArenaStartRequest: Equatable {
 /// replacing the teal/red/green/dark fills) with dark labels for contrast,
 /// and the swap button shrinks its sprite so the 교대 label sits inside
 /// the circle like the other buttons' labels.
+/// v4.212: the four buttons move into an Xbox-style diamond cluster
+/// bottom-right (user request, Xbox virtual-pad reference): top = 교대
+/// (swap, moved from beside the joystick), left = 아이템 (item),
+/// right = 공격 (attack), bottom = 점프 (jump). The joystick stays
+/// bottom-left, now alone. Uniform diameters; adjacent centres are
+/// 1.06 diameters apart and each button's hit area is its circle
+/// (contentShape), so the circles never overlap and simultaneous
+/// attack (right) + jump (bottom) presses register as two buttons.
+/// v4.213: diamond buttons shrunk 25% (user request — too big): the
+/// diameter formula is scaled by 0.75 (cap 78 -> 58.5pt, floor 52 ->
+/// 39pt) and the in-button labels are now diameter-relative instead of
+/// fixed caption size so they cannot overflow the smaller circles.
+/// Geometry ratios, anchor, fills, sprites, and actions unchanged.
 /// v4.206: overlay state pushed by the scene on change (swap character,
 /// item counts/selection). A class so the scene callback can write it.
 final class ArenaControlModel: ObservableObject {
@@ -104,31 +117,68 @@ struct ArenaView: View {
         }
     }
 
-    /// Touch controls overlaid on the game, Android-reference layout:
-    /// joystick + swap bottom-left, item/attack/jump round buttons
-    /// bottom-right, semi-transparent so the game shows through. Sizes
-    /// shrink on narrow (portrait phone) widths so nothing overlaps.
+    /// Touch controls overlaid on the game: joystick bottom-left alone,
+    /// and the four round buttons in an Xbox-style diamond cluster
+    /// bottom-right (v4.212) — top 교대 (swap), left 아이템 (item),
+    /// right 공격 (attack), bottom 점프 (jump) — semi-transparent so the
+    /// game shows through. Sizes shrink on narrow (portrait phone) widths
+    /// and short (landscape phone) heights so nothing overlaps.
     private var controlsOverlay: some View {
         GeometryReader { geo in
             let w = geo.size.width
+            let h = geo.size.height
             let stick: CGFloat = min(120, max(84, w * 0.27))
-            let btn: CGFloat = min(88, max(60, w * 0.19))
+            // Uniform diamond diameter. The cluster is 2.5 diameters
+            // across (see diamondCluster), so cap by height as well as
+            // width: iPhone landscape (h~390) gets ~58.5pt buttons /
+            // ~146pt cluster, portrait phones shrink by width.
+            // v4.213: 25% smaller than v4.212 (was cap 78 / floor 52 /
+            // w*0.17 / h*0.20), scaled uniformly by 0.75.
+            let btn: CGFloat = min(58.5, max(39, min(w * 0.1275, h * 0.15)))
             VStack {
                 Spacer()
                 HStack(alignment: .bottom, spacing: 10) {
                     JoystickView(size: stick) { scene.move = $0 }   // v4.201: knob state lives in the child view (see below)
-                    swapButton(diameter: btn * 0.72)
                     Spacer()
-                    itemButton(diameter: btn)
-                    actionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
-                                 diameter: btn) { scene.attackPressed() }
-                    actionButton("점프", frame: 158,
-                                 diameter: btn) { scene.jumpPressed() }
+                    diamondCluster(diameter: btn)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
             }
         }
+    }
+
+    /// v4.213: in-button label size scales with the button diameter
+    /// (was fixed Font.caption, ~12pt, which would crowd/overflow the
+    /// 25%-smaller circles — sprite + label must fit the diameter).
+    /// ~0.16 diameters, clamped to 9...12pt for readability.
+    private func labelFont(diameter: CGFloat) -> Font {
+        Font.system(size: min(12, max(9, diameter * 0.16)), weight: .bold)
+    }
+
+    /// Xbox-style diamond: four uniform buttons at top/left/right/bottom
+    /// around a centre, anchored by the enclosing HStack to the
+    /// bottom-right corner. Centre-to-button pitch is 0.75 diameters, so
+    /// adjacent centres are ~1.06 diameters apart — circles nearly
+    /// touching with a slight gap, like the reference, and never
+    /// overlapping (hit areas are the circles, see contentShape in each
+    /// button), so simultaneous attack+jump presses stay two touches.
+    /// Cluster bounding box is 2.5 diameters square.
+    private func diamondCluster(diameter: CGFloat) -> some View {
+        let pitch = diameter * 0.75
+        return ZStack {
+            swapButton(diameter: diameter)
+                .offset(x: 0, y: -pitch)
+            itemButton(diameter: diameter)
+                .offset(x: -pitch, y: 0)
+            actionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
+                         diameter: diameter) { scene.attackPressed() }
+                .offset(x: pitch, y: 0)
+            actionButton("점프", frame: 158,
+                         diameter: diameter) { scene.jumpPressed() }
+                .offset(x: 0, y: pitch)
+        }
+        .frame(width: diameter * 2.5, height: diameter * 2.5)
     }
 
     /// Character swap: shows the character you will become — their idle
@@ -152,12 +202,13 @@ struct ArenaView: View {
                         .opacity(0.95)
                 }
                 Text("교대")
-                    .font(Font.caption.bold())
+                    .font(labelFont(diameter: diameter))
                     .foregroundColor(.black.opacity(0.85))
             }
             .frame(width: diameter, height: diameter)
             .background(Circle().fill(Color.white.opacity(0.5)))
             .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
+            .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
         }
         .accessibilityLabel("캐릭터 교대")
     }
@@ -191,12 +242,13 @@ struct ArenaView: View {
                         .opacity(empty ? 0.3 : 1)
                 }
                 Text("\(names[sel]) \(counts[sel])")
-                    .font(Font.caption.bold())
+                    .font(labelFont(diameter: diameter))
                     .foregroundColor(.black.opacity(empty ? 0.35 : 0.85))
             }
             .frame(width: diameter, height: diameter)
             .background(Circle().fill(Color.white.opacity(0.5)))
             .overlay(Circle().stroke(Color.white.opacity(empty ? 0.35 : 0.7), lineWidth: 2))
+            .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
             suppressItemUntil = Date().addingTimeInterval(0.6)
@@ -236,12 +288,13 @@ struct ArenaView: View {
                         .frame(width: diameter * 0.78, height: diameter * 0.62)
                 }
                 Text(label)
-                    .font(Font.caption.bold())
+                    .font(labelFont(diameter: diameter))
                     .foregroundColor(.black.opacity(0.85))
             }
             .frame(width: diameter, height: diameter)
             .background(Circle().fill(Color.white.opacity(0.5)))
             .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
+            .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
         }
         .accessibilityLabel(label)
     }
