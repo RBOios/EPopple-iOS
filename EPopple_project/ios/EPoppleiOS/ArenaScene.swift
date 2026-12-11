@@ -2188,7 +2188,17 @@ final class ArenaScene: SKScene {
         // v4.155: set is TALKHDX (loadBoss1Stage file 0xB5A40 loads da3[66] TALKHDX.MFM + da4[70] FNTHDX.PSP for Korean);
         // the 20 lines/positions/speeds are the BossStage1Control TalkBox ctor args (file 0xB13C5..0xB1A7B) — previously
         // rendered from TALK1X, whose frames 0..352 are unrelated stage-1/HQ text. TALKHDX is already in the packs.
-        "MAPBOSS1": ("TALKHDX", [DLine(x: 110, y: 123, a: 0, b: 12, sp: 5), DLine(x: 116, y: 126, a: 15, b: 27, sp: 5), DLine(x: 100, y: 138, a: 29, b: 41, sp: 5), DLine(x: 100, y: 138, a: 43, b: 59, sp: 5), DLine(x: 110, y: 134, a: 62, b: 79, sp: 5), DLine(x: 168, y: 160, a: 81, b: 105, sp: 7), DLine(x: 60, y: 124, a: 107, b: 121, sp: 5), DLine(x: 60, y: 124, a: 123, b: 136, sp: 5), DLine(x: 168, y: 166, a: 138, b: 158, sp: 7), DLine(x: 173, y: 168, a: 160, b: 178, sp: 7), DLine(x: 172, y: 167, a: 181, b: 200, sp: 7), DLine(x: 172, y: 167, a: 202, b: 220, sp: 7), DLine(x: 60, y: 118, a: 222, b: 239, sp: 5), DLine(x: 60, y: 126, a: 241, b: 249, sp: 5), DLine(x: 59, y: 127, a: 251, b: 264, sp: 5), DLine(x: 172, y: 168, a: 266, b: 286, sp: 7), DLine(x: 172, y: 168, a: 288, b: 307, sp: 7), DLine(x: 174, y: 169, a: 309, b: 322, sp: 4), DLine(x: 174, y: 169, a: 324, b: 336, sp: 4), DLine(x: 182, y: 134, a: 338, b: 352, sp: 5)])]
+        "MAPBOSS1": ("TALKHDX", [DLine(x: 110, y: 123, a: 0, b: 12, sp: 5), DLine(x: 116, y: 126, a: 15, b: 27, sp: 5), DLine(x: 100, y: 138, a: 29, b: 41, sp: 5), DLine(x: 100, y: 138, a: 43, b: 59, sp: 5), DLine(x: 110, y: 134, a: 62, b: 79, sp: 5), DLine(x: 168, y: 160, a: 81, b: 105, sp: 7), DLine(x: 60, y: 124, a: 107, b: 121, sp: 5), DLine(x: 60, y: 124, a: 123, b: 136, sp: 5), DLine(x: 168, y: 166, a: 138, b: 158, sp: 7), DLine(x: 173, y: 168, a: 160, b: 178, sp: 7), DLine(x: 172, y: 167, a: 181, b: 200, sp: 7), DLine(x: 172, y: 167, a: 202, b: 220, sp: 7), DLine(x: 60, y: 118, a: 222, b: 239, sp: 5), DLine(x: 60, y: 126, a: 241, b: 249, sp: 5), DLine(x: 59, y: 127, a: 251, b: 264, sp: 5), DLine(x: 172, y: 168, a: 266, b: 286, sp: 7), DLine(x: 172, y: 168, a: 288, b: 307, sp: 7), DLine(x: 174, y: 169, a: 309, b: 322, sp: 4), DLine(x: 174, y: 169, a: 324, b: 336, sp: 4), DLine(x: 182, y: 134, a: 338, b: 352, sp: 5)]),
+        // v4.176: Boss4 intro/end dialog. loadBoss4Stage (file 0x120D70) loads the
+        // Korean talk set FNTHQX.PSP (da4[73]) + TALKHQX.MFM (da3[69]) — the same set
+        // as MAPOCK, already in the packs. ControlBoss4Event1 process (file 0x128190)
+        // state 5 pages 0-15/17-28/30-51/53-61/63-85/87-92, show (file 0x128870)
+        // positions (140,145)/(165,138)/(140,145)/(140,145)/(137,142)/(125,135).
+        "MAPBOSS4": ("TALKHQX", [DLine(x: 140, y: 145, a: 0, b: 15, sp: 5), DLine(x: 165, y: 138, a: 17, b: 28, sp: 5), DLine(x: 140, y: 145, a: 30, b: 51, sp: 5), DLine(x: 140, y: 145, a: 53, b: 61, sp: 5), DLine(x: 137, y: 142, a: 63, b: 85, sp: 5), DLine(x: 125, y: 135, a: 87, b: 92, sp: 5)]),
+        // ControlBoss4Event2 process (file 0x128980) state 5 pages 100-115/117-138/
+        // 140-159/161-168/170-191/193-217/247-270 (the 219-245 variant is the other
+        // character), show (file 0x129E70) at (165,138)/(137,142).
+        "MAPBOSS4_END": ("TALKHQX", [DLine(x: 137, y: 142, a: 100, b: 115, sp: 5), DLine(x: 165, y: 138, a: 117, b: 138, sp: 5), DLine(x: 137, y: 142, a: 140, b: 159, sp: 5), DLine(x: 165, y: 138, a: 161, b: 168, sp: 5), DLine(x: 137, y: 142, a: 170, b: 191, sp: 5), DLine(x: 165, y: 138, a: 193, b: 217, sp: 5), DLine(x: 137, y: 142, a: 247, b: 270, sp: 5)])]
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
     private var dlgNode: ActorNode?
     private var dlgSeen: Set<String> = []
@@ -2791,6 +2801,7 @@ final class ArenaScene: SKScene {
                 if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
                 if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
                 if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
+                if bossClearTimer == 1 && stage == "MAPBOSS4" { startDialog("MAPBOSS4_END") }   // v4.176: ControlBoss4Event2
                 if bossClearTimer > 240 && !dialogActive { finishBoss() }
             }
         } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
@@ -3109,7 +3120,7 @@ final class ArenaScene: SKScene {
     /// v4.173: MegatronBoss unhittable (+0x35 = 4) in transition state 9, the
     /// 104/105 attacks and death state 118.
     private func megatronUnhittable(_ e: Enemy) -> Bool {
-        e.kind == "Megatron" && [9, 104, 105, 118].contains(e.bState)
+        e.kind == "Megatron" && [9, 54, 104, 105, 118].contains(e.bState)   // v4.176: 54 throw unhittable (file 0x124B31)
     }
 
     /// v4.173: MegatronBoss::setAttacked (file 0x1272D0) reaction choice. Combat.hit
@@ -4620,9 +4631,16 @@ final class ArenaScene: SKScene {
     /// (9 at 1569..1590), 28 frame 2870+t, 29 frame 2905+t (10 at 2913..2930),
     /// 104 frame 2800+t unhittable, 105 frame 2739+t unhittable. Reactions
     /// 6/7/8 frames 847/891/935+t; transition 9 frame 3068+t unhittable; death
-    /// 118. Deviations: dash/throw/thunder states (20/21/50s/70s/106..121) and
-    /// ControlBoss4Event1/2 dialogue are approximated by walk/attack states;
-    /// scan boxes approximated (|dx|<70, |dy|<14); guard reaction not distinct.
+    /// 118. v4.176: dash state 20 (frame 1880+t, handler file 0x1230C3, entered
+    /// from walk state 30 at file 0x122BCC) and throw chain 55 (frame 308+t, file
+    /// 0x124DC9, from state 2 file 0x122259) -> 54 (frame 1101+t, file 0x124B10)
+    /// -> 108 (frame 1130+t, file 0x124C47) ported; Event1/2 dialogue ported
+    /// (dialogs MAPBOSS4/MAPBOSS4_END). Thunder states 70-75/107 have no state
+    /// write anywhere in the exe (static search of +0x42 writes) and
+    /// scanThunderAttack (file 0x127610) is only reached virtually — treated as
+    /// unreachable in 1P. Deviations: dash/throw entry conditions and damage
+    /// approximated; scan boxes approximated (|dx|<70, |dy|<14); guard reaction
+    /// not distinct.
     private func stepMegatron(_ i: Int, dx: CGFloat, dy: CGFloat) {
         if enemies[i].mHold > 0 { enemies[i].mHold -= 1 }
         let t = enemies[i].bTick
@@ -4661,11 +4679,28 @@ final class ArenaScene: SKScene {
                     else if Int.random(in: 0..<4, using: &rng) == 0 { setState(10) }
                 }
             }
-        case 2: enemies[i].fr = 499 + t % 41; walk(1); if t > 80 { setState(1) }
+        case 2: enemies[i].fr = 499 + t % 41; walk(1); if t > 80 { setState(abs(dx) > 70 && abs(dx) < 170 ? 55 : 1) }   // v4.176: exe state 2 -> 55 (file 0x122259)
         case 3: enemies[i].fr = 541 + t % 46; walk(1); if t > 90 { setState(1) }
         case 4: enemies[i].fr = 588 + t % 46; walk(1); if t > 90 { setState(1) }
         case 5: enemies[i].fr = 817 + t % 27; walk(1.5); if t > 60 { setState(1) }
-        case 30: enemies[i].fr = t % 24; walk(1); if t > 120 { setState(1) }
+        case 30: enemies[i].fr = t % 24; walk(1); if t > 90 { setState(abs(dx) > 80 ? 20 : 1) }   // v4.176: exe state 30 -> 20 dash (file 0x122BCC)
+        case 20:   // v4.176 dash: frame 1880+t, rushes the player (scanDashAttack file 0x126E90)
+            enemies[i].fr = 1880 + t
+            enemies[i].node.facingLeft = dx < 0
+            let nx = enemies[i].x + (dx > 0 ? 4 : -4)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            if abs(dx) < 40 && abs(dy) < 14 { scan(10) }
+            if t >= 30 { setState(1) }
+        case 55:   // v4.176 throw wind-up: frame 308+t
+            enemies[i].fr = 308 + t; enemies[i].node.facingLeft = dx < 0
+            if t >= 40 { setState(54) }
+        case 54:   // v4.176 throw: frame 1101+t, unhittable while hit count <= threshold (file 0x124B31)
+            enemies[i].fr = 1101 + t; lunge(i, frame: 1101 + t)
+            if t >= 28 { setState(108) }
+        case 108:   // v4.176 throw follow-through: frame 1130+t
+            enemies[i].fr = 1130 + t; lunge(i, frame: 1130 + t)
+            if (1140...1160).contains(1130 + t) { scan(10) }
+            if t >= 40 { setState(1) }
         case 31: enemies[i].fr = 25 + t % 18; walk(1); if t > 60 { setState(1) }
         case 10: enemies[i].fr = 1646 + t; if t > 40 { setState(1) }
         case 101:
