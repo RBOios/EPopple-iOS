@@ -426,6 +426,13 @@ struct TitleView: View {
             Slider(value: value, in: 0...1, step: 1.0 / 64.0)
                 .onChange(of: value.wrappedValue) { focusedItem = item; apply($0) }
             Text("크게").font(.caption2).foregroundColor(.gray)
+            // v4.218: current volume as a percent; fixed width + tabular
+            // digits so the slider does not jump while dragging or when the
+            // gamepad adjusts the row.
+            Text("\(Int((value.wrappedValue * 100).rounded()))%")
+                .font(Font.caption.monospacedDigit())
+                .foregroundColor(.white)
+                .frame(width: 44, alignment: .trailing)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 8)
