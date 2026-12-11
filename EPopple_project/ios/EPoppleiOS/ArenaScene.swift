@@ -329,7 +329,7 @@ final class ArenaScene: SKScene {
     // stage mode
     private let cam = SKCameraNode()
     private var bg: SKSpriteNode?
-    private var ockBackNode: SKSpriteNode?   // v4.200: MAPOCK parallax back layer (OCKBACK.PCX), behind bg
+    private var ockBackNodes: [(n: SKSpriteNode, dx: CGFloat, dy: CGFloat)] = []   // v4.200: MAPOCK parallax back layer (OCKBACK.PCX) behind bg; v4.214: 3x3 tiling so the expanded viewport never runs off the 656x400 layer
     private var floorMap: FloorMap?
     private var mapW: CGFloat = 480, mapH: CGFloat = 270
     private var stageSpawns: [(cls: String, x: CGFloat, y: CGFloat, done: Bool, sp: [Int]?, tag: Int)] = []
@@ -484,8 +484,13 @@ final class ArenaScene: SKScene {
     override init(size: CGSize) {
         super.init(size: size)
         Breadcrumb.log("ArenaScene init start cfg=\(cfg != nil)")
+        // v4.214: the viewport size is set from the display aspect
+        // (setViewport, driven by ArenaView's GeometryReader) and matches
+        // it, so aspectFit fills the screen with no bars and no distortion;
+        // only past the caps (ultra-wide / portrait) does it letterbox the
+        // capped viewport instead of cropping below 480x270.
         scaleMode = .aspectFit
-        backgroundColor = .black   // v4.203: full-screen letterbox bars are black, like the original
+        backgroundColor = .black   // v4.203: bars / beyond-map fill are black, like the original
         rebuildPlayer()
         Breadcrumb.log("ArenaScene player built")
         addChild(debugLayer); debugLayer.zPosition = 5000; debugLayer.isHidden = true
@@ -508,6 +513,120 @@ final class ArenaScene: SKScene {
         Breadcrumb.log("ArenaScene init done")
     }
     required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) not used") }
+
+    // MARK: v4.214 dynamic viewport (expand the visible map to the device aspect)
+    //
+    // User request: instead of black bars, show more of the map. The viewport
+    // never shows less than the old 480x270. Phone and pad layouts are
+    // separate presets (EPoppleLayout in ArenaView.swift):
+    // - Phone landscape (aspect >= 16:9, ~19.5:9): height 270,
+    //   width = 270 * aspect (~585), capped at 640 (ultra-wide).
+    //   Phone portrait keeps 480x270 letterboxed (no tall-slit expansion).
+    // - Pad landscape (4:3): width 480, height = 480 / aspect = 360.
+    //   Pad portrait: height capped at 480 (480x480, top/bottom bars).
+    // The map itself runs full-bleed under the notch/Dynamic Island; HUD,
+    // boss bar, keypad and dialogue anchoring are inset by the safe area
+    // converted to scene units (safeInsetsScene), and the overlay controls
+    // respect the safe area in ArenaView.
+    // DOS view was 320x200 and the port's 480x270 already deviated; the
+    // expanded view is a further documented deviation (ARENA.md v4.214).
+    // Scripted camera targets/triggers keep their 480x270-reference framing:
+    // pan targets are absolute centres (clamped into the map in
+    // refreshPlayer) and view-edge triggers read refViewX/refViewTop, so
+    // event timing does not shift with the device aspect.
+    /// Safe-area insets in scene units (converted in setViewport): how much
+    /// of each viewport edge is under the notch/Dynamic Island/home
+    /// indicator. HUD-class anchoring adds these; the map ignores them.
+    private var safeInsetsScene: (left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0, 0)
+    func setViewport(for viewSize: CGSize, safeArea: (left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0, 0)) {
+        guard viewSize.width > 0, viewSize.height > 0 else { return }
+        let layout = EPoppleLayout.current
+        let aspect = viewSize.width / viewSize.height
+        let target: CGSize
+        if aspect >= 480.0 / 270.0 {
+            target = CGSize(width: min(layout.maxViewportWidth, 270 * aspect), height: 270)
+        } else if aspect < 1 && layout.portraitLetterbox {
+            target = CGSize(width: 480, height: 270)   // phone portrait: letterboxed, controls below the game
+        } else {
+            target = CGSize(width: 480, height: min(layout.maxViewportHeight, 480 / aspect))
+        }
+        // Convert the pt safe-area insets to scene units through the
+        // aspect-fit presentation (accounting for letterbox bars when a cap
+        // or phone-portrait letterbox leaves some).
+        let fit = min(viewSize.width / target.width, viewSize.height / target.height)
+        let barX = (viewSize.width - target.width * fit) / 2
+        let barY = (viewSize.height - target.height * fit) / 2
+        let insets = (left: max(0, (safeArea.left - barX) / fit),
+                      right: max(0, (safeArea.right - barX) / fit),
+                      top: max(0, (safeArea.top - barY) / fit),
+                      bottom: max(0, (safeArea.bottom - barY) / fit))
+        let sizeChanged = abs(target.width - size.width) > 0.5 || abs(target.height - size.height) > 0.5
+        let insetsChanged = abs(insets.left - safeInsetsScene.left) > 0.5 || abs(insets.right - safeInsetsScene.right) > 0.5
+            || abs(insets.top - safeInsetsScene.top) > 0.5 || abs(insets.bottom - safeInsetsScene.bottom) > 0.5
+        guard sizeChanged || insetsChanged else { return }
+        safeInsetsScene = insets
+        if sizeChanged {
+            size = target   // didChangeSize -> layoutViewport
+            GameLog.log("VIEWPORT scene=\(Int(target.width))x\(Int(target.height)) view=\(Int(viewSize.width))x\(Int(viewSize.height)) safeScene=(\(Int(insets.left)),\(Int(insets.right)),\(Int(insets.top)),\(Int(insets.bottom)))")
+        } else {
+            layoutViewport()   // notch side flipped (180 rotation), same size
+        }
+        refreshPlayer()
+    }
+    override func didChangeSize(_ oldSize: CGSize) {
+        super.didChangeSize(oldSize)
+        layoutViewport()
+    }
+    /// Re-anchor every screen-space node to the current viewport. Safe to
+    /// call before the stage/HUD children exist (didChangeSize can fire
+    /// from the superclass initialiser): every node touched is optional or
+    /// a stored property with a default.
+    private func layoutViewport() {
+        hud.position = CGPoint(x: -size.width / 2 + 8 + safeInsetsScene.left, y: size.height / 2 - 18 - safeInsetsScene.top)
+        hpBarBG.position = CGPoint(x: -size.width / 2 + 8 + safeInsetsScene.left, y: size.height / 2 - 34 - safeInsetsScene.top)
+        hpBarFill.position = hpBarBG.position
+        if let floor = arenaFloor {
+            floor.path = CGPath(rect: CGRect(x: 0, y: floorMin - 8, width: size.width, height: floorMax - floorMin + 60), transform: nil)
+        }
+        if !inStage {
+            camBase = CGPoint(x: size.width / 2, y: size.height / 2)
+            cam.position = camBase
+            px = min(max(px, 10), max(10, size.width - 10))
+        }
+        layoutBossBar()
+        layoutWarpScreen()
+        spclOverlay?.size = size
+        updateQuakeBand()
+        positionKeypadDisplay()
+        if dialogActive { positionDialogBubble() }
+        if let n = hqDlgNode, !n.isHidden { n.position = dosScreenPoint(hqBubbleX, hqBubbleY) }
+    }
+    /// DOS 320x200 screen coords -> camera-space point at the same screen
+    /// fraction of the current viewport (dialogue bubbles; was the fixed
+    /// 1.5x / 1.35x centre scaling of the 480x270 viewport).
+    private func dosScreenPoint(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        // Clamped into the safe rect so a bubble origin never sits under the
+        // notch/Dynamic Island (compromise: the bubble sprite is native-size
+        // and extends right/down from its origin, so exact safe framing of
+        // the whole sprite is not possible without moving it off the
+        // speaker; origin clamping keeps its anchor visible).
+        let px = (x - 160) * size.width / 320
+        let py = (100 - y) * size.height / 200
+        return CGPoint(x: min(max(px, -size.width / 2 + safeInsetsScene.left), size.width / 2 - safeInsetsScene.right),
+                       y: min(max(py, -size.height / 2 + safeInsetsScene.bottom), size.height / 2 - safeInsetsScene.top))
+    }
+    /// 480x270-reference view edges for scripted triggers: event timing was
+    /// tuned against these, so they must not move with the device aspect.
+    private var refViewX: CGFloat { camBase.x - 240 }
+    private var refViewTop: CGFloat { sceneY(camBase.y + 135) }
+    /// Clamp a camera centre so the viewport never shows beyond the map
+    /// (maps smaller than the viewport are centred, black fill around).
+    private func clampedCamera(_ p: CGPoint) -> CGPoint {
+        guard inStage else { return CGPoint(x: size.width / 2, y: size.height / 2) }
+        let x = mapW <= size.width ? mapW / 2 : min(max(p.x, size.width / 2), mapW - size.width / 2)
+        let y = mapH <= size.height ? mapH / 2 : min(max(p.y, size.height / 2), mapH - size.height / 2)
+        return CGPoint(x: x, y: y)
+    }
 
     private func rebuildPlayer() {
         player.removeFromParent()
@@ -718,7 +837,7 @@ final class ArenaScene: SKScene {
     }
 
     private func buildStage() {
-        bg?.removeFromParent(); bg = nil; ockBackNode?.removeFromParent(); ockBackNode = nil; floorMap = nil; stageSpawns = []
+        bg?.removeFromParent(); bg = nil; for t in ockBackNodes { t.n.removeFromParent() }; ockBackNodes = []; floorMap = nil; stageSpawns = []
         for e in elevs { e.node?.removeFromParent(); e.actor?.removeFromParent() }; elevs = []
         for s in sunks { s.node?.removeFromParent() }; sunks = []
         for it in items { it.node?.removeFromParent() }; items = []
@@ -1109,9 +1228,9 @@ final class ArenaScene: SKScene {
         let interval = snowIntensity == 1 ? 30 : 5
         if snowT % interval == 0 {
             let dir = (snowT / interval) % 4
-            let ox = CGFloat(Int.random(in: 0..<50, using: &rng) * 6) * (dir % 2 == 0 ? -1 : 1)
+            let ox = CGFloat(Int.random(in: 0..<50, using: &rng)) * (size.width / 2 + 60) / 50 * (dir % 2 == 0 ? -1 : 1)   // v4.214: was *6 (max 294) around the 480-wide view
             let oy = CGFloat(Int.random(in: 0..<25, using: &rng) * 2) * (dir < 2 ? 1 : -1)
-            let x = camBase.x + ox, y = py + oy + 120
+            let x = camBase.x + ox, y = camBase.y + size.height / 2 - 55 + oy   // v4.214: was py+120, near the old view top
             let type = oy > 15 ? 2 : (oy < -8 ? 0 : 1)
             let n: SKShapeNode
             if var pool = snowFlakePool[type], let reused = pool.popLast() { snowFlakePool[type] = pool; n = reused }
@@ -1131,7 +1250,7 @@ final class ArenaScene: SKScene {
             snowFlakes[i].node.position = CGPoint(x: snowFlakes[i].x, y: snowFlakes[i].y)
         }
         snowFlakes.removeAll { f in
-            if f.y < camBase.y - 160 || abs(f.x - camBase.x) > 320 {
+            if f.y < camBase.y - size.height / 2 - 25 || abs(f.x - camBase.x) > size.width / 2 + 80 {   // v4.214: was -160 / 320 at 480x270
                 f.node.isHidden = true
                 if (snowFlakePool[f.type]?.count ?? 0) < 64 { snowFlakePool[f.type, default: []].append(f.node) } else { f.node.removeFromParent() }
                 return true
@@ -1224,7 +1343,7 @@ final class ArenaScene: SKScene {
         }
         // Control2: camera trigger -> ControlMouse (610,1610); slot clear -> glove.
         if s6c2State == 0 {
-            let viewX = camBase.x - size.width / 2, viewY = mapH - camBase.y - size.height / 2
+            let viewX = refViewX, viewY = mapH - camBase.y - 135   // v4.214: reference edges, trigger timing unchanged
             if (viewX > 350 && viewY < 1420) || (abs(px - 610) < 300 && abs(mapY - 1610) < 220) {
                 s6c2State = 1
                 let n = ActorNode(set: "ITEM17"); n.show(556)
@@ -1418,9 +1537,12 @@ final class ArenaScene: SKScene {
     private static func warpNumber(for stage: String) -> Int? {
         switch stage { case "MAP001": return 1; case "MAP002": return 2; case "MAP003": return 3; case "MAP004": return 4; case "MAP006": return 5; case "MAP007": return 6; default: return nil }
     }
-    /// The 640x400 warp map is scaled to the 480x270 scene (432x270); markers are drawn at
-    /// 0.5 scale on the map; labels are counter-scaled to render at their natural size.
-    private static let warpMapScale: CGFloat = 0.675
+    /// The 640x400 warp map is scaled to fit the viewport (v4.214: was the
+    /// fixed 0.675 of the 480x270 scene; now min(w/640, h/400), centred);
+    /// markers are drawn at 0.5 scale on the map; labels are counter-scaled
+    /// to render at their natural size.
+    private var warpScale: CGFloat = 0.675
+    private var warpDimNode: SKSpriteNode?
     private static let warpMarkerScale: CGFloat = 0.5
     /// Warp destinations the player has visited (persisted in SaveData.warpActive).
     private var warpActive: [Int] = []
@@ -1479,9 +1601,9 @@ final class ArenaScene: SKScene {
         warpSel = Self.warpNumber(for: stage).flatMap { warpActive.contains($0) ? $0 : nil } ?? warpActive.min() ?? 1
         warpT2 = 0; warpMoveLatched = false
         let root = SKNode(); root.zPosition = 8000; cam.addChild(root); warpNode = root
-        let dim = SKSpriteNode(color: .black, size: CGSize(width: 480, height: 270))
-        dim.alpha = 0.55; dim.zPosition = -1; root.addChild(dim)
-        let map = SKNode(); map.xScale = Self.warpMapScale; map.yScale = Self.warpMapScale; root.addChild(map); warpMapNode = map
+        let dim = SKSpriteNode(color: .black, size: size)
+        dim.alpha = 0.55; dim.zPosition = -1; root.addChild(dim); warpDimNode = dim
+        let map = SKNode(); root.addChild(map); warpMapNode = map
         if let (tex, size) = Library.textureWithSize("Stages/WARPMAP1.png") {
             let bg = SKSpriteNode(texture: tex); bg.size = size; bg.position = .zero; map.addChild(bg)
         }
@@ -1494,15 +1616,10 @@ final class ArenaScene: SKScene {
                 map.addChild(m); warpMarkerNodes[d.num] = m
             }
             let lab = ActorNode(set: "WARPK"); lab.show((d.num - 1) * 9)
-            lab.xScale = 1.0 / Self.warpMapScale; lab.yScale = 1.0 / Self.warpMapScale
-            // Label origin: centred under the marker. The WARPK glyphs extend ~19 px above
-            // the frame origin (counter-scaled to ~28 map px), so the origin sits ~32 map px
-            // below the marker's bottom edge.
-            let lx = d.mx - d.labelW * (1.0 / Self.warpMapScale) / 2
-            let ly = d.my + d.sprH * Self.warpMarkerScale / 2 + 32
-            lab.position = CGPoint(x: lx - 320, y: 200 - ly); lab.zPosition = 2
+            lab.zPosition = 2
             map.addChild(lab); warpLabelNodes[d.num] = lab
         }
+        layoutWarpScreen()   // v4.214: fit scale + label counter-scale/positions for this viewport
         refreshWarpMarkers()
         warpSelectActive = true
         Sfx.playSound(0x18)   // WARPST on open (inferred: A_Warp plays 0x18 on enter; WARPEND on confirm)
@@ -1510,9 +1627,27 @@ final class ArenaScene: SKScene {
         GameLog.log("WARP open from=\(stage) sel=\(warpSel) active=\(warpActive)")
     }
 
+    /// v4.214: fit the 640x400 warp map into the current viewport (centred,
+    /// dim covers the whole viewport) and re-counter-scale the labels.
+    /// Label origin: centred under the marker. The WARPK glyphs extend ~19 px
+    /// above the frame origin (counter-scaled), so the origin sits ~32 map px
+    /// below the marker's bottom edge.
+    private func layoutWarpScreen() {
+        warpDimNode?.size = size
+        warpScale = min(size.width / 640, size.height / 400)
+        warpMapNode?.xScale = warpScale; warpMapNode?.yScale = warpScale
+        for d in Self.warpDests {
+            guard let lab = warpLabelNodes[d.num] else { continue }
+            lab.xScale = 1.0 / warpScale; lab.yScale = 1.0 / warpScale
+            let lx = d.mx - d.labelW * (1.0 / warpScale) / 2
+            let ly = d.my + d.sprH * Self.warpMarkerScale / 2 + 32
+            lab.position = CGPoint(x: lx - 320, y: 200 - ly)
+        }
+    }
+
     private func closeWarpScreen() {
         warpNode?.removeFromParent(); warpNode = nil
-        warpMapNode = nil; warpMarkerNodes = [:]; warpLabelNodes = [:]
+        warpMapNode = nil; warpDimNode = nil; warpMarkerNodes = [:]; warpLabelNodes = [:]
         warpSelectActive = false
     }
 
@@ -1582,7 +1717,7 @@ final class ArenaScene: SKScene {
     }
 
     private func overlay(_ color: SKColor, _ alpha: CGFloat) {
-        if spclOverlay == nil { let o = SKSpriteNode(color: .black, size: CGSize(width: 480, height: 270)); o.zPosition = 9000; cam.addChild(o); spclOverlay = o }
+        if spclOverlay == nil { let o = SKSpriteNode(color: .black, size: size); o.zPosition = 9000; cam.addChild(o); spclOverlay = o }   // v4.214: full viewport (layoutViewport resizes on rotation)
         spclOverlay?.color = color; spclOverlay?.alpha = max(0, min(1, alpha))
     }
     /// ControlSpecialRoomEvent timeline (state numbers/lengths from the exe): gather + wait, event-frame animation
@@ -1684,7 +1819,7 @@ final class ArenaScene: SKScene {
         lvBannerV += 1
         if lvBannerX > 320 { l.removeFromParent(); lvLabel = nil; return }
         let ox = (size.width - 320) / 2                  // the exe view is 320 wide; centre it in ours
-        l.position = CGPoint(x: lvBannerX + ox - size.width / 2, y: size.height / 2 - 40 - (size.height - 240) / 2)
+        l.position = CGPoint(x: lvBannerX + ox - size.width / 2, y: size.height / 2 - 55 - safeInsetsScene.top)   // v4.214: DOS screen y 40/200 from the top (was a constant 80 above centre), safe-area inset
     }
     private static let fxClips: [EffectClip] = Library.effects()
     /// One-shot effect clip from Resources/Effects at a scene position with the clip's own frame times. Returns false when the clip is missing.
@@ -2156,8 +2291,7 @@ final class ArenaScene: SKScene {
         speakerTick += 1
         updateSpeakerEyes()
         func centre(_ viewX: CGFloat, _ viewY: CGFloat) -> CGPoint {
-            CGPoint(x: min(max(viewX + 160, size.width / 2), max(size.width / 2, mapW - size.width / 2)),
-                    y: min(max(sceneY(viewY + 100), size.height / 2), max(size.height / 2, mapH - size.height / 2)))
+            clampedCamera(CGPoint(x: viewX + 160, y: sceneY(viewY + 100)))   // v4.214: viewport-aware clamp
         }
         switch speakerPhase {
         case 1:   // ControlSpeaker state 8 pan (2 px/tick) + state 2 eye-open (>73 ticks)
@@ -2338,19 +2472,28 @@ final class ArenaScene: SKScene {
         }
         for n in keypadNodes { n.isHidden = !near }
         guard near else { return }
-        keypadNodes[0].show(12); keypadNodes[0].position = CGPoint(x: -190, y: 95)
+        positionKeypadDisplay()
+        keypadNodes[0].show(12)
         for i in 0..<10 {
             let n = keypadNodes[1 + i]
-            n.position = CGPoint(x: -132 + CGFloat(i * 6), y: 54)
             if i < keypadEntry.count { n.show(43 + keypadEntry[i]) }
             else if i == keypadEntry.count && keypadState == 0 && (speakerTick / 4) % 2 == 1 { n.show(56) }
             else { n.isHidden = true }
         }
         let status = keypadNodes[11]
-        status.position = CGPoint(x: -186, y: 38)
         if keypadState == 1 && (speakerTick / 16) % 2 == 1 { status.show(38) }
         else if keypadState == 2 && (speakerTick / 16) % 2 == 1 { status.show(40) }
         else { status.isHidden = true }
+    }
+
+    /// v4.214: keypad panel anchored to the viewport's top-left (was fixed
+    /// cam coords tuned for 480x270: panel 50 from the left, 40 below the top).
+    private func positionKeypadDisplay() {
+        guard keypadNodes.count == 12 else { return }
+        let left = -size.width / 2 + safeInsetsScene.left, top = size.height / 2 - safeInsetsScene.top   // clear of the notch side
+        keypadNodes[0].position = CGPoint(x: left + 50, y: top - 40)
+        for i in 0..<10 { keypadNodes[1 + i].position = CGPoint(x: left + 108 + CGFloat(i * 6), y: top - 81) }
+        keypadNodes[11].position = CGPoint(x: left + 54, y: top - 97)
     }
 
     /// Power_Switch (ctor file 0x137DF0) builds three Stage2Switches (ctor file 0xB7390)
@@ -2896,22 +3039,35 @@ final class ArenaScene: SKScene {
             GameLog.log("RES OCKBACK missing stage=MAPOCK", key: "ockback"); return
         }
         let tex = SKTexture(image: ui); tex.filteringMode = .nearest
-        let n = SKSpriteNode(texture: tex)
-        n.anchorPoint = .zero; n.size = CGSize(width: 656, height: 400)
-        n.zPosition = -101; addChild(n); ockBackNode = n
+        // v4.214: tile 3x3 — the expanded viewport can see past the single
+        // 656x400 layer (iPhone landscape shows map x -44..540, the layer
+        // ended near x 500; taller views run off the bottom). Tile pitch
+        // 640x400 keeps the near-periodic 320x200 pattern phase-aligned
+        // (640 % 320 == 0, 400 % 200 == 0), so seams stay near-invisible.
+        for t in ockBackNodes { t.n.removeFromParent() }; ockBackNodes = []
+        for dy in [CGFloat(-400), 0, 400] {
+            for dx in [CGFloat(-640), 0, 640] {
+                let n = SKSpriteNode(texture: tex)
+                n.anchorPoint = .zero; n.size = CGSize(width: 656, height: 400)
+                n.zPosition = -101; addChild(n)
+                ockBackNodes.append((n, dx, dy))
+            }
+        }
         layoutOckBack()
         GameLog.log("OCKBACK layer built stage=MAPOCK back=(\(ockBackX),\(ockBackY))")
     }
     private func layoutOckBack() {
         // map origin (64-BackX, 16-BackY); scene y is up, node anchor bottom-left
-        ockBackNode?.position = CGPoint(x: CGFloat(64 - ockBackX), y: mapH - 416 + CGFloat(ockBackY))
+        for t in ockBackNodes {
+            t.n.position = CGPoint(x: CGFloat(64 - ockBackX) + t.dx, y: mapH - 416 + CGFloat(ockBackY) + t.dy)
+        }
     }
     private func resetOckBack() {
         badakX = 204 << 8; badakY = 180 << 8; badakCX = 15; badakCY = 15
         ockBackX = 220; ockBackY = 180; layoutOckBack()
     }
     private func stepOckBack() {
-        guard stage == "MAPOCK", ockBackNode != nil else { return }
+        guard stage == "MAPOCK", !ockBackNodes.isEmpty else { return }
         let boss = enemies.first { $0.kind == "Ocking2" }
         let bx = boss.map { Int($0.x) } ?? 323, by = boss.map { Int(sceneY($0.y)) } ?? 169
         badakCX = badakX >> 8 > bx ? max(0, badakCX - 1) : min(34, badakCX + 1)
@@ -2947,7 +3103,7 @@ final class ArenaScene: SKScene {
     // every spawned id, summoned bolts included via their EnemyInfo slots).
     private func stepBoltCommander(_ i: Int) {
         enemies[i].bt += 1
-        guard enemies[i].bt >= 200, abs(px - enemies[i].x) < 320, abs(py - enemies[i].y) < 220 else { return }
+        guard enemies[i].bt >= 200, abs(px - enemies[i].x) < max(320, size.width / 2 + 80), abs(py - enemies[i].y) < max(220, size.height / 2 + 80) else { return }   // v4.214
         enemies[i].bt = 0
         let live = enemies.filter { $0.kind == "SummonBolt" && !$0.dead && $0.tag == enemies[i].tag }.count
             + pending.filter { $0.cls == "SummonBolt" && $0.tag == enemies[i].tag }.count
@@ -3861,7 +4017,7 @@ final class ArenaScene: SKScene {
             // is unreachable in the 480x270 viewport at this room, so the
             // proximity fallback (300x220 of the statue, event-group convention)
             // is what normally fires it on re-entry.
-            let viewX = camBase.x - size.width / 2, viewTopY = sceneY(camBase.y + size.height / 2)
+            let viewX = refViewX, viewTopY = refViewTop   // v4.214: reference edges
             let near = abs(px - 768) < 300 && abs(sceneY(py) - 872) < 220
             guard !playerDead, (viewX > 350 && viewTopY < 180) || near else { return false }
             spawnMap004Fight()
@@ -4128,7 +4284,7 @@ final class ArenaScene: SKScene {
         ghosts.append(Ghost(node: node, timer: 160, period: 250))
         let viewX = camBase.x - size.width / 2, viewTop = sceneY(camBase.y + size.height / 2)
         for (dx, dy) in [(-30, 50), (160, 150), (0, 180), (100, 200), (40, 0), (180, 20)] as [(CGFloat, CGFloat)] {
-            spawnMist(x: viewX + dx, my: viewTop + dy)
+            spawnMist(x: viewX + dx * size.width / 480, my: viewTop + dy * size.height / 270)   // v4.214: spread over the expanded viewport
         }
         if !map004PuzzleDone {
             for (sx, sy) in Self.switchSpots {
@@ -4155,7 +4311,7 @@ final class ArenaScene: SKScene {
         let viewX = camBase.x - size.width / 2
         let viewTop = sceneY(camBase.y + size.height / 2)
         let playerZ = heights ? zAbs : CGFloat(floorH(px, py))
-        let viewRow = viewTop - playerZ + 302   // exe DS:0x5d76 screen-row space (approximation)
+        let viewRow = refViewTop - playerZ + 302   // exe DS:0x5d76 screen-row space (approximation); v4.214: 480x270-reference top so ghost/death/wave timing is device-independent
         let pmy = sceneY(py)
         let grounded = jumpT < 0 && fallT < 0 && dropT < 0
         // ControlMist top-up + drift.
@@ -4163,12 +4319,12 @@ final class ArenaScene: SKScene {
         if mists.count < 5, mistT % 40 == 0 {
             let spots: [(CGFloat, CGFloat)] = [(-90, 50), (400, 150), (140, -40), (250, 220), (-60, 180), (320, 20)]
             let s = spots[(mistT / 40) % spots.count]
-            spawnMist(x: viewX + s.0, my: viewTop + s.1)
+            spawnMist(x: viewX + s.0 * size.width / 480, my: viewTop + s.1 * size.height / 270)   // v4.214: cover the expanded viewport
         }
         for i in mists.indices.reversed() {
             mists[i].x += mists[i].vx
             let m = mists[i]
-            if m.x < viewX - 150 || m.x > viewX + 470 || m.my < viewTop - 100 || m.my > viewTop + 300 {
+            if m.x < viewX - 150 || m.x > viewX + size.width - 10 || m.my < viewTop - 100 || m.my > viewTop + size.height + 30 {   // v4.214: was viewX+470 / viewTop+300 at 480x270
                 m.node.removeFromParent(); mists.remove(at: i)
             } else { m.node.position = CGPoint(x: m.x, y: sceneY(m.my)) }
         }
@@ -4179,7 +4335,7 @@ final class ArenaScene: SKScene {
         }
         guard !locked else { return }   // death zone/card/wave/puzzle wait out cutscenes (mist + ghosts above keep running, as in the exe control list)
         // Control2 death zone.
-        if viewX < 400, viewRow > 1850, !playerDead, invuln == 0, godTimer == 0, dropT < 0,
+        if refViewX < 400, viewRow > 1850,   // v4.214: reference edge !playerDead, invuln == 0, godTimer == 0, dropT < 0,
            playerZ < 490, (px >= 160 && px < 256) || (px >= 328 && px < 424) {
             pHP = 0; pstate = .dead; invuln = 0
             Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell")
@@ -4192,7 +4348,7 @@ final class ArenaScene: SKScene {
             onStatus?("A TelephoneCard appeared")
         }
         // Control4 wave.
-        if wave4Phase == 0, viewX > 420, viewRow < 790, !playerDead {
+        if wave4Phase == 0, refViewX > 420, viewRow < 790, !playerDead {   // v4.214: reference edge
             wave4Phase = 1
             pending.append((36, "Trans1", 442, sceneY(1355), nil, nil, 0, 15, 0, 0, false))
             pending.append((26, "Trans1", 824, sceneY(1240), nil, nil, 0, 15, 0, 0, false))
@@ -5066,18 +5222,18 @@ final class ArenaScene: SKScene {
         }
         if bossBarNode == nil {
             let root = SKNode(); root.zPosition = 6100; cam.addChild(root); bossBarNode = root
-            // DOS icon (98,4) 127x11, fill (102,6) 120x6 on a 320x200 screen;
-            // position by screen fraction in the 480x270 viewport, native size.
+            // DOS icon (98,4) 127x11, fill (102,6) 120x6 on a 320x200 screen:
+            // horizontally centred (DOS centre x ~161), native size, top-anchored.
             let icon = SKSpriteNode(color: .clear, size: CGSize(width: 127, height: 11))
-            icon.position = CGPoint(x: 2, y: size.height / 2 - 11); root.addChild(icon); bossBarIcon = icon
+            root.addChild(icon); bossBarIcon = icon
             bossBarRows = (0..<6).map { r in
                 let row = SKSpriteNode(color: .white, size: CGSize(width: 120, height: 1))
                 row.anchorPoint = CGPoint(x: 0, y: 0.5)
-                row.position = CGPoint(x: -58, y: size.height / 2 - 8.5 - CGFloat(r))
                 row.zPosition = 1; root.addChild(row); return row
             }
             bossBarKind = ""; bossBarSig = ""
         }
+        layoutBossBar()   // v4.214: top edge follows the viewport height
         bossBarNode?.isHidden = false
         if bossBarKind != b.kind {
             bossBarKind = b.kind
@@ -5106,6 +5262,15 @@ final class ArenaScene: SKScene {
                 func v(_ x: Int) -> CGFloat { CGFloat((x << 2) | (x >> 4)) / 255 }
                 row.color = SKColor(red: v(c.0), green: v(c.1), blue: v(c.2), alpha: 1)
             }
+        }
+    }
+
+    /// v4.214: boss HP bar plate/fill rows anchored to the viewport top
+    /// (centred horizontally at native size, as before).
+    private func layoutBossBar() {
+        bossBarIcon?.position = CGPoint(x: 2, y: size.height / 2 - 11 - safeInsetsScene.top)
+        for (r, row) in bossBarRows.enumerated() {
+            row.position = CGPoint(x: -58, y: size.height / 2 - 8.5 - CGFloat(r) - safeInsetsScene.top)
         }
     }
 
@@ -5790,13 +5955,9 @@ final class ArenaScene: SKScene {
         boss1DialogPose()   // v4.167: BossStage1Control boss-pose choreography for this line
         motorBossDialogPose()   // v4.171: ControlMotorBoss boss-pose choreography for this line
         map004HQDialogPose()   // v4.191: Control8Stage4 HQ pose per line (0x0a/0x0d)
-        let l = d.lines[dlgIdx]
         let n = ActorNode(set: d.set); n.zPosition = 7000
-        // v4.140: DLine (x,y) are DOS 320x200 screen coords, but the scene viewport is 480x270 —
-        // scale the offset from screen centre (1.5x, 1.35x) so the bubble sits at the same screen
-        // fraction as DOS. (The bubble sprites themselves stay native-size.)
-        n.position = CGPoint(x: (l.x - 160) * 1.5, y: (100 - l.y) * 1.35)
         cam.addChild(n); dlgNode = n; dlgT = 0
+        positionDialogBubble()   // v4.140/v4.214: DOS screen fraction of the current viewport
         // v4.185: TalkBox::show (file 0x80CD0) draws the end-of-line prompt once typing
         // finishes: counter % 20 < 7 -> ITEM17.PSP sprite 612 at screen (150,150), else
         // sprite 613 at (143,148) (putFixedSprite file 0x37BD0, slot 4 = ITEM17.PSP,
@@ -5808,6 +5969,15 @@ final class ArenaScene: SKScene {
             cam.addChild(p); dlgPrompt = p
         }
     }
+    /// v4.140: DLine (x,y) are DOS 320x200 screen coords — place the bubble
+    /// at the same screen fraction of the current viewport (v4.214: was the
+    /// fixed 1.5x / 1.35x centre scaling of 480x270). Bubble sprites stay
+    /// native-size. Also called on viewport resize mid-dialogue.
+    private func positionDialogBubble() {
+        guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count, let n = dlgNode else { return }
+        let l = d.lines[dlgIdx]
+        n.position = dosScreenPoint(l.x, l.y)
+    }
     private func stepDialog() {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count, let n = dlgNode else { dlgIdx = -1; return }
         let l = d.lines[dlgIdx]
@@ -5818,7 +5988,7 @@ final class ArenaScene: SKScene {
                 p.texture = tex; p.size = sz
             }
             let sx: CGFloat = first ? 150 : 143, sy: CGFloat = first ? 150 : 148
-            p.position = CGPoint(x: (sx - 160) * 1.5, y: (100 - sy) * 1.35)
+            p.position = dosScreenPoint(sx, sy)   // v4.214: same screen fraction at any viewport
             p.isHidden = false
             dlgDoneT += 1
         }
@@ -6178,14 +6348,17 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// Speech bubble at a DOS 320x200 screen position, scaled from screen centre like showDialogLine.
+    private var hqBubbleX: CGFloat = 0, hqBubbleY: CGFloat = 0   // v4.214: last DOS bubble pos, for resize re-anchoring
+    /// Speech bubble at a DOS 320x200 screen position, same screen fraction
+    /// of the current viewport like showDialogLine (v4.214).
     private func showHQBubble(x: CGFloat, y: CGFloat, frame: Int) {
         if hqDlgNode == nil {
             let n = ActorNode(set: "TALK1X"); n.zPosition = 7000; cam.addChild(n); hqDlgNode = n
         }
+        hqBubbleX = x; hqBubbleY = y
         hqDlgNode?.isHidden = false
         hqDlgNode?.alpha = 1
-        hqDlgNode?.position = CGPoint(x: (x - 160) * 1.5, y: (100 - y) * 1.35)
+        hqDlgNode?.position = dosScreenPoint(x, y)
         hqDlgNode?.show(frame)
     }
 
@@ -6594,7 +6767,7 @@ final class ArenaScene: SKScene {
             guard elevs[i].active else { continue }   // v4.143: a quest elevator stays put until its KeyDisk is picked
             guard elevs[i].t % elevs[i].period == 0 else { continue }
             let e = elevs[i]
-            guard CGFloat(e.x) >= camL - 80, CGFloat(e.x) <= camL + 340 else { continue }
+            guard CGFloat(e.x) >= camL - 80, CGFloat(e.x) <= camL + size.width + 80 else { continue }   // v4.214: was camL+340 (DOS view + margin); visible platforms must step
             if heights, jumpT < 0, fallT < 0, Int(zAbs) == e.h {
                 let my = Int(mapH - py)
                 if my >= e.y, my < e.y + 24, [Int(px), Int(px) - 8, Int(px) + 8].contains(where: { $0 >= e.x && $0 < e.x + 56 }) { zAbs += CGFloat(e.dir) }
@@ -6646,7 +6819,7 @@ final class ArenaScene: SKScene {
         let camL = cam.position.x - size.width / 2
         for i in sunks.indices {
             let e = sunks[i]
-            guard CGFloat(e.x) >= camL - 80, CGFloat(e.x) <= camL + 400 else { continue }
+            guard CGFloat(e.x) >= camL - 80, CGFloat(e.x) <= camL + size.width + 80 else { continue }   // v4.214: was camL+400
             var on = false
             if heights, jumpT < 0, fallT < 0, Int(zAbs) == e.h {
                 let my = Int(mapH - py)
@@ -7091,12 +7264,12 @@ final class ArenaScene: SKScene {
             if c == 60 {
                 bossTalkNode?.removeFromParent()
                 let n = ActorNode(set: "TALKHDX"); n.zPosition = 7000
-                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * 1.35)
+                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * size.height / 200)
                 cam.addChild(n); bossTalkNode = n; bossTalkT = 0
             }
             if bossTalkT >= 0, let n = bossTalkNode {
                 n.show(min(363, 353 + bossTalkT / 7))
-                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * 1.35)
+                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * size.height / 200)
                 bossTalkT += 1
                 if bossTalkT > 70 { n.removeFromParent(); bossTalkNode = nil; bossTalkT = -1 }
             }
@@ -7279,7 +7452,7 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "Motor" && (enemies[i].bs == 5 || enemies[i].bs == 6 || enemies[i].bs == 7 || enemies[i].bs == 0x11) { stepMotorReaction(i); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
             if enemies[i].kind == "Bolt1" { stepBoltCommander(i) }   // v4.198: summon timer (falls through to chase/contact)
-            if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
+            if inStage && (abs(dx) > max(320, size.width / 2 + 80) || abs(dy) > max(220, size.height / 2 + 80)) { continue }   // v4.214: visible enemies always act
             let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))
             if abs(dx) > reach || abs(dy) > 4 {
                 let vx = CGFloat(enemies[i].s60) * 4 / 256, vy = CGFloat(enemies[i].s64) * 2 / 256   // px per tick, from exe
@@ -7371,8 +7544,8 @@ final class ArenaScene: SKScene {
         guard stage == "MAP002" else { return }
         switch key1Stage2State {
         case 0:
-            let viewX = camBase.x - size.width / 2
-            let viewY = mapH - camBase.y - size.height / 2
+            let viewX = refViewX   // v4.214: reference edges, trigger timing unchanged
+            let viewY = mapH - camBase.y - 135
             let near = [(1907, 898), (2022, 898)].contains { abs(CGFloat($0.0) - px) < 300 && abs(sceneY(CGFloat($0.1)) - py) < 220 }
             guard (viewX < 1906 && viewY < 58) || near else { return }
             key1Stage2State = 1
@@ -7414,7 +7587,7 @@ final class ArenaScene: SKScene {
             for (gi, g) in groups.enumerated() where gi < eventDone.count && !eventDone[gi] {
                 if g.ev == "Control2Stage2" { continue }   // v4.190: the arena waves are driven by stepArena, not the proximity event group
                 if g.ev == "Control9Stage4" { continue }   // v4.191: the statue fight is driven by stepMap004HQ, not the proximity event group
-                let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
+                let near = g.spawns.contains { abs(CGFloat($0.x) - px) < max(300, size.width / 2 + 60) && abs(sceneY(CGFloat($0.y)) - py) < max(220, size.height / 2 + 60) }   // v4.214: no pop-in at the expanded edges
                 guard near else { continue }
                 eventDone[gi] = true
                 for s in g.spawns {
@@ -7481,7 +7654,7 @@ final class ArenaScene: SKScene {
         respawnTimers.removeAll { $0.t <= 0 }
         for i in stageSpawns.indices where !stageSpawns[i].done {
             let s = stageSpawns[i]
-            guard abs(s.x - px) < 300, abs(s.y - py) < 200, let k = cfg.enemies[s.cls] else { continue }
+            guard abs(s.x - px) < max(300, size.width / 2 + 60), abs(s.y - py) < max(200, size.height / 2 + 60), let k = cfg.enemies[s.cls] else { continue }   // v4.214
             stageSpawns[i].done = true
             let node = ActorNode(set: k.set)
             addChild(node)
@@ -9121,19 +9294,26 @@ final class ArenaScene: SKScene {
         guard let c = chr else { return }
         player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0))
         if inStage {
+            // v4.214: every centre is clamped into the map for the current
+            // viewport (clampedCamera; small maps like the 336x240 special
+            // room centre with black fill), so the expanded view never shows
+            // beyond the map edges. Scripted pan targets stay absolute —
+            // panCamera arrival checks are unchanged, only the displayed
+            // centre is pulled in when the viewport outgrows the framing.
             if let o = camOverride {   // v4.153: scripted camera (ControlEvent1_2 pans DS:0x5d72/0x5d76); the follow cam resumes when it clears
-                camBase = o; cam.position = CGPoint(x: o.x, y: o.y - quakeShift)
+                camBase = clampedCamera(o)
             } else if stage == "MAPOCK" {
                 // v4.185: processBossOckViewBackXY (file 0x5BC90) locks the DOS view at
                 // (64,16) every tick; centre of the 320x200 view is map (224,116), i.e.
-                // scene (224, mapH-116) = (224,284) on the 496x400 FLOOROCK. The 480x270
-                // viewport then shows ~16 units of dark background left and ~19 on top.
-                camBase = CGPoint(x: 224, y: mapH - 116); cam.position = CGPoint(x: 224, y: mapH - 116 - quakeShift)
+                // scene (224, mapH-116) = (224,284) on the 496x400 FLOOROCK. Expanded
+                // viewports show more around it: iPhone landscape (585 wide > the 496
+                // map) centres the room horizontally; iPad landscape (480x360) clamps
+                // the centre to (240,220).
+                camBase = clampedCamera(CGPoint(x: 224, y: mapH - 116))
             } else {
-                let cx = mapW <= size.width ? mapW / 2 : max(size.width / 2, min(mapW - size.width / 2, px))     // small map (special room 336x240): centred
-                let cy = mapH <= size.height ? mapH / 2 : max(size.height / 2, min(mapH - size.height / 2, py + 40))
-                camBase = CGPoint(x: cx, y: cy); cam.position = CGPoint(x: cx, y: cy - quakeShift)   // v4.151: the quake shifts the view up (see stepQuake)
+                camBase = clampedCamera(CGPoint(x: px, y: py + 40))
             }
+            cam.position = CGPoint(x: camBase.x, y: camBase.y - quakeShift)   // v4.151: the quake shifts the view up (see stepQuake)
         }
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1

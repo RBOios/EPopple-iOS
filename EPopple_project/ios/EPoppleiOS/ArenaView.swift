@@ -1,5 +1,6 @@
 import SwiftUI
 import SpriteKit
+import UIKit
 
 /// v4.131: a start request from the title screen (1P GAME -> character select).
 /// The App owns one and bumps `token` on every Start; ArenaView applies it once
@@ -12,9 +13,12 @@ struct ArenaStartRequest: Equatable {
     var save: SaveData? = nil
 }
 
-/// v4.203: full-screen immersive game screen. The scene fills the display
-/// (480x270 aspect-fit inside, black bars) and touch controls are overlaid
+/// v4.203: full-screen immersive game screen with touch controls overlaid
 /// semi-transparent at the bottom corners.
+/// v4.214: the scene viewport expands to the display aspect instead of
+/// letterboxing 480x270 — wider screens show more map horizontally,
+/// taller screens more vertically (never less than 480x270; see
+/// ArenaScene.setViewport for the formula and caps).
 /// v4.206: controls follow the Android reference layout — joystick +
 /// character-swap button bottom-left; item / 공격 (attack) / 점프 (jump)
 /// round buttons bottom-right. Item tap uses the selected item
@@ -54,6 +58,47 @@ struct ArenaStartRequest: Equatable {
 /// 39pt) and the in-button labels are now diameter-relative instead of
 /// fixed caption size so they cannot overflow the smaller circles.
 /// Geometry ratios, anchor, fills, sprites, and actions unchanged.
+/// v4.214: per-device-class layout presets (user direction: phone and pad
+/// layouts separate, not one shared formula). Every idiom-tuned number —
+/// viewport expansion caps and overlay control sizing/anchoring — lives
+/// here so each device class can be tuned independently.
+/// - Phone landscape expands the viewport width (height 270 fixed);
+///   phone portrait keeps the 480x270 viewport letterboxed (a tall-slit
+///   expansion would show a narrow column of map; letterboxed, the game
+///   sits centred with the controls below it like a handheld).
+/// - Pad landscape expands the height (width 480 fixed, 4:3 -> 480x360);
+///   pad portrait expands to the 480x480 cap with top/bottom bars.
+/// - Pad controls are larger in absolute pt (bigger screen, longer thumb
+///   travel); phone values are the user-tuned v4.213 numbers unchanged.
+struct EPoppleLayout {
+    var maxViewportWidth: CGFloat    // cap when expanding width (aspect >= 16:9)
+    var maxViewportHeight: CGFloat   // cap when expanding height (aspect < 16:9)
+    var portraitLetterbox: Bool      // aspect < 1 keeps 480x270 instead of expanding height
+    var joystickCap: CGFloat
+    var joystickFloor: CGFloat
+    var joystickWidthCoeff: CGFloat
+    var buttonCap: CGFloat           // diamond button diameter
+    var buttonFloor: CGFloat
+    var buttonWidthCoeff: CGFloat
+    var buttonHeightCoeff: CGFloat
+    var margin: CGFloat              // horizontal control margin, added to the safe-area inset
+    var bottomMargin: CGFloat        // added to the bottom safe-area inset (home indicator)
+
+    static let phone = EPoppleLayout(
+        maxViewportWidth: 640, maxViewportHeight: 360, portraitLetterbox: true,
+        joystickCap: 120, joystickFloor: 84, joystickWidthCoeff: 0.27,
+        buttonCap: 58.5, buttonFloor: 39, buttonWidthCoeff: 0.1275, buttonHeightCoeff: 0.15,
+        margin: 16, bottomMargin: 16)
+    static let pad = EPoppleLayout(
+        maxViewportWidth: 640, maxViewportHeight: 480, portraitLetterbox: false,
+        joystickCap: 150, joystickFloor: 110, joystickWidthCoeff: 0.20,
+        buttonCap: 72, buttonFloor: 52, buttonWidthCoeff: 0.09, buttonHeightCoeff: 0.11,
+        margin: 24, bottomMargin: 24)
+    static var current: EPoppleLayout {
+        UIDevice.current.userInterfaceIdiom == .pad ? .pad : .phone
+    }
+}
+
 /// v4.206: overlay state pushed by the scene on change (swap character,
 /// item counts/selection). A class so the scene callback can write it.
 final class ArenaControlModel: ObservableObject {
@@ -98,6 +143,18 @@ struct ArenaView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            // v4.214: feed the full display size (safe area ignored, like
+            // the SpriteView) to the scene so its viewport matches the
+            // device aspect; rotation/resize updates it live. The controls
+            // overlay keeps its own safe-area GeometryReader below.
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { scene.setViewport(for: geo.size, safeArea: (geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, geo.safeAreaInsets.top, geo.safeAreaInsets.bottom)) }
+                    .onChange(of: geo.size) { _ in scene.setViewport(for: geo.size, safeArea: (geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, geo.safeAreaInsets.top, geo.safeAreaInsets.bottom)) }
+                    // 180-degree rotation keeps the size but flips the notch side:
+                    .onChange(of: geo.safeAreaInsets) { _ in scene.setViewport(for: geo.size, safeArea: (geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, geo.safeAreaInsets.top, geo.safeAreaInsets.bottom)) }
+            }
+            .ignoresSafeArea()
             SpriteView(scene: scene).ignoresSafeArea()
             controlsOverlay
         }
@@ -124,17 +181,24 @@ struct ArenaView: View {
     /// game shows through. Sizes shrink on narrow (portrait phone) widths
     /// and short (landscape phone) heights so nothing overlaps.
     private var controlsOverlay: some View {
+        // v4.214: the reader spans the full display (ignoresSafeArea) and
+        // the anchors are inset explicitly by geo.safeAreaInsets + the
+        // idiom margin, so the joystick/diamond never touch the notch /
+        // Dynamic Island side edge or the home-indicator edge, in either
+        // landscape orientation. (Before v4.214 this reader had no
+        // ignoresSafeArea, so SwiftUI already laid it out inside the safe
+        // area with a flat 16pt margin — clear of the notch, but implicit
+        // and identical on phone/pad. The map/HUD side is handled in
+        // ArenaScene.setViewport/layoutViewport.)
         GeometryReader { geo in
+            let layout = EPoppleLayout.current
             let w = geo.size.width
             let h = geo.size.height
-            let stick: CGFloat = min(120, max(84, w * 0.27))
-            // Uniform diamond diameter. The cluster is 2.5 diameters
-            // across (see diamondCluster), so cap by height as well as
-            // width: iPhone landscape (h~390) gets ~58.5pt buttons /
-            // ~146pt cluster, portrait phones shrink by width.
-            // v4.213: 25% smaller than v4.212 (was cap 78 / floor 52 /
-            // w*0.17 / h*0.20), scaled uniformly by 0.75.
-            let btn: CGFloat = min(58.5, max(39, min(w * 0.1275, h * 0.15)))
+            let stick: CGFloat = min(layout.joystickCap, max(layout.joystickFloor, w * layout.joystickWidthCoeff))
+            // Uniform diamond diameter; the cluster is 2.5 diameters across
+            // (see diamondCluster). Phone: v4.213 values (cap 58.5pt);
+            // pad: larger cap/floor for the bigger screen.
+            let btn: CGFloat = min(layout.buttonCap, max(layout.buttonFloor, min(w * layout.buttonWidthCoeff, h * layout.buttonHeightCoeff)))
             VStack {
                 Spacer()
                 HStack(alignment: .bottom, spacing: 10) {
@@ -142,10 +206,12 @@ struct ArenaView: View {
                     Spacer()
                     diamondCluster(diameter: btn)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .padding(.leading, geo.safeAreaInsets.leading + layout.margin)
+                .padding(.trailing, geo.safeAreaInsets.trailing + layout.margin)
+                .padding(.bottom, geo.safeAreaInsets.bottom + layout.bottomMargin)
             }
         }
+        .ignoresSafeArea()
     }
 
     /// v4.213: in-button label size scales with the button diameter
