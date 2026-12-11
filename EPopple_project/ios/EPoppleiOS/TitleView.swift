@@ -109,7 +109,7 @@ struct TitleView: View {
     private func menuButton(_ label: String, enabled: Bool = true, note: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
-                Text(label).font(.title3).bold()
+                Text(label).font(Font.title3.bold())
                     .foregroundColor(enabled ? .white : .gray)
                 if let note = note {
                     Text(note).font(.caption2).foregroundColor(.gray)
@@ -167,7 +167,7 @@ struct TitleView: View {
                         .font(.caption).foregroundColor(.white.opacity(0.7))
                 }
                 Button(page + 1 < pages.count ? "다음" : "닫기") { advancePage(pages.count) }
-                    .font(.caption).bold().foregroundColor(.white)
+                    .font(Font.caption.bold()).foregroundColor(.white)
             }
         }
         .padding(.horizontal, 24)
@@ -233,7 +233,7 @@ struct TitleView: View {
             VStack(spacing: 6) {
                 TitleArt.view(portrait)
                     .aspectRatio(contentMode: .fit).frame(height: 110)
-                Text(character).font(.title3).bold().foregroundColor(.white)
+                Text(character).font(Font.title3.bold()).foregroundColor(.white)
             }
             .frame(width: 120)
             .padding(.vertical, 8)

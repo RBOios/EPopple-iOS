@@ -2877,7 +2877,7 @@ final class ArenaScene: SKScene {
     }
     private func layoutOckBack() {
         // map origin (64-BackX, 16-BackY); scene y is up, node anchor bottom-left
-        ockBackNode?.position = CGPoint(x: 64 - ockBackX, y: mapH - 416 + CGFloat(ockBackY))
+        ockBackNode?.position = CGPoint(x: CGFloat(64 - ockBackX), y: mapH - 416 + CGFloat(ockBackY))
     }
     private func resetOckBack() {
         badakX = 204 << 8; badakY = 180 << 8; badakCX = 15; badakCY = 15
@@ -3002,7 +3002,7 @@ final class ArenaScene: SKScene {
             }
             extraCondensersDone.insert(c.id); autoSave()
             buildExtraCondensers()
-            dropItem(c.item, c.count, x: c.x, y: sceneY(c.y))
+            dropItem(c.item, n: c.count, x: c.x, y: sceneY(c.y))
             GameLog.log("EXPCOND exploded id=\\(c.id) item=\\(c.item)x\\(c.count) stage=\\(stage)")
             onStatus?("Something came out")
             return   // buildExtraCondensers replaced the array
@@ -3255,7 +3255,7 @@ final class ArenaScene: SKScene {
         platStatic.removeLast(3)
         buildPlatCondenser()
         applyOverrides()
-        dropItem("ItemBomb", 5, x: 1319, y: sceneY(1296))
+        dropItem("ItemBomb", n: 5, x: 1319, y: sceneY(1296))
         GameLog.log("PLAT condenser exploded, platform sinking stage=MAP002")
         onStatus?("The platform is sinking")
     }
@@ -3375,7 +3375,7 @@ final class ArenaScene: SKScene {
         if kidState == 2 { kidState = 3; kidAnimT = 0 }
         if map002KidStage == 0 {
             map002KidStage = 1; autoSave()
-            dropItem("SpecialKey", 1, x: 1566, y: sceneY(1300))
+            dropItem("SpecialKey", n: 1, x: 1566, y: sceneY(1300))
         }
         GameLog.log("KID dialog done, SpecialKey out stage=MAP002")
         onStatus?("The kid calmed down")
@@ -3554,7 +3554,7 @@ final class ArenaScene: SKScene {
                 setOldManState(8)
                 if map001OldStage < 2 {
                     map001OldStage = 2; autoSave()
-                    dropItem("SpecialKey", 1, x: 870, y: sceneY(1010))
+                    dropItem("SpecialKey", n: 1, x: 870, y: sceneY(1010))
                     GameLog.log("OLDMAN SpecialKey out pos=(870,1010) stage=MAP001")
                 }
             }
@@ -3598,7 +3598,7 @@ final class ArenaScene: SKScene {
                 if Library.frameSet("TALK1X") == nil {
                     GameLog.log("OLDMAN dialog skipped (TALK1X missing) stage=MAP001")
                     map001OldStage = 2; autoSave(); oldPhase = 9
-                    dropItem("SpecialKey", 1, x: 870, y: sceneY(1010))
+                    dropItem("SpecialKey", n: 1, x: 870, y: sceneY(1010))
                     return false
                 }
                 jailState = 2; jailT = 0   // exe: key use -> Jail state 2 (blink, then sink)
@@ -4473,7 +4473,7 @@ final class ArenaScene: SKScene {
         }
         map000CondenserDone = true; autoSave()
         buildCondenser()
-        dropItem("ItemSpeedGlove1", 2, x: 1446, y: sceneY(1096))
+        dropItem("ItemSpeedGlove1", n: 2, x: 1446, y: sceneY(1096))
         if ev4Phase == 0 { spawnE1Motor(); ev4Phase = 1; ev4T = 0 }
         GameLog.log("EV4 condenser exploded, E1_MOTOR out stage=MAP000")
         onStatus?("Something came out")
@@ -8742,7 +8742,7 @@ final class ArenaScene: SKScene {
                     if enemies[i].bArea <= 0 { enemies[i].bPhase = 0; enemies[i].bTargetY = 0 }
                 } else if !hurt {
                     enemies[i].bTargetY += 1
-                    if enemies[i].bTargetY > 120 + Int.random(in: 0..<100, using: &rng) {
+                    if enemies[i].bTargetY > CGFloat(120 + Int.random(in: 0..<100, using: &rng)) {
                         enemies[i].bPhase = 1; enemies[i].bArea = 400; Sfx.playSound(87)
                     }
                 }
