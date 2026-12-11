@@ -145,7 +145,12 @@ final class ArenaScene: SKScene {
         var fr: Int? = nil     // frame override
         var p2 = false         // Ock phase 2 (exe +0x84)
         var lockX: CGFloat = 0 // Diod dash target x
-        var lift: CGFloat = 0  // Ock: height above the floor (exe z, +0x2d), drawn as a y offset
+        var lift: CGFloat = 0  // height above groundZ (drawn as a y offset); kept in sync with eZ - groundZ (v4.180)
+        var eZ: CGFloat = 300        // v4.180: absolute z (exe +0x2d)
+        var groundZ: CGFloat = 300   // v4.180: ground/base z (exe +0x31)
+        var baseHeight: CGFloat = 300 // v4.180: exe BaseHeight (DS:0x7a64, inferred 300)
+        var half = 7                 // v4.180: sample half-width (exe +0x7b, per-kind ctor value)
+        var sampleL = 300, sampleC = 300, sampleR = 300 // v4.180: floor samples at x-half/x/x+half (exe +0x68/+0x6a/+0x6c)
         var mHold = 0          // Motor hit-reaction hold/shake counter (exe +0x6e): while > 0 the reaction frame is frozen and the sprite shakes
         var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
         var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
@@ -459,6 +464,59 @@ final class ArenaScene: SKScene {
         if !rocks.isEmpty && rockBlocks(x, y) { return false }
         guard let f = floorMap else { return true }
         return f.walkable(Int(x), Int(mapH - y))
+    }
+
+    // v4.180: enemy z foundation. Exe model (file offsets): Enemy::getHeight (0x3E440)
+    // samples the floor at (x-half, y), (x, y), (x+half, y) into +0x68/+0x6a/+0x6c, half
+    // being the ctor-written dword +0x7b; canMove (0x3E480) needs z+6 >= every sample,
+    // canFall (0x3E500) needs z-6 > every sample, canStandGround/setCurHeight
+    // (0x3E540/0x3E640) snap z (+0x2d) and ground z (+0x31) to the sample median.
+    // Most ctors spawn with z = ground z = getZHeight(x, y) (0x3D310); Boss1 spawns at
+    // BaseHeight, Ocking at BaseHeight+64 over ground BaseHeight, Cooler stores
+    // BaseHeight+zArg at +0x2a instead. BaseHeight (DS:0x7a64) has no direct writer in
+    // the exe; 300 is inferred (FLOOR header/base value, Boss1 grounded on floor 300).
+    // Drawing in the exe is screen row y - z + BaseHeight; the port draws map row +
+    // lift, so lift is kept as eZ - groundZ and synchronised here — behaviour-neutral.
+    // Heights-OFF policy: enemy z is always tracked (the toggle is a player-only port
+    // option; the exe has no such switch), but nothing reads it for behaviour yet.
+    private static let enemyHalf: [String: Int] = ["Stander1": 7, "Tracer1": 7, "Trans1": 10, "Chip1": 7, "Chip2": 7, "Disc1": 6, "HighQuality": 7, "Diod": 10, "Condens": 8, "Nut1": 7, "Bolt1": 7, "SummonBolt": 7, "Motor": 10, "Roach": 6, "Piano": 7, "Monitor": 6, "Snow": 7, "WalkBomb": 4, "Mouse": 10, "Enter": 8, "Key2": 6, "Boss1": 20, "MotorBoss": 7, "Megatron": 7, "Ocking2": 8, "Banana": 0, "Cooler": 0]
+    private func refreshEnemySamples(_ i: Int) {
+        let e = enemies[i]
+        guard let f = floorMap else { enemies[i].sampleL = 300; enemies[i].sampleC = 300; enemies[i].sampleR = 300; return }
+        let my = Int(mapH - e.y)
+        enemies[i].sampleL = f.z(Int(e.x) - e.half, my)
+        enemies[i].sampleC = f.z(Int(e.x), my)
+        enemies[i].sampleR = f.z(Int(e.x) + e.half, my)
+    }
+    private func medianRealSample(_ i: Int) -> CGFloat? {
+        guard let f = floorMap else { return 300 }
+        let real = [enemies[i].sampleL, enemies[i].sampleC, enemies[i].sampleR].filter { f.isReal($0) }.sorted()
+        return real.isEmpty ? nil : CGFloat(real[real.count / 2])
+    }
+    /// Spawn init for the z foundation; call once after every enemies.append.
+    private func initEnemyZ(_ i: Int) {
+        enemies[i].half = Self.enemyHalf[enemies[i].kind] ?? 7
+        enemies[i].baseHeight = 300
+        refreshEnemySamples(i)
+        if enemies[i].kind == "Boss1" || enemies[i].kind == "Ocking2" { enemies[i].groundZ = 300 }
+        else { enemies[i].groundZ = medianRealSample(i) ?? 300 }
+        // Ocking's exe spawn z is 364 (lift 64); the port deliberately starts it grounded
+        // for the intro dialog geometry, so eZ follows lift here (documented deviation).
+        enemies[i].eZ = enemies[i].kind == "MotorBoss" && enemies[i].bZ > 0 ? enemies[i].bZ : enemies[i].groundZ + enemies[i].lift
+    }
+    /// Per-tick z sync: samples follow x/y; a grounded enemy's ground z follows the
+    /// median real sample (elevator/SunkBlock overrides included, so riding a platform
+    /// carries z); airborne, ground z stays at takeoff and eZ = groundZ + lift.
+    private func refreshEnemyZ(_ i: Int) {
+        refreshEnemySamples(i)
+        if enemies[i].kind == "Cooler" { return }   // fixed +0x2a height, set at spawn
+        if enemies[i].kind == "MotorBoss" {
+            if let g = medianRealSample(i) { enemies[i].groundZ = g }
+            enemies[i].eZ = enemies[i].bZ
+            return
+        }
+        if enemies[i].lift == 0, let g = medianRealSample(i) { enemies[i].groundZ = g }
+        enemies[i].eZ = enemies[i].groundZ + enemies[i].lift
     }
 
     /// Stage music: the exe calls cdPlay(track) when a stage loop starts (see Bgm.stageTrack); the flat arena and the special room stay silent.
@@ -2260,6 +2318,7 @@ final class ArenaScene: SKScene {
                 enemies[enemies.count - 1].fr = 779; node.facingLeft = false; node.show(779)
             }
             let sv = speeds(b.kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            initEnemyZ(enemies.count - 1)   // v4.180
             GameLog.log("BOSS enter stage=\(stage) kind=\(b.kind) hp=\(k.hp.first ?? 1)")
         }
         coolerSeen = false
@@ -2275,6 +2334,9 @@ final class ArenaScene: SKScene {
                 enemies[enemies.count - 1].bTargetX = 50   // v4.172: Cooler spin-up counter +0x4d (ctor file 0xE1990)
                 enemies[enemies.count - 1].m7a = Int(cy - top)
                 enemies[enemies.count - 1].fr = 71
+                initEnemyZ(enemies.count - 1)   // v4.180: Cooler +0x2a = BaseHeight + zArg (0/0/56)
+                enemies[enemies.count - 1].groundZ = cx == 1678 ? 356 : 300
+                enemies[enemies.count - 1].eZ = enemies[enemies.count - 1].groundZ
                 node.position = CGPoint(x: cx - 17, y: sceneY(top)); node.zPosition = 2000 - sceneY(cy); node.showSprite(71)
             }
         }
@@ -2972,6 +3034,7 @@ final class ArenaScene: SKScene {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: s.cls, stage: stage, k: k)), x: s.x, y: s.y, strong: false))
             let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            initEnemyZ(enemies.count - 1)   // v4.180
             node.position = CGPoint(x: s.x, y: s.y); node.zPosition = 2000 - s.y
             GameLog.log("HQEVENT force-spawn HQ pos=(\(Int(s.x)),\(Int(s.y)))")
             return
@@ -2982,6 +3045,7 @@ final class ArenaScene: SKScene {
     /// placement stepEnemies normally does at its tail; a despawned HQ is removed like there.
     private func stepHQEnemy() {
         guard let i = enemies.firstIndex(where: { $0.kind == "HighQuality" }) else { return }
+        refreshEnemyZ(i)   // v4.180
         if enemies[i].dead { enemies[i].dying -= 1 } else { stepHighQuality(i, dx: px - enemies[i].x, dy: py - enemies[i].y) }
         enemies[i].node.position = CGPoint(x: enemies[i].x, y: enemies[i].y + enemies[i].lift)
         enemies[i].node.zPosition = 2000 - enemies[i].y
@@ -3332,6 +3396,15 @@ final class ArenaScene: SKScene {
                 let my = Int(mapH - py)
                 if my >= e.y, my < e.y + 24, [Int(px), Int(px) - 8, Int(px) + 8].contains(where: { $0 >= e.x && $0 < e.x + 56 }) { zAbs += CGFloat(e.dir) }
             }
+            // v4.180: Elevator::process (file 0x80520) also carries every enemy whose z
+            // equals the platform height with its centre inside IsIn (file 0x80800):
+            // +0x2d and +0x31 both move by the platform step.
+            for j in enemies.indices where enemies[j].lift == 0 && Int(enemies[j].eZ) == e.h {
+                let my = Int(mapH - enemies[j].y)
+                if my >= e.y, my < e.y + 24, Int(enemies[j].x) >= e.x, Int(enemies[j].x) < e.x + 56 {
+                    enemies[j].eZ += CGFloat(e.dir); enemies[j].groundZ += CGFloat(e.dir)
+                }
+            }
             elevs[i].h += e.dir
             if elevs[i].h == e.hi || elevs[i].h == e.lo { elevs[i].dir = -e.dir }
         }
@@ -3363,8 +3436,15 @@ final class ArenaScene: SKScene {
                 let my = Int(mapH - py)
                 on = my >= e.y && my < e.y + 24 && [Int(px), Int(px) - 8, Int(px) + 8].contains(where: { $0 >= e.x && $0 < e.x + 56 })
             }
-            if on { if e.h > e.lo { sunks[i].h -= 1; zAbs -= 1 } }
-            else if e.h < e.hi { sunks[i].h += 1 }
+            // v4.180: SunkBlock::process (file 0xEC070) lowers/raises standing enemies'
+            // +0x2d/+0x31 with the slab. The port still only lets the player trigger the
+            // sink (behaviour-neutral); enemy z follows whichever way the slab moves.
+            let riders = enemies.indices.filter { j in
+                let my = Int(mapH - enemies[j].y)
+                return enemies[j].lift == 0 && Int(enemies[j].eZ) == e.h && my >= e.y && my < e.y + 24 && Int(enemies[j].x) >= e.x && Int(enemies[j].x) < e.x + 56
+            }
+            if on { if e.h > e.lo { sunks[i].h -= 1; zAbs -= 1; for j in riders { enemies[j].eZ -= 1; enemies[j].groundZ -= 1 } } }
+            else if e.h < e.hi { sunks[i].h += 1; for j in riders { enemies[j].eZ += 1; enemies[j].groundZ += 1 } }
         }
         applyOverrides()
         layoutSunk()
@@ -3557,7 +3637,7 @@ final class ArenaScene: SKScene {
             // v4.137: the vertical span rides up with the enemy's lift (exe z, +0x2d) — the DOS hit test
             // (PlayerCPU.scanCatch, file 0x4FF60) requires hitpoint.y in (tgt.y - tgt.h - tgt.z, tgt.y - tgt.z),
             // so a flying Ocking (exe z up to 410, +0x35 = 4 while airborne) cannot be hit from the ground.
-            // Only Ocking2 ever has lift != 0, so this is a no-op for every other enemy.
+            // lift == eZ - groundZ (v4.180 sync invariant), so this is the exe z test.
             guard abs(e.x - hx) <= b.hw + 12, abs(e.y - py) <= b.depth + 8, hy >= e.y + e.lift - 24, hy <= e.y + e.lift + b.h + 24 else { continue }
             hitThisAttack.insert(e.id)
             heatPending += 1                                     // a connecting step adds 1 (A_Attack1/2/3)
@@ -3902,6 +3982,7 @@ final class ArenaScene: SKScene {
     }
 
     private func stepEnemies() {
+        for i in enemies.indices { refreshEnemyZ(i) }   // v4.180: z foundation sync (no behaviour reads it yet)
         for i in enemies.indices {
             if enemies[i].dead {
                 if enemies[i].kind == "Motor" { stepMotorDeath(i); continue }   // v4.150: death state 0x51 (own countdown + end actions)
@@ -3990,6 +4071,7 @@ final class ArenaScene: SKScene {
             if e.dead && e.dying <= 0 { e.node.removeFromParent(); return true }
             return false
         }
+        for i in enemies.indices { refreshEnemyZ(i) }   // v4.180: lift may have changed this tick; resync before drawing by z
         for e in enemies {
             // v4.146: Motor hit-reaction shake (Motor::show, file 0xD9380): while the hold counter [0x6e] runs, the sprite
             // is drawn offset by +/-[0x7a] px, alternating with the counter's parity and the facing. Render-only: e.x is untouched.
@@ -4003,7 +4085,7 @@ final class ArenaScene: SKScene {
                 e.node.showSprite(e.fr ?? 71)
                 continue
             }
-            e.node.position = CGPoint(x: nx, y: e.y + e.lift)
+            e.node.position = CGPoint(x: nx, y: e.y + max(0, e.eZ - e.groundZ))   // v4.180: drawn by z; == e.y + e.lift by the sync invariant
             e.node.zPosition = 2000 - e.y
             if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
         }
@@ -4100,6 +4182,7 @@ final class ArenaScene: SKScene {
             if p.respawn { respawnTimers.append((cls: p.cls, x: p.x, y: p.y, sp: p.sp, hp: p.hp, gem: p.gem, patrolLo: p.patrolLo, patrolHi: p.patrolHi, t: 15001)) }   // v4.170: ctor-created control, counter 0
             if p.hp != nil { GameLog.log("PENDING spawn \(p.cls) pos=(\(Int(p.x)),\(Int(sceneY(p.y)))) hp=\(p.hp!) gem=\(p.gem) stage=\(stage)") }
             if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)); enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.145: the event Motor also builds a ControlMotor (counter 0); v4.146: heavy-hit threshold follows the HP variant (spawnHP)
+            initEnemyZ(enemies.count - 1)   // v4.180
         }
         pending.removeAll { $0.t <= 0 }
         // v4.145: Motor respawn timers (see motorTimers). The replacement is always variant 0 (HP 147):
@@ -4115,6 +4198,7 @@ final class ArenaScene: SKScene {
             nextID += 1
             enemies.append(Enemy(id: nextID, kind: "Motor", node: node, state: Combat.State(hp: 147), x: m.x, y: m.y, strong: false))
             enemies[enemies.count - 1].s60 = 128; enemies[enemies.count - 1].s64 = 64   // Motor ctor hardcodes +0x60=128, +0x64=64
+            initEnemyZ(enemies.count - 1)   // v4.180
             GameLog.log("MOTOR respawn stage=\(stage) pos=(\(Int(m.x)),\(Int(m.y))) hp=147")
         }
         // v4.170: Trans1/Condens respawn chain (see respawnTimers). Pang warning 26 ticks
@@ -4146,6 +4230,7 @@ final class ArenaScene: SKScene {
             enemies[enemies.count - 1].tag = s.tag   // v4.169: 2 = Stage6Control3 guard Snow
             if s.tag == 2 { enemies[enemies.count - 1].fr = 1571; node.facingLeft = (s.sp?.count ?? 0) > 2 && s.sp![2] == 1; node.show(1571) }
             if s.cls == "Motor" { enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.146: heavy-hit threshold follows the HP variant (spawnHP)
+            initEnemyZ(enemies.count - 1)   // v4.180
         }
     }
 
@@ -4633,6 +4718,7 @@ final class ArenaScene: SKScene {
         nextID += 1
         enemies.append(Enemy(id: nextID, kind: kind, node: node, state: Combat.State(hp: k.hp.first ?? 10), x: x, y: sceneY(mapY), strong: false))
         let sv = speeds(kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        initEnemyZ(enemies.count - 1)   // v4.180
         GameLog.log("BOSS2 summon \(kind) at (\(Int(x)),\(Int(mapY)))")
     }
 
@@ -5491,6 +5577,7 @@ final class ArenaScene: SKScene {
         let hp = strong ? k.hp[max(0, min(1, k.hp.count - 1))] : (k.hp.first ?? 1)
         enemies.append(Enemy(id: nextID, kind: kind, node: node, state: Combat.State(hp: hp), x: x, y: y, strong: strong))
         let sv = speeds(kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        initEnemyZ(enemies.count - 1)   // v4.180: flat arena, z = BaseHeight
     }
 
     private func refreshPlayer() {
