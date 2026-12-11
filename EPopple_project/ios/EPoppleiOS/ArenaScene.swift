@@ -904,6 +904,35 @@ final class ArenaScene: SKScene {
         sp.run(.sequence(acts))
         return true
     }
+
+    /// v4.150: EffectEnemyDie (ctor file 0x58540, process file 0x585B0) — the burst at the end of a Motor death.
+    /// 10 ticks, frames ITEM17 sprites 427+counter with the per-frame offsets dx [0,-9,-5,-4,-11,-11,-11,-11,-11,-11]
+    /// / dy [0,-9,-5,-5,-9,-5,-5,-5,-8,-11] (word tables DS:0x2ace/0x2ae2, file 0x1532CE/0x1532E2); it spawns an
+    /// EffectEnemyDieSmall at counter 7 (x-12) and counter 9 (x+12) — that is the existing DieEffectSmall clip
+    /// (ITEM17 sprites 543..546, table DS:0x2af6), so the earlier "stand-in" guess is confirmed as the real child
+    /// effect. Offsets are DOS px, applied raw. The big burst has no pre-exported clip (Data/_effects.json lives in
+    /// the full game1.pack), so it is drawn straight from the ITEM17 sprites, which are already in game2.pack.
+    private func playMotorDieEffect(at p: CGPoint) {
+        let dx = [0, -9, -5, -4, -11, -11, -11, -11, -11, -11]
+        let dy = [0, -9, -5, -5, -9, -5, -5, -5, -8, -11]
+        let node = SKSpriteNode()
+        node.position = p; node.zPosition = 4900; addChild(node)
+        var acts: [SKAction] = []
+        for c in 0..<10 {
+            acts.append(.run { [weak node] in
+                guard let node else { return }
+                if let (t, size) = Library.partTexture(set: "ITEM17", index: 427 + c) {
+                    node.texture = t; node.size = size
+                }
+                node.position = CGPoint(x: p.x + CGFloat(dx[c]), y: p.y + CGFloat(dy[c]))
+            })
+            acts.append(.wait(forDuration: 1.0 / 60.0))
+        }
+        acts.append(.removeFromParent())
+        node.run(.sequence(acts))
+        node.run(.sequence([.wait(forDuration: 7.0 / 60.0), .run { [weak self] in _ = self?.playFX("DieEffectSmall", at: CGPoint(x: p.x - 12, y: p.y - 2)) }]))
+        node.run(.sequence([.wait(forDuration: 9.0 / 60.0), .run { [weak self] in _ = self?.playFX("DieEffectSmall", at: CGPoint(x: p.x + 12, y: p.y - 2)) }]))
+    }
     /// A_LevelUpStart: SBSTOP (stops sound effects) then cdPlay(8) for CPU / cdPlay(9) for FAN (once); the stage track is restarted afterwards (0x4b7b2, track DS:0x6bb2).
     private func startLevelUpMusic() {
         let tr = character == "FAN" ? 9 : 8
@@ -976,7 +1005,7 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: 0x4e, dmg: dmg) }
                 if motorSnd == nil { enemies[i].stun = 14 } else { Sfx.play(motorSnd!) }
                 enemies[i].node.flash()
-                if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
+                if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
                 done = true
             }
             if done { r.node.removeFromParent() } else { keep.append(r) }
@@ -1443,7 +1472,7 @@ final class ArenaScene: SKScene {
                 enemies[i].bs = 0x19; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].fr = 140
             }
             enemies[i].node.flash()
-            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
+            if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
         }
         if kind == 0 || any {
             Sfx.play("EXPLODE")
@@ -1915,7 +1944,7 @@ final class ArenaScene: SKScene {
             }
             e.node.flash()
             if st.hp > 0 { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
-            if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
+            if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
         }
     }
 
@@ -1950,6 +1979,7 @@ final class ArenaScene: SKScene {
     private func stepEnemies() {
         for i in enemies.indices {
             if enemies[i].dead {
+                if enemies[i].kind == "Motor" { stepMotorDeath(i); continue }   // v4.150: death state 0x51 (own countdown + end actions)
                 enemies[i].dying -= 1
                 if enemies[i].kind == "Diod" {   // state 0x49: frames 42 + (t/2)%17 until t > 32 (code 0x899CB)
                     enemies[i].node.alpha = 1
@@ -2164,13 +2194,14 @@ final class ArenaScene: SKScene {
     }
 
     /// Applies the current reaction frame's impulse (Motor::process frame-record reads): the x velocity (MOTORX e[2],
-    /// via lunge(), mirrored when facing left) on a new frame — odd frames only for states 5/0x11 — and, for heavy (7),
-    /// the z bounce (e[3]: lift -= byte, peaking at +29 and returning to 0 by frame 1299).
+    /// via lunge(), mirrored when facing left) on a new frame — odd frames only for states 5/0x11 — and, for heavy (7)
+    /// and death (0x51, whose frames 1281..1333 are the same sequence's first 53 frames), the z bounce
+    /// (e[3]: lift -= byte, peaking at +29 and returning to 0 by frame 1299).
     private func motorReactionImpulse(_ i: Int) {
         guard let f = enemies[i].fr else { return }
         let oddOnly = enemies[i].bs == 5 || enemies[i].bs == 0x11
         if !(oddOnly && f % 2 == 0) { lunge(i, frame: f) }
-        if enemies[i].bs == 7, let fs = Self.motorFrames, f >= 0, f < fs.frames.count,
+        if enemies[i].bs == 7 || enemies[i].bs == 0x51, let fs = Self.motorFrames, f >= 0, f < fs.frames.count,
            let e = fs.frames[f].e, e.count > 3, e[3] != 0 {
             let z = e[3] > 127 ? e[3] - 256 : e[3]
             enemies[i].lift = max(0, enemies[i].lift - CGFloat(z))
@@ -2195,6 +2226,61 @@ final class ArenaScene: SKScene {
             return
         }
         if enemies[i].mHold > 0 { enemies[i].mHold -= 1 } else { enemies[i].bt += 1 }
+    }
+
+    /// Enemy death. Generic enemies: 12-tick fade, ENEMYDIE + gems at once (port convention).
+    /// Motor: the exe death state 0x51 (see startMotorDeath) — the sound and gems are deferred to the
+    /// end of the ~114-tick animation, so only the score is taken here.
+    private func killEnemy(_ i: Int) {
+        if enemies[i].kind == "Motor" { startMotorDeath(i); return }
+        enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i)
+    }
+
+    /// Motor death entry (Motor::setAttacked, file 0xD9840, killing hit): pending state 0x51, hold [0x6e]=8,
+    /// shake [0x7a]=2, sound 6 (HITB). The death then plays frames 1281+(t/2%53) for ~114 ticks and only at
+    /// t>=105 plays ENEMYDIE (41), spawns EffectEnemyDie and drops the gems/items (processItemCreate) —
+    /// so unlike other enemies the Motor drops nothing at the killing hit.
+    private func startMotorDeath(_ i: Int) {
+        enemies[i].dead = true
+        enemies[i].dying = 114   // 8 hold ticks + 106 (t=0..105); the end actions fire when this hits 0
+        enemies[i].anim = 0      // death tick t (frame = 1281 + (t/2 % 53))
+        enemies[i].bs = 0x51
+        enemies[i].bt = 0
+        enemies[i].fr = 1281
+        enemies[i].lift = 0
+        enemies[i].mHold = 8
+        enemies[i].m7a = 2
+        score += 1
+        Sfx.play("HITB")
+    }
+
+    /// Motor death animation (Motor::process state 0x51, file 0xD8F6F). Frames 1281+(t/2%53) — the first 53
+    /// frames of the heavy-reaction sequence — unhittable (+0x35=0; the port's hit tests already skip dead
+    /// enemies), hold [0x6e] freezes the frame counter while the sprite shakes (see the node-position loop),
+    /// and each new frame applies the MOTORX frame-record impulse (x velocity via lunge, z bounce from e[3]:
+    /// lift peaks +29, back to 0 by frame 1299). At frame >= 1293 the exe settles the height (setCurHeight);
+    /// at frame >= 1298 it falls (canFall -> state 0x0b) or quakes (EffectQuake) — both not ported (no enemy
+    /// falling / no quake infra in the port). At t>=105 (dying 0) it plays ENEMYDIE (41), spawns
+    /// EffectEnemyDie (see playMotorDieEffect) and drops the gems/items (processItemCreate), then despawns.
+    private func stepMotorDeath(_ i: Int) {
+        enemies[i].dying -= 1
+        if enemies[i].dying <= 0 {
+            Sfx.play("ENEMYDIE")
+            playMotorDieEffect(at: CGPoint(x: enemies[i].x, y: enemies[i].y + enemies[i].lift))
+            dropGems(i)
+            return
+        }
+        if enemies[i].mHold > 0 {
+            enemies[i].mHold -= 1
+            enemies[i].fr = 1281
+            return
+        }
+        let f = 1281 + (enemies[i].anim / 2 % 53)
+        if enemies[i].fr != f {
+            enemies[i].fr = f
+            motorReactionImpulse(i)   // new-frame impulse: x velocity + z bounce (bs 0x51, see below)
+        }
+        enemies[i].anim += 1
     }
 
     /// MotorBoss, APPROXIMATE (docs/BOSS_MOTOR.md): idle frame 60 for 50 ticks, then a show animation (state 20/21, frame 30+(t/2)%28)
