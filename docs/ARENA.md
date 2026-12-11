@@ -676,3 +676,20 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 
 - ArenaScene.swift: CGPoint x Int/CGFloat 혼합(2880), dropItem 호출 6곳 `n:` 라벨 누락, bTargetY CGFloat/Int 비교(8745) 수정.
 - ArenaView.swift/TitleView.swift: `.bold()` 뷰 모디파이어는 iOS 16+ 전용이라 배포 타깃 iOS 15에서 오류. `Font.caption.bold()` 형태로 전부 교체(9곳, 로그에는 1곳만 표시됨).
+
+## v4.203 — 풀스크린 몰입 UI 개편 (UI만, 게임 로직 변경 없음)
+
+- 사용자 피드백: 5개 탭 + 개발용 컨트롤이 항상 보이고 게임 화면이 작아 샘플본 느낌. 원본처럼 풀스크린으로 개편.
+- 앱 진입: 탭바 제거. 인트로/타이틀(기존부터 검은 풀스크린) → 게임 풀스크린. 상태바 숨김(statusBarHidden, iOS 15 가능).
+- 게임 화면: SpriteView가 화면 전체를 채움(480x270 aspect-fit, 남는 영역은 검은 바; 씬 배경색도 검정으로 변경). 터치 컨트롤은 게임 위에 반투명 오버레이 — 조이스틱 왼쪽 아래, ATTACK 오른쪽 아래(96pt 원, 불투명도 0.5), JUMP/BOMB/ROCKET/MINE/CARD는 ATTACK 왼쪽 세로 열(56x38, 불투명도 0.45). 버튼 액션은 기존 SwiftUI Button 그대로라 썬더 ATTACK+JUMP 동시 입력, CARD 워프, 조이스틱(v4.201 JoystickView) 동작 불변.
+- 개발 도구: 오른쪽 위 반투명 톱니 버튼 → 풀스크린 커버로 기존 5개 탭(Frames/Stage/Arena 컨트롤/Combat/Effects) 전부 접근 가능. Arena 탭에는 CPU/FAN·레벨·스테이지·All enemies·Glove x2·Debug·Heights·SFX·BGM 전부 그대로. "게임으로 돌아가기" 버튼으로 복귀. 커버가 떠 있는 동안 SpriteKit 렌더링이 멈춰 게임은 사실상 일시정지, BGM은 계속 재생(onDisappear 미호출).
+- 지원 방향(세로/가로)은 변경 없음. iOS 16+ API 미사용(Font.caption.bold() 형태 유지).
+- 미확인(기기 확인 필요): 아이폰 가로에서 컨트롤 열 높이, 아이패드 세로/가로 배치, 워프 선택 화면 탭이 오버레이 버튼에 가려지는지, 개발 커버 복귀 후 게임 재개.
+
+## v4.204 — 완성본에서 개발 설정 완전 제거 (UI만, 게임 로직 변경 없음)
+
+- 사용자 요청: 완성본은 개발 설정을 숨기는 게 아니라 빼 달라는 것. v4.203의 톱니 버튼과 개발용 풀스크린 커버를 제거해 게임 화면은 풀스크린 씬 + 터치 컨트롤 오버레이(조이스틱, ATTACK, JUMP/BOMB/ROCKET/MINE/CARD)만 남음.
+- ArenaView의 개발용 상태/바인딩(CPU/FAN·레벨·스테이지·All enemies·Glove x2·Debug·Heights·SFX·BGM 피커/토글과 미러 상태)을 제거. 새 게임은 타이틀 선택 캐릭터 + Lv1 + MAP000, CONTINUE는 세이브 복원으로 직접 씬에 적용. 기본값은 Heights OFF, Debug OFF, SFX/BGM 켜짐이며 타이틀 OPTION의 효과음/음악 볼륨 슬라이더는 그대로 동작.
+- 개발 전용 파일 삭제: `EPopple_project/ios/EPoppleiOS/Views.swift`(Frames/Stage/Effects 탭), `EPopple_project/ios/EPoppleiOS/CombatView.swift`(Combat 탭), `EPopple_project/ios/EPoppleiOS/Scenes.swift`(FrameScene/EffectScene). `Combat.swift`는 ArenaScene이 피해 규칙에 사용하므로 유지. EPoppleApp의 LazyTab도 함께 제거.
+- 삭제 후 전체 Swift 폴더에서 삭제된 타입/심볼(FramesView/StagesView/EffectsView/CombatView/FrameScene/EffectScene/LazyTab/showDev/devTab/devView/arenaControls)과 TabView/Picker/Toggle 잔재를 grep해 없음 확인. iOS 16+ API 미사용.
+- 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 타이틀→새 게임/CONTINUE 진입, 게임오버/엔딩 후 타이틀 복귀와 재시작, 썬더 동시 입력과 CARD 워프.

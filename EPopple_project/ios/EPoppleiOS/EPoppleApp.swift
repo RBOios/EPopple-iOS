@@ -64,31 +64,13 @@ enum GameLog {
     }
 }
 
-/// Builds its content only after the tab was selected for the first time (keeps it afterwards),
-/// so that heavy scenes are not created at launch.
-struct LazyTab<Content: View>: View {
-    let tag: Int
-    @Binding var selection: Int
-    let name: String
-    @State private var visited = false
-    let content: () -> Content
-    var body: some View {
-        Group {
-            if visited || selection == tag {
-                content().onAppear { visited = true; Breadcrumb.log("tab \(name) appeared") }
-            } else {
-                Color.clear
-            }
-        }
-    }
-}
-
 @main
 struct EPoppleApp: App {
-    @State private var sel = 0
     /// v4.131: DOS order is logo -> intro -> title -> game -> ending -> exit.
-    /// The title is the first screen; Start opens the Arena tab; the ending returns
+    /// The title is the first screen; Start opens the game; the ending returns
     /// to the title (DOS exits the program instead, which iOS cannot reproduce).
+    /// v4.203/v4.204: no tab bar or dev settings in the finished build —
+    /// the game is full-screen with overlay controls only.
     @State private var showTitle = true
     @State private var showIntro = true
     @State private var showEnding = false
@@ -112,41 +94,29 @@ struct EPoppleApp: App {
                         TitleView(
                             onStart: { ch in
                                 startRequest = ArenaStartRequest(character: ch, stage: "MAP000", token: startRequest.token + 1)
-                                sel = 2; showTitle = false
+                                showTitle = false
                             },
                             saves: saves,
                             onContinue: { s in
                                 startRequest = ArenaStartRequest(character: s.character, stage: s.stage, token: startRequest.token + 1, save: s)
-                                sel = 2; showTitle = false
+                                showTitle = false
                                 GameLog.log("TITLE continue slot=\(s.slot) char=\(s.character) stage=\(s.stage)")
                             },
                             onReplayIntro: { showIntro = true }
                         )
                     }
                 } else {
-                    TabView(selection: $sel) {
-                        LazyTab(tag: 0, selection: $sel, name: "Frames") { FramesView() }
-                            .tabItem { Label("Frames", systemImage: "figure.walk") }.tag(0)
-                        LazyTab(tag: 1, selection: $sel, name: "Stage") { StagesView() }
-                            .tabItem { Label("Stage", systemImage: "photo") }.tag(1)
-                        LazyTab(tag: 2, selection: $sel, name: "Arena") {
-                            ArenaView(startRequest: $startRequest, onEnding: {
-                                GameLog.log("ENDING trigger from Arena (MAPOCK clear)")
-                                showEnding = true
-                            }, onGameOver: {
-                                GameLog.log("GAMEOVER -> TITLE")
-                                saves = SaveStore.loadAll()
-                                showTitle = true; showIntro = false
-                            })
-                        }
-                            .tabItem { Label("Arena", systemImage: "gamecontroller") }.tag(2)
-                        LazyTab(tag: 3, selection: $sel, name: "Combat") { CombatView() }
-                            .tabItem { Label("Combat", systemImage: "bolt") }.tag(3)
-                        LazyTab(tag: 4, selection: $sel, name: "Effects") { EffectsView() }
-                            .tabItem { Label("Effects", systemImage: "sparkles") }.tag(4)
-                    }
+                    ArenaView(startRequest: $startRequest, onEnding: {
+                        GameLog.log("ENDING trigger from Arena (MAPOCK clear)")
+                        showEnding = true
+                    }, onGameOver: {
+                        GameLog.log("GAMEOVER -> TITLE")
+                        saves = SaveStore.loadAll()
+                        showTitle = true; showIntro = false
+                    })
                 }
             }
+            .statusBarHidden(true)
             .fullScreenCover(isPresented: $showEnding) {
                 EndingView(onDone: { showEnding = false; showTitle = true; showIntro = false; GameLog.log("ENDING done -> TITLE") })
             }
