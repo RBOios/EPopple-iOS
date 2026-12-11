@@ -751,6 +751,7 @@ final class ArenaScene: SKScene {
         else if stage == "MAP006" { c = (set: "BACKST6", base: 4, a: false) }
         else { return }
         for sp in Library.spawns(stage) where sp.cls == "BigRock" {
+            if stage == "MAP006", (sp.x == 280 && sp.y == 1688 && map006Rock280Done) || (sp.x == 264 && sp.y == 1712 && map006Rock264Done) { continue }   // v4.197: DS:0x7b9f/0x7ba0 cleared — createObjects6 skips the broken gate rocks
             let n = ActorNode(set: c.set); n.show(c.base)
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
             n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y; addChild(n)
@@ -1052,6 +1053,136 @@ final class ArenaScene: SKScene {
             n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y; addChild(n)
             snowPangs.append((n, 0))
         }
+    }
+    // ---- Stage6Control1/2/5/6 + Snow_StepPrints (MAP006, v4.197) ----
+    // Exe evidence (file = symbols.json addr + 0x36600): createObjects6 (file 0xF1880)
+    // builds these inline (vtable stores, no ctor call): Control1 only while
+    // DS:0x7ba2 == 1 (check file 0xF20C3, vtable 0xbc980 file 0xF20DB, count +4 = 0,
+    // latches +0xc/+0xd = 1); Control6 unconditionally (vtable 0xbc950 file 0xF210B);
+    // Control2 unconditionally (vtable 0xbc970 file 0xF212C, EnemyInfo index +0xc = 1,
+    // state +4 = 0); Control5 only while DS:0x7bac == 1 (check file 0xF2943, vtable
+    // 0xbc960 file 0xF295B). The flags are Stage6SAVE bytes (base DS:0x7b9c, v4.166):
+    // 0x7b9f/0x7ba0 = +0x03/+0x04 (the BigRocks at (280,1688)/(264,1712), ctor calls
+    // file 0xF1EBF/0xF1F08 with the flag pointer), 0x7ba2 = +0x06, 0x7bac = +0x10.
+    // Control1 process (file 0x11F790): per player, Stand (state 1) sets the latch;
+    // Attack1 (state 100 = 0x64, CPU_Attack1 via initCurStateFuncPTR file 0x8A3C0)
+    // with latch set, x < 32 and y >= 1710 fires processItemCreate(65, 1689, 4) +
+    // playSoundStereo(41 = ENEMYDIE, 65, 1689), clears DS:0x7ba2 and the latch, and
+    // counts up; the control deletes itself once the count passes 19 (20 drops max,
+    // and only on the visit where the flag was still pending). Control2 process
+    // (file 0x11F8B0): state 0 waits for the view origin DS:0x5d72 > 350 and
+    // DS:0x5d76 < 1420, then builds ControlMouse (ctor file 0x82A90) at (610,1610)
+    // counter 14975 / EnemyInfo index 1 and marks slot DS:0x7d34+6; state 1 waits
+    // for the slot to clear (Mouse killed/despawned) and drops ItemPowerGlove1 at
+    // (762,1665), then deletes. Control5 process (file 0x11FD80): the player inside
+    // x 1096..1116, y 1452..1460 spawns ItemBonus at (1098,1453) with flag pointer
+    // DS:0x7bac (pickup clears it) and deletes — a hidden 1UP spot; the data-driven
+    // ev copies in _spawns.json are its two player branches, not stage-start items.
+    // Control6 process (file 0x11FE70): while both rock flags are still 1 it waits;
+    // once either is 0 it sets DS:0x8d14 = 1 (snowfall intensity, Snow_Control
+    // process file 0x11D870) and deletes. Footprints: createObjects6 builds a
+    // Snow_StepPrints_Control per player (ctor file 0x11FF90, calls file
+    // 0xF189D/0xF18C2; +0xc = 0 for 1P, 1 for 2P); its process (file 0x11FFB0, 1P
+    // branch) spawns a Snow_StepPrints (ctor file 0x11FEA0) at the player x,
+    // y+2 / y-2 on action-counter (+0x12e) residues: Walk (2) / WalkItem (76)
+    // counter % 30 == 6 / 22, WalkUp (3) % 30 == 6 / 20, Run (18) % 23 == 11 / 0.
+    // The print ctor plays sound 67 (SNOWSTEP) always, but getAttrWarp (file
+    // 0x3D840, attr byte >> 2) == 60 makes frame +0x15 = 0 (no print, deleted next
+    // tick); otherwise frame = 20 + facing (+0x14, 0 right / 1 left), ageing to
+    // 22 + facing at t >= 100 and 24 + facing at t >= 120, deleted at t >= 140
+    // (process file 0x11FF00); show (file 0x11FF60) putSprite(x - 9, visualY,
+    // frame, slot 14) — slot 14 on MAP006 is BACKST6.PSP (loadStage6 file
+    // 0xF0DD0: loadSprite(10, 14) call file 0xF0E3A, da4[10] = BACKST6.PSP; sprites 20..25 are the
+    // 18x7/18x5 prints, already in game1.pack; no HD copy, partTexture falls back to SD).
+    // Deviations: 1P only (the 2P branches use different residues); WalkItem has
+    // no port state (same residues as Walk, so it is covered by Walk); Run is
+    // approximated by runT >= 17 (the port's long-run-jump threshold, v4.124) with
+    // its own residue counter; the Control2 camera trigger keeps the port
+    // viewport edges plus a proximity fallback (v4.156 precedent) so the Mouse
+    // and glove stay reachable; the two Control6 rocks persist broken (their
+    // Stage6SAVE flags) while other MAP006 rocks still rebuild per entry.
+    private var map006PunchDone = false    // DS:0x7ba2 cleared (Stage6SAVE+0x06), persisted
+    private var map006BonusDone = false    // DS:0x7bac cleared (Stage6SAVE+0x10), persisted
+    private var map006Rock280Done = false  // DS:0x7b9f cleared (Stage6SAVE+0x03), persisted
+    private var map006Rock264Done = false  // DS:0x7ba0 cleared (Stage6SAVE+0x04), persisted
+    private var s6c1Armed = false, s6c1Latch = true, s6c1Count = 0
+    private var s6c2State = 0              // 0 wait camera, 1 Mouse out, 2 done
+    private var s6c5Armed = false, s6c6Done = false
+    private var footprints: [(node: SKSpriteNode, y: CGFloat, t: Int, left: Bool)] = []
+    private func stepStage6Controls() {
+        guard stage == "MAP006" else { return }
+        let mapY = sceneY(py)
+        // Control6: either gate rock broken -> snowfall intensity 1, once per entry.
+        if !s6c6Done, map006Rock280Done || map006Rock264Done {
+            s6c6Done = true
+            if snowIntensity == 0 { snowIntensity = 1; GameLog.log("STAGE6 Control6 rock broken -> snowfall intensity=1") }
+        }
+        // Control1: Stand re-arms the latch; Attack1 on the left ledge drops.
+        if s6c1Armed {
+            if case .idle = pstate, walkTick == 0, jumpT < 0, fallT < 0 { s6c1Latch = true }
+            if s6c1Latch, case .attack(let m, _) = pstate, m == 0, px < 32, mapY >= 1710 {
+                s6c1Latch = false; s6c1Count += 1
+                if Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(65, sceneY(1689)) } else { addGem(65, sceneY(1689), 4) }
+                Sfx.playSound(41)   // exe playSoundStereo(0x29, 65, 1689, 0) = ENEMYDIE
+                if !map006PunchDone { map006PunchDone = true; autoSave() }   // DS:0x7ba2 = 0 on the first drop
+                GameLog.log("STAGE6 Control1 drop count=\(s6c1Count)/20 pos=(65,1689)")
+                if s6c1Count > 19 { s6c1Armed = false }
+            }
+        }
+        // Control2: camera trigger -> ControlMouse (610,1610); slot clear -> glove.
+        if s6c2State == 0 {
+            let viewX = camBase.x - size.width / 2, viewY = mapH - camBase.y - size.height / 2
+            if (viewX > 350 && viewY < 1420) || (abs(px - 610) < 300 && abs(mapY - 1610) < 220) {
+                s6c2State = 1
+                let n = ActorNode(set: "ITEM17"); n.show(556)
+                n.position = CGPoint(x: 610, y: sceneY(1610)); n.zPosition = 2000 - sceneY(1610); addChild(n)
+                pangs.append((n, 0))   // EffectPang warning, ControlMouse counter 14975
+                pending.append((26, "Mouse", 610, sceneY(1610), nil, nil, 0, 15, 0, 0, false))
+                GameLog.log("STAGE6 Control2 camera view=(\(Int(viewX)),\(Int(viewY))) -> Mouse (610,1610)")
+            }
+        } else if s6c2State == 1, !pending.contains(where: { $0.tag == 15 }), !enemies.contains(where: { $0.tag == 15 && !$0.dead }) {
+            s6c2State = 2
+            dropItem("ItemPowerGlove1", n: 1, x: 762, y: sceneY(1665))
+            GameLog.log("STAGE6 Control2 Mouse slot clear -> ItemPowerGlove1 (762,1665)")
+        }
+        // Control5: hidden ItemBonus spot.
+        if s6c5Armed, px > 1095, px < 1117, mapY > 1451, mapY < 1461 {
+            s6c5Armed = false
+            dropItem("ItemBonus", n: 1, x: 1098, y: sceneY(1453))
+            GameLog.log("STAGE6 Control5 bonus spot -> ItemBonus (1098,1453)")
+        }
+        stepFootprints(mapY: mapY)
+    }
+    private func stepFootprints(mapY: CGFloat) {
+        for i in footprints.indices {
+            footprints[i].t += 1
+            let f = footprints[i], base = f.t < 100 ? 20 : (f.t < 120 ? 22 : 24)
+            if let (tex, size) = Library.partTexture(set: "BACKST6", index: base + (f.left ? 1 : 0)) {
+                f.node.texture = tex; f.node.size = size
+            }
+        }
+        footprints.removeAll { if $0.t >= 140 { $0.node.removeFromParent(); return true }; return false }
+        guard case .idle = pstate, jumpT < 0, fallT < 0, walkTick > 0, !playerDead else { return }
+        var dyMap: CGFloat? = nil   // +2 / -2 in map rows, by counter residue
+        if runT >= 17 {              // Run (18): counter % 23 == 11 -> y+2, == 0 -> y-2
+            let r = (runT - 17) % 23
+            if r == 11 { dyMap = 2 } else if r == 0 { dyMap = -2 }
+        } else if move.dy > 0.15 {   // WalkUp (3): % 30 == 6 -> y+2, == 20 -> y-2 (scene up = map up)
+            let r = walkTick % 30
+            if r == 6 { dyMap = 2 } else if r == 20 { dyMap = -2 }
+        } else {                     // Walk (2) / WalkItem (76): % 30 == 6 -> y+2, == 22 -> y-2
+            let r = walkTick % 30
+            if r == 6 { dyMap = 2 } else if r == 22 { dyMap = -2 }
+        }
+        guard let dy = dyMap else { return }
+        Sfx.playSound(67)   // SNOWSTEP: the ctor plays it even when no print is left
+        if let f = floorMap, (f.attr(Int(px), Int(mapY)) >> 2) == 60 { return }   // getAttrWarp == 60: frame 0
+        let left = player.facingLeft
+        guard let (tex, size) = Library.partTexture(set: "BACKST6", index: 20 + (left ? 1 : 0)) else { return }
+        let n = SKSpriteNode(texture: tex, size: size); n.anchorPoint = CGPoint(x: 0, y: 1)
+        let y = py - dy   // mapY+2 is scene py-2
+        n.position = CGPoint(x: px - 9, y: y); n.zPosition = 1999 - py; addChild(n)
+        footprints.append((n, y, 0, left))
     }
     // MARK: gems (exe: processItemCreate 0x4e920, Gem 0x4f670/0x4f770, level-up check in Player::process 0x5e2fd)
     /// Gem value of each enemy (ctor field +0x53). Unknown arena kinds use 2 (guess); Trans1 varies by variant (guess 3).
@@ -1556,6 +1687,8 @@ final class ArenaScene: SKScene {
         rocks[i].brk = 0
         Sfx.playSound(64)   // exe: rock break -> ROCKBREK (0x40, Rock/BigRock.process)
         if stage == "MAP004" { specialKey += 1; Sfx.playSound(35); onStatus?("SpecialKey \(specialKey)"); GameLog.log("ITEM SpecialKey rock-grant stage=MAP004 keys=\(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item; key pickup -> ITEMSELC (0x23, processItemKey)
+        if stage == "MAP006", rocks[i].x == 280, Int(sceneY(rocks[i].y)) == 1688, !map006Rock280Done { map006Rock280Done = true; autoSave(); GameLog.log("STAGE6 rock (280,1688) broken flag DS:0x7b9f=0") }   // v4.197: BigRock flagPtr
+        if stage == "MAP006", rocks[i].x == 264, Int(sceneY(rocks[i].y)) == 1712, !map006Rock264Done { map006Rock264Done = true; autoSave(); GameLog.log("STAGE6 rock (264,1712) broken flag DS:0x7ba0=0") }
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
     /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
@@ -1729,6 +1862,7 @@ final class ArenaScene: SKScene {
         var cardSeen = false
         for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil || (sp.cls == "KeyDisk" && keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) != nil) {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true; if stage == "MAP004", map004CardStage != 1 { continue } }   // event copies of the same card sit on top of it; v4.195: Control3 releases it only after x > 1240, pickup clears the flag
+            if sp.cls == "ItemBonus", stage == "MAP006" { continue }   // v4.197: Stage6Control5 hidden spot (1098,1453) — the ev copies are its 1P/2P branches, not stage-start items
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
             if sp.cls == "SpecialKey", stage == "MAP002", map002KidStage != 1 { continue }   // v4.194: the kid's key exists only after the Event1 dialog and until picked (exe DS:0x7b00/0x7b01 chain, Event2 collapsed)
             if sp.cls == "KeyOldman", map001OldStage != 0 { continue }   // v4.196: the jail key exists only while DS:0x7ace == 1 (createObjects1 file 0x533A8)
@@ -1762,7 +1896,7 @@ final class ArenaScene: SKScene {
             if let pct = Self.energyPct[it.cls] { pHP = min(maxHP, pHP + maxHP * pct / 100) }
             else if it.cls == "ItemPowerGlove1" { glove = true }
             else if it.cls == "ItemRocketPunch" { rockets = min(99, rockets + n) }
-            else if it.cls == "ItemBonus" { lives = min(99, lives + 1) }
+            else if it.cls == "ItemBonus" { lives = min(99, lives + 1); if stage == "MAP006", it.x == 1098, !map006BonusDone { map006BonusDone = true; autoSave() } }   // v4.197: flagPtr DS:0x7bac cleared
             else if it.cls == "ItemDrinkHot" { heatPending += 80 }   // random-drop variant: ctor value +0x50 (sign opposite to the -0x50 Drink)
             else if it.cls == "ItemDrink" { heatPending -= 80 }   // drains 1/tick via the pending mechanism   // all stage Drinks are -80 (ctor value) on the fatigue gauge +0x9a
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
@@ -4542,6 +4676,8 @@ final class ArenaScene: SKScene {
         e1MotorNode?.removeFromParent(); e1MotorNode = nil; e1MotorState = 0   // v4.193: recreated below if the condenser already exploded
         caveT = 0; caveWait = -1; caveCollapseT = stage == "MAP004" && arrivedFromCode == 8 ? 0 : -1   // v4.192: createObjects4 (file 0xEB0CC) creates ControlCaveStage4 only when DS:0x7aac == 3 (StartPoint 3, the Boss 3 return)
         if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
+        s6c1Armed = stage == "MAP006" && !map006PunchDone; s6c1Latch = true; s6c1Count = 0; s6c2State = 0; s6c5Armed = stage == "MAP006" && !map006BonusDone; s6c6Done = false   // v4.197: Stage6Control1/2/5/6 recreated per MAP006 load (createObjects6)
+        for f in footprints { f.node.removeFromParent() }; footprints = []   // v4.197: Snow_StepPrints are stage-scoped effects
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -4670,7 +4806,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -4700,6 +4836,7 @@ final class ArenaScene: SKScene {
         map002KidStage = s.map002KidStage; map002PlatDone = s.map002PlatDone   // v4.194: before buildStage — kid/platform arming + key gating read them
         map004CardStage = s.map004CardStage; map004PuzzleDone = s.map004PuzzleDone   // v4.195: before buildStage — card gating + SunkBlock pair read them
         map001OldStage = s.map001OldStage   // v4.196: before buildStage — KeyOldman/SpecialKey/Jail gating reads it
+        map006PunchDone = s.map006PunchDone; map006BonusDone = s.map006BonusDone; map006Rock280Done = s.map006Rock280Done; map006Rock264Done = s.map006Rock264Done   // v4.197: before buildStage — Stage6Control1/5 arming + gate-rock spawns read them
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -4733,6 +4870,7 @@ final class ArenaScene: SKScene {
         map002KidStage = 0; map002PlatDone = false   // v4.194
         map004CardStage = 0; map004PuzzleDone = false   // v4.195
         map001OldStage = 0   // v4.196
+        map006PunchDone = false; map006BonusDone = false; map006Rock280Done = false; map006Rock264Done = false   // v4.197
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -5621,7 +5759,7 @@ final class ArenaScene: SKScene {
                 if bossClearTimer == 1 && stage == "MAPBOSS4" { startDialog("MAPBOSS4_END") }   // v4.176: ControlBoss4Event2
                 if bossClearTimer > 240 && !dialogActive { finishBoss() }
             }
-        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepStage6Controls(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()

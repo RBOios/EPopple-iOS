@@ -133,6 +133,18 @@ struct SaveData: Codable, Equatable {
     /// Default 0 so older saves decode (the chain replays once; a SpecialKey
     /// already picked pre-v4.196 can be picked one duplicate time).
     var map001OldStage: Int = 0
+    /// v4.197: MAP006 Stage6Control flags (Stage6SAVE base DS:0x7b9c, inverted
+    /// here, true = done): map006PunchDone = DS:0x7ba2 (+0x06, cleared by the
+    /// first Stage6Control1 ledge drop), map006BonusDone = DS:0x7bac (+0x10,
+    /// Stage6Control5 ItemBonus flagPtr), map006Rock280Done / map006Rock264Done
+    /// = DS:0x7b9f / DS:0x7ba0 (+0x03/+0x04, the gate BigRocks at (280,1688) /
+    /// (264,1712) whose breaking starts the snowfall via Stage6Control6).
+    /// Defaults false so older saves decode (the controls replay once; a bonus
+    /// already picked pre-v4.197 can be picked one duplicate time).
+    var map006PunchDone: Bool = false
+    var map006BonusDone: Bool = false
+    var map006Rock280Done: Bool = false
+    var map006Rock264Done: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
