@@ -35,6 +35,16 @@ falls back to loose files and project.yml bundles the GameData folder as resourc
   Title/ending_fli/da6_*.png       (20, Popple.da6 ending FLI samples)
   Title/ending_stills/still_ENF1..4.png, still_ED1..8.png  (12)
   Title/select/portrait_cpu.png, portrait_fan.png, label_1p.png, label_2p.png
+  Title/credit/credit1..3.png      (v4.152, CREDIT1~3.PCX da1[29-31], Korean)
+  Title/readme/m1..m9.png          (v4.152, M1~8.PCX da1[36-43] + M9.PCX da1[99])
+  Title/option_k.png               (v4.152, OPTIONK.PCX da1[53], Korean)
+
+v4.152 sources (exe file offsets = symbols.json addr + 0x36600): creditScreen
+(file 0x64840) loads da1[29/30/31] when Language (DS:0x6ba4) == 0, else
+ECRED1~3 da1[109-111]; showReadMe (file 0x63B00) loads M1~M8 da1[36-43] +
+M9 da1[99] for Korean (EM1~8 da1[91-98] + M9 for English, JM1~9 da1[100-108]
+for Japanese); optionScreen (file 0x64BD0) loads OPTIONK da1[53] for Korean,
+OPTION da1[51] otherwise. Only the Korean pages are exported (port default).
 
 No Swift is touched by this script.
 """
@@ -57,6 +67,21 @@ def sprite_rgba(idx, pal):
     m = idx >= 0
     rgba[m, :3] = pal[idx[m]]; rgba[m, 3] = 255
     return Image.fromarray(rgba, 'RGBA')
+
+def export_extras(pc, out):
+    """v4.152: CREDIT / README / OPTION pages (Korean, Language == 0)."""
+    jobs = [(29, 'credit/credit1'), (30, 'credit/credit2'), (31, 'credit/credit3'),
+            (53, 'option_k')]
+    jobs += [(35 + i, f'readme/m{i}') for i in range(1, 9)]  # M1~M8 = da1[36-43]
+    jobs += [(99, 'readme/m9')]                               # M9 = da1[99]
+    for idx, name in jobs:
+        aname, pcx = extract(pc, 1, idx)
+        assert aname.endswith('.PCX'), aname
+        im, _ = decode_pcx(pcx)
+        p = f'{out}/Title/{name}.png'
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        im.save(p, optimize=True)
+        print(f'{name}.png {im.size[0]}x{im.size[1]} (da1[{idx}] {aname})')
 
 def main():
     pc, out = sys.argv[1], sys.argv[2]
@@ -92,6 +117,8 @@ def main():
     for i, name in ((0, 'portrait_cpu'), (1, 'portrait_fan'), (4, 'label_1p'), (5, 'label_2p')):
         sprite_rgba(spr[i], pal).save(f'{out}/Title/select/{name}.png', optimize=True)
         print(f'select/{name}.png {spr[i].shape[1]}x{spr[i].shape[0]} (SELECT.PSP sprite {i})')
+
+    export_extras(pc, out)
 
     # --- FLI sample frames (already decoded by the analysis) ---
     for sub, dest in (('byte', 'intro_logo'), ('scene', 'intro_scene'), ('da6', 'ending_fli')):

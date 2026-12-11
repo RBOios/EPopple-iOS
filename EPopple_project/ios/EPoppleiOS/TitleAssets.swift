@@ -41,4 +41,15 @@ enum TitleArt {
     /// DS:0x7bb3, so the original never displays it (analysis SS2.7).
     static let endingStills = ["ENF1", "ED1", "ED2", "ENF2", "ED3", "ED4",
                                "ENF3", "ED5", "ED6", "ENF4", "ED7", "ED8"]
+    /// v4.152: CREDIT pages in exe order (creditScreen, file 0x64840: Language==0
+    /// loads CREDIT1~3.PCX da1[29-31], 500x480; otherwise ECRED1~3 da1[109-111]).
+    static let creditPages = ["credit/credit1.png", "credit/credit2.png", "credit/credit3.png"]
+    /// v4.152: README pages in exe order (showReadMe, file 0x63B00: Korean loads
+    /// M1~M8.PCX da1[36-43] + M9.PCX da1[99], 640x480; English EM1~8 + M9,
+    /// Japanese JM1~9). The manual text is baked into the PCX art, so the pages
+    /// ship as images — there is no character-code text to decode.
+    static let readmePages = (1...9).map { "readme/m\($0).png" }
+    /// v4.152: OPTION background (optionScreen, file 0x64BD0: OPTIONK.PCX
+    /// da1[53] for Korean, OPTION.PCX da1[51] otherwise, 500x480).
+    static let optionBackground = "option_k.png"
 }

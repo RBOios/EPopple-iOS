@@ -1,8 +1,18 @@
 import AVFoundation
+import Foundation
 
 /// Fire-and-forget sound effects for the Arena (files from Resources/Audio, see the Effects tab). Players are cached per file; a finished player is rewound and reused.
 enum Sfx {
     static var enabled = true
+    /// v4.152: OPTION sound volume. The exe's SoundVolume (DS:0x6bac) runs
+    /// 0...0xc0 in steps of 3 (optionScreen, file 0x64BD0) and POPPLE.CFG ships
+    /// 0xa2 = 162, so the default here is 162/192; persisted like Library.hd.
+    static var volume: Float = {
+        let v = UserDefaults.standard.object(forKey: "soundVolume") as? Float
+        return v ?? Float(162) / Float(192)
+    }() {
+        didSet { UserDefaults.standard.set(volume, forKey: "soundVolume") }
+    }
     private static var cache: [String: AVAudioPlayer] = [:]
     private static var sessionReady = false
 
@@ -16,10 +26,10 @@ enum Sfx {
         }
         let name = file.hasSuffix(".flac") ? file : file + ".flac"
         if let p = cache[name] {
-            p.currentTime = 0; p.play(); return
+            p.volume = volume; p.currentTime = 0; p.play(); return
         }
         guard let url = Library.audioURL(name), let p = try? AVAudioPlayer(contentsOf: url) else { return }
-        p.prepareToPlay(); cache[name] = p; p.play()
+        p.volume = volume; p.prepareToPlay(); cache[name] = p; p.play()
     }
 
     // MARK: - exe sound ids (v4.129, confirmed from Popple.exe)

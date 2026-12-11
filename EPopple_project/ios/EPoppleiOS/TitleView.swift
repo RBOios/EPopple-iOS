@@ -16,9 +16,17 @@ import SwiftUI
 ///   v4.133: two slots (EPoppleSave1/2.json); every saved slot gets its own
 ///   CONTINUE button (CONTINUE 1 / CONTINUE 2 when both exist).
 /// - 2P GAME: disabled — iOS has no 2-player input.
-/// - OPTION / CREDIT / README / EXIT: omitted in v4.131. EXIT has no meaning on iOS
-///   (the app cannot quit itself); OPTION is the Arena tab toggles for now, CREDIT and
-///   README (CREDIT*/ECRED*/JM* PCX) are not exported yet. See ARENA.md v4.131.
+/// - OPTION / CREDIT / README: v4.152 (DOS dispatch in playTitle, file 0x63630:
+///   index 2 -> optionScreen file 0x64BD0, 3 -> creditScreen file 0x64840,
+///   4 -> showReadMe file 0x63B00, each returning to playTitle). CREDIT shows
+///   CREDIT1~3.PCX and README shows M1~M9.PCX page by page (Korean, Language==0;
+///   the text is baked into the PCX art). OPTION's exe rows are SoundVolume /
+///   MusicVolume sliders (0...0xc0 step 3), FrameRate 50/60/70, MultiScroll
+///   on/off, joystick calibration, save-settings and return; the port wires the
+///   two volume sliders to Sfx/Bgm (persisted) and shows the touch controls,
+///   the DOS-only rows have no iOS equivalent. See ARENA.md v4.152.
+/// - EXIT: omitted — iOS apps cannot quit themselves (DOS index 5 returns 0
+///   from playTitle and main prints "Thanks for Playing..." and exits).
 struct TitleView: View {
     /// Character chosen on the select screen ("CPU" or "FAN").
     var onStart: (String) -> Void
@@ -27,7 +35,13 @@ struct TitleView: View {
     /// Continue the saved run (only offered when `saves` is non-empty).
     var onContinue: (SaveData) -> Void
     var onReplayIntro: () -> Void
-    @State private var showSelect = false
+    /// v4.152: which panel is over the title art (DOS: each of OPTION/CREDIT/
+    /// README returns to playTitle when done).
+    private enum Panel { case menu, select, option, credit, readme }
+    @State private var panel: Panel = .menu
+    @State private var page = 0
+    @State private var soundVolume = Double(Sfx.volume)
+    @State private var musicVolume = Double(Bgm.volume)
 
     var body: some View {
         ZStack {
@@ -47,7 +61,13 @@ struct TitleView: View {
             }
             VStack {
                 Spacer()
-                if showSelect { selectPanel } else { menuPanel }
+                switch panel {
+                case .menu: menuPanel
+                case .select: selectPanel
+                case .option: optionPanel
+                case .credit: pagePanel(title: "CREDIT", pages: TitleArt.creditPages)
+                case .readme: pagePanel(title: "README", pages: TitleArt.readmePages)
+                }
             }
         }
         .onAppear { GameLog.log("TITLE show") }
@@ -55,7 +75,7 @@ struct TitleView: View {
 
     private var menuPanel: some View {
         VStack(spacing: 10) {
-            menuButton("1P GAME") { showSelect = true }
+            menuButton("1P GAME") { panel = .select }
             // v4.133: a new game uses a free slot; only when both slots are full does
             // it overwrite the oldest save — say so in that case, nothing otherwise.
             if saves.count >= SaveStore.slotCount {
@@ -71,6 +91,13 @@ struct TitleView: View {
                 }
             }
             menuButton("2P GAME", enabled: false, note: "iOS는 2인 입력이 없어 미지원") {}
+            // v4.152: DOS menu indices 2/3/4, in DOS order. EXIT (index 5) is
+            // omitted: iOS apps cannot quit themselves.
+            HStack(spacing: 10) {
+                menuButton("OPTION") { panel = .option }
+                menuButton("CREDIT") { page = 0; panel = .credit }
+                menuButton("README") { page = 0; panel = .readme }
+            }
             Button("인트로 다시 보기") { onReplayIntro() }
                 .font(.caption).foregroundColor(.white.opacity(0.7))
         }
@@ -108,12 +135,94 @@ struct TitleView: View {
                 characterCard(character: "CPU", portrait: "select/portrait_cpu.png")
                 characterCard(character: "FAN", portrait: "select/portrait_fan.png")
             }
-            Button("뒤로") { showSelect = false }
+            Button("뒤로") { panel = .menu }
                 .font(.caption).foregroundColor(.white.opacity(0.7))
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 16)
         .background(Color.black.opacity(0.55))
+    }
+
+    /// v4.152: CREDIT / README page viewer. The exe reveals each PCX with a
+    /// strip animation and waits for Enter/Space/click before the next page,
+    /// then returns to playTitle; the port shows the finished page and
+    /// advances on tap or the next button (last page returns to the menu).
+    private func pagePanel(title: String, pages: [String]) -> some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text(title).font(.headline).foregroundColor(.white)
+                Spacer()
+                Text("\(page + 1) / \(pages.count)").font(.caption).foregroundColor(.gray)
+            }
+            TitleArt.view(pages[min(page, pages.count - 1)])
+                .aspectRatio(contentMode: .fit)
+                .frame(maxHeight: 380)
+                .background(Color.black)
+                .onTapGesture { advancePage(pages.count) }
+            HStack(spacing: 24) {
+                Button("뒤로") { panel = .menu }
+                    .font(.caption).foregroundColor(.white.opacity(0.7))
+                if page > 0 {
+                    Button("이전") { page -= 1 }
+                        .font(.caption).foregroundColor(.white.opacity(0.7))
+                }
+                Button(page + 1 < pages.count ? "다음" : "닫기") { advancePage(pages.count) }
+                    .font(.caption).bold().foregroundColor(.white)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .background(Color.black.opacity(0.75))
+    }
+
+    private func advancePage(_ count: Int) {
+        if page + 1 < count { page += 1 } else { panel = .menu }
+    }
+
+    /// v4.152: OPTION. Exe rows (optionScreen, file 0x64BD0): SoundVolume and
+    /// MusicVolume sliders (0...0xc0, step 3 = 1/64 here), FrameRate 50/60/70,
+    /// MultiScroll on/off, joystick calibration, save settings (writes
+    /// POPPLE.CFG), return. The port wires the two volumes to Sfx/Bgm and
+    /// persists them automatically (the save row); FrameRate/MultiScroll/
+    /// joystick have no iOS equivalent and are noted, not faked. The touch
+    /// controls are listed because the DOS key-settings screen has no port
+    /// equivalent either.
+    private var optionPanel: some View {
+        VStack(spacing: 10) {
+            Text("OPTION").font(.headline).foregroundColor(.white)
+            volumeRow(label: "효과음 볼륨", value: $soundVolume) { Sfx.volume = Float($0) }
+            volumeRow(label: "음악 볼륨", value: $musicVolume) { Bgm.volume = Float($0) }
+            Text("조작: 왼쪽 스틱 이동 · ATTACK 공격 · JUMP 점프 · BOMB 폭탄 · ROCKET 로켓 · MINE 지뢰 · CARD 전화카드")
+                .font(.caption2).foregroundColor(.gray)
+                .multilineTextAlignment(.center)
+            Text("원작의 프레임 속도(50/60/70)·다중 스크롤·조이스틱 조정은 iOS에 해당이 없어 생략했습니다. 볼륨 설정은 자동 저장됩니다.")
+                .font(.caption2).foregroundColor(.gray)
+                .multilineTextAlignment(.center)
+            Button("뒤로") { panel = .menu }
+                .font(.caption).foregroundColor(.white.opacity(0.7))
+        }
+        .padding(.horizontal, 32)
+        .padding(.vertical, 16)
+        .background(
+            ZStack {
+                TitleArt.view(TitleArt.optionBackground)
+                    .aspectRatio(contentMode: .fill)
+                    .opacity(0.35)
+                Color.black.opacity(0.55)
+            }
+            .clipped()
+        )
+    }
+
+    private func volumeRow(label: String, value: Binding<Double>, apply: @escaping (Double) -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(label).font(.caption).foregroundColor(.white)
+                .frame(width: 76, alignment: .leading)
+            Text("작게").font(.caption2).foregroundColor(.gray)
+            Slider(value: value, in: 0...1, step: 1.0 / 64.0)
+                .onChange(of: value.wrappedValue) { apply($0) }
+            Text("크게").font(.caption2).foregroundColor(.gray)
+        }
     }
 
     private func characterCard(character: String, portrait: String) -> some View {
