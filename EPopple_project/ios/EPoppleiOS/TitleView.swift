@@ -126,10 +126,11 @@ struct TitleView: View {
         .disabled(!enabled)
     }
 
-    /// DOS playSelectScreen (1P: CPU/FAN choice). Portraits are SELECT.PSP sprites
-    /// 0 (pink, "I Player") and 1 (blue, "II Player"); which portrait is CPU and which
-    /// is FAN is a guess — the exe's select screen labels them by player number, not
-    /// by character (see ARENA.md v4.131).
+    /// DOS playSelectScreen (1P: CPU/FAN choice). v4.210: the cards show the
+    /// characters' idle sprites (CPU frame 62 / FAN frame 30, Lv1 sets) via
+    /// Library.frameImage — the select/portrait_*.png files used before are
+    /// purple jagged decoration shapes, not portraits (see v4.209). They are
+    /// kept only as a fallback if the sprite frame is missing.
     private var selectPanel: some View {
         VStack(spacing: 12) {
             TitleArt.view("select/label_1p.png")
@@ -250,8 +251,20 @@ struct TitleView: View {
             onStart(character)
         } label: {
             VStack(spacing: 6) {
-                TitleArt.view(portrait)
-                    .aspectRatio(contentMode: .fit).frame(height: 110)
+                // v4.210: idle sprite (CPU 62 / FAN 30 from the Lv1 set), the
+                // same frames the swap button uses; portrait file is only a
+                // fallback if the frame is missing from the packs.
+                if let img = Library.frameImage(set: character + "LV1X",
+                                                frame: character == "FAN" ? 30 : 62) {
+                    Image(uiImage: img)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 104, height: 110)
+                } else {
+                    TitleArt.view(portrait)
+                        .aspectRatio(contentMode: .fit).frame(height: 110)
+                }
                 Text(character).font(Font.title3.bold()).foregroundColor(.white)
             }
             .frame(width: 120)
