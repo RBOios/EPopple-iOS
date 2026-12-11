@@ -29,6 +29,9 @@ struct ArenaStartRequest: Equatable {
 /// scene, same button actions (SwiftUI Buttons, so simultaneous
 /// ATTACK+JUMP for thunder works exactly as before), same JoystickView
 /// from v4.201.
+/// v4.207: attack/jump buttons show the current character/form's attack
+/// and mid-jump sprite frames above their Korean labels, like the Android
+/// reference; swapping or levelling up updates them via ArenaControlState.
 /// v4.206: overlay state pushed by the scene on change (swap portrait,
 /// item counts/selection). A class so the scene callback can write it.
 final class ArenaControlModel: ObservableObject {
@@ -108,8 +111,10 @@ struct ArenaView: View {
                     swapButton(diameter: btn * 0.72)
                     Spacer()
                     itemButton(diameter: btn)
-                    roundButton("공격", diameter: btn, color: .red) { scene.attackPressed() }
-                    roundButton("점프", diameter: btn, color: .green) { scene.jumpPressed() }
+                    actionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
+                                 diameter: btn, color: .red) { scene.attackPressed() }
+                    actionButton("점프", frame: 158,
+                                 diameter: btn, color: .green) { scene.jumpPressed() }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -164,15 +169,40 @@ struct ArenaView: View {
         .accessibilityLabel("아이템 \(names[sel]) \(counts[sel])개, 길게 눌러 교체")
     }
 
-    private func roundButton(_ label: String, diameter: CGFloat, color: Color, action: @escaping () -> Void) -> some View {
+    /// Current form's sprite set, using the same naming/fallback rule as
+    /// ArenaScene.rebuildPlayer (CPULV1X...CPULV5X/CPULVSPX, FAN likewise).
+    private func actionButtonImage(frame: Int) -> UIImage? {
+        let character = controls.state.character == "FAN" ? "FAN" : "CPU"
+        let level = controls.state.level == "Sp" ? "SP" : controls.state.level
+        return Library.frameImage(set: character + "LV" + level + "X", frame: frame)
+            ?? Library.frameImage(set: character + "LV1X", frame: frame)
+    }
+
+    /// Attack/jump button with the current character's sprite over a small
+    /// Korean label. The label is white with a dark shadow rather than the
+    /// Android screenshot's red text, which would disappear on the red
+    /// attack button. Button geometry and the SwiftUI Button action are
+    /// unchanged from v4.206, preserving simultaneous attack+jump input.
+    private func actionButton(_ label: String, frame: Int, diameter: CGFloat, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label)
-                .font(Font.body.bold())
-                .foregroundColor(.white.opacity(0.95))
-                .frame(width: diameter, height: diameter)
-                .background(Circle().fill(color.opacity(0.4)))
-                .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
+            VStack(spacing: 0) {
+                if let img = actionButtonImage(frame: frame) {
+                    Image(uiImage: img)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: diameter * 0.78, height: diameter * 0.62)
+                }
+                Text(label)
+                    .font(Font.caption.bold())
+                    .foregroundColor(.white.opacity(0.98))
+                    .shadow(color: .black.opacity(0.85), radius: 1, x: 0, y: 1)
+            }
+            .frame(width: diameter, height: diameter)
+            .background(Circle().fill(color.opacity(0.4)))
+            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
         }
+        .accessibilityLabel(label)
     }
 }
 

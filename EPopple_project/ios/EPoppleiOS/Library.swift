@@ -224,6 +224,63 @@ enum Library {
 
     private static var cleanCache: [String: (SKTexture, CGSize)] = [:]
 
+    private static var frameImageCache: [String: UIImage] = [:]
+
+    /// v4.207: one composed actor frame as a UIImage for SwiftUI controls.
+    /// Uses the same part textures (and therefore the same SD/HD choice and
+    /// player-part halo cleanup) as ActorNode, preserving frame part order
+    /// and top-left part coordinates. Results are cached per set/frame/HD
+    /// mode because SwiftUI may rebuild the button label repeatedly.
+    static func frameImage(set: String, frame: Int) -> UIImage? {
+        let key = "\(set):\(frame):\(hd ? "hd" : "sd")"
+        if let cached = frameImageCache[key] { return cached }
+        guard let frameSet = frameSet(set), frame >= 0, frame < frameSet.frames.count else { return nil }
+
+        let values = frameSet.frames[frame].p
+        var parts: [(image: UIImage, origin: CGPoint, logicalSize: CGSize)] = []
+        var minX = CGFloat.greatestFiniteMagnitude
+        var minY = CGFloat.greatestFiniteMagnitude
+        var maxX = -CGFloat.greatestFiniteMagnitude
+        var maxY = -CGFloat.greatestFiniteMagnitude
+        var renderScale: CGFloat = 1
+
+        for offset in stride(from: 0, to: values.count - 2, by: 3) {
+            let index = values[offset]
+            let origin = CGPoint(x: CGFloat(values[offset + 1]), y: CGFloat(values[offset + 2]))
+            guard let (texture, logicalSize) = partTexture(set: set, index: index),
+                  logicalSize.width > 0, logicalSize.height > 0 else { continue }
+            let cgImage = texture.cgImage()
+            let scale = max(1, CGFloat(cgImage.width) / logicalSize.width,
+                               CGFloat(cgImage.height) / logicalSize.height)
+            parts.append((UIImage(cgImage: cgImage), origin, logicalSize))
+            minX = min(minX, origin.x)
+            minY = min(minY, origin.y)
+            maxX = max(maxX, origin.x + logicalSize.width)
+            maxY = max(maxY, origin.y + logicalSize.height)
+            renderScale = max(renderScale, scale)
+        }
+        guard !parts.isEmpty, maxX > minX, maxY > minY else { return nil }
+
+        let logicalBounds = CGSize(width: maxX - minX, height: maxY - minY)
+        let pixelBounds = CGSize(width: logicalBounds.width * renderScale,
+                                 height: logicalBounds.height * renderScale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: pixelBounds, format: format).image { context in
+            context.cgContext.interpolationQuality = .none
+            for part in parts {
+                let rect = CGRect(x: (part.origin.x - minX) * renderScale,
+                                  y: (part.origin.y - minY) * renderScale,
+                                  width: part.logicalSize.width * renderScale,
+                                  height: part.logicalSize.height * renderScale)
+                part.image.draw(in: rect)
+            }
+        }
+        frameImageCache[key] = image
+        return image
+    }
+
     /// Idle frame 62 of a CPU set: parts[0] is the right (glove) hand, parts[3] the left hand. The art ships them in different colours
     /// (Lv1: teal left / red right), which reads as a mismatched pair, so the left hand gets recoloured to the glove's hue.
     private static var handPartsCache: [String: (glove: Int, ball: Int)?] = [:]   // v4.201

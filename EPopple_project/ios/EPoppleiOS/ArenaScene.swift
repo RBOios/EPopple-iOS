@@ -109,6 +109,7 @@ struct ArenaConfig: Codable {
 /// v4.206: snapshot the SwiftUI overlay needs (swap portrait + item button).
 struct ArenaControlState: Equatable {
     var character = "CPU"
+    var level = "1"   // v4.207: attack/jump button sprites use the current form's set
     var bombs = 0, mines = 0, rockets = 0, cards = 0
     var selectedItem = 0   // 0 bomb, 1 mine, 2 rocket, 3 telephone card
 }
@@ -136,7 +137,7 @@ final class ArenaScene: SKScene {
     var onControlState: ((ArenaControlState) -> Void)?
     private var lastControlState: ArenaControlState?
     func publishControlState(force: Bool = false) {
-        let st = ArenaControlState(character: character, bombs: bombs, mines: mines, rockets: rockets, cards: cards, selectedItem: selectedItem)
+        let st = ArenaControlState(character: character, level: level, bombs: bombs, mines: mines, rockets: rockets, cards: cards, selectedItem: selectedItem)
         if force || st != lastControlState { lastControlState = st; onControlState?(st) }
     }
     /// Stage name ("MAP001"...) whose spawn list weights the enemy mix; "" = all kinds equally.
