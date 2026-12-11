@@ -1519,7 +1519,7 @@ final class ArenaScene: SKScene {
 
     /// Motor HP variant (Motor ctor 0xB0A00, docs/ENEMIES.md, v4.129): variant flag 0 -> HP 147 / gems 6 (MAP003, normal),
     /// flag 1 -> HP 100 / gems 4 (MAP004). Other kinds use the config's first HP value.
-    private static func spawnHP(kind: String, stage: String, k: EnemyKind) -> Int {
+    private static func spawnHP(kind: String, stage: String, k: ArenaConfig.EnemyKind) -> Int {
         if kind == "Motor" { return stage == "MAP004" ? 100 : 147 }
         return k.hp.first ?? 1
     }

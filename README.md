@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.134)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.135)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.135는 아직 빌드·테스트 전입니다. 변경분: 빌드 오류 수정 (spawnHP 파라미터 타입 EnemyKind → ArenaConfig.EnemyKind, 2026-12-11 Actions 로그의 유일한 컴파일 오류).
 v4.134는 아직 빌드·테스트 전입니다. 변경분: 남은 효과음 47개 WAV 추출 + 팩 포함 (da2에서 추출, FLAC 변환; Audio 48개 → 95개, byId 파일 전부 번들에 있음).
 v4.133은 아직 빌드·테스트 전입니다. 변경분: 세이브 슬롯 1개 → 2개 (EPoppleSave1/2.json; 새 게임은 빈 슬롯 사용, 둘 다 차면 가장 오래된 저장 덮어쓰기; 기존 1슬롯 저장은 슬롯 1로 자동 이동; CONTINUE은 슬롯별 버튼).
 v4.132는 아직 빌드·테스트 전입니다. 변경분: 세이브 기능 + 타이틀 CONTINUE 연결 + 게임 오버 시 타이틀로 복귀 (1개 자동 저장 슬롯, Documents/EPoppleSave.json; 스테이지 진입·레벨업 시 자동 저장; DOS SAVEDATA 434바이트 형식 분석 포함).
