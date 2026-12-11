@@ -2725,9 +2725,9 @@ final class ArenaScene: SKScene {
     /// at c == 96, from idle-close), #3 (state 0x36, heavy-hit reaction), #5 (state 0x13 at
     /// c == 0, from the light/medium reactions when +0x8b == 1), and reactions 0x32/0x34
     /// (files 0xA7C95/0xA84DC, frames 257/264 + counter). #4 (state 0x0d) is entered only from
-    /// the body-slam fall after the state-0x12 jump-teleport, which is not ported yet: every
-    /// exe exit into 0x12 (turn c == 12 hash, idle-close z-mismatch hash, stomp-exit hash,
-    /// #2/#5-exit hash) currently falls back to idle. Hashes that include the DS:0x3454 global
+    /// the body-slam fall after the state-0x12 jump-teleport (ported in v4.164, wired from
+    /// the turn c == 12 hash, idle-close z-mismatch hash, stomp-exit hash, #2/#5-exit hash
+    /// and the idle already-hit check). Hashes that include the DS:0x3454 global
     /// use a coin flip for that term; position-only hashes use exact parity. The intro states
     /// (0x14-0x17, +0x99) are not reproduced: the stage dialog already ran, so the fight starts
     /// post-intro in idle, facing right as in the ctor (+0x14 = 0, file 0xA6370).
@@ -2736,6 +2736,11 @@ final class ArenaScene: SKScene {
     }
     private func boss1Idle(_ i: Int) {
         enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].bState = 1; enemies[i].bTick = 0; enemies[i].fr = 0
+    }
+    /// v4.164: enter state 0x12 jump-teleport (handler file 0xA85C8).
+    private func boss1Teleport(_ i: Int) {
+        enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].bState = 0x12; enemies[i].bTick = 0
+        enemies[i].fr = 176; enemies[i].lift = 0; enemies[i].stun = 0
     }
     private func boss1Stomp(_ i: Int, resetHitCount: Bool) {
         if resetHitCount { enemies[i].bHitCount = 0 }
@@ -2783,7 +2788,7 @@ final class ArenaScene: SKScene {
         case 2:
             enemies[i].fr = 564 + enemies[i].bTick
             if enemies[i].bTick == 12 && (1000 + Int(enemies[i].x) - Int(px)) & 1 == 1 {
-                boss1Idle(i)   // exe: state 0x12 jump-teleport (not ported yet)
+                boss1Teleport(i)
             } else if enemies[i].bTick == 26 {
                 enemies[i].node.facingLeft = !faceLeft; boss1Idle(i)
             } else { enemies[i].bTick += 1 }
@@ -2821,13 +2826,46 @@ final class ArenaScene: SKScene {
             } else if enemies[i].bTick > 100 {
                 enemies[i].bState = 0x1e; enemies[i].bTick = st == 0x10 ? 51 : 0
             } else { enemies[i].bTick += 1 }
+        case 0x12:
+            // Jump-teleport (file 0xA85C8): frame 176 + c, held at 207 after c > 30; from
+            // c > 15 z rises by 2 * (c - 15) per tick, clamped so the sprite stays 30 px
+            // below the view top (port cap: lift 136, the MAPBOSS1 DOS value); at c > 50 the
+            // boss copies the target x/y exactly and enters the body-slam fall 0x0c at the
+            // clamped height. Unhittable throughout (+0x35 = 0x14). The exe then nudges x/y
+            // by floor-height probes (file 0xA7487); the boss floor is flat, so no nudge.
+            let c = enemies[i].bTick
+            enemies[i].fr = c > 30 ? 207 : 176 + c
+            if c > 15 { enemies[i].lift = min(136, enemies[i].lift + CGFloat(2 * (c - 15))) }
+            if c > 50 {
+                enemies[i].x = px; enemies[i].y = py; enemies[i].lift = 136
+                enemies[i].bState = 0x0c; enemies[i].bTick = 0; enemies[i].fr = 407
+            } else { enemies[i].bTick += 1 }
+        case 0x0c:
+            // Body-slam fall (file 0xA7533): frame 407, z drops by the counter each tick
+            // (accelerating); on landing state 0x0d (#4), +0x8b reset, players within
+            // |dx| < 27 and |dy| < 27 take 18 damage, Badak 1/2 by (x + y) parity (the
+            // quake/sound fire at #4 t 0 in stepMultiAttack, as before).
+            enemies[i].fr = 407
+            enemies[i].lift -= CGFloat(enemies[i].bTick)
+            if enemies[i].lift <= 0 {
+                enemies[i].lift = 0; enemies[i].bHitCount = 0; enemies[i].bFallRet = 0x0d
+                if abs(dx) < 27 && abs(dy) < 27 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(18) }
+                enemies[i].bState = 0x0d; boss1StartAttack(i, 3)
+            } else { enemies[i].bTick += 1 }
         default:   // idle state 1
             enemies[i].fr = 0
+            if enemies[i].lift > 10 { boss1Teleport(i); return }   // exe: z > BaseHeight + 10
             if enemies[i].bTick <= 30 { enemies[i].bTick += 1; return }
+            if enemies[i].bHitFlag && abs(dx) > 180 {
+                // Exe: +0x98 set, target state == 2 (walking), |dx| > 180 -> teleport.
+                if case .idle = pstate, hypot(move.dx, move.dy) > 0.5 {
+                    enemies[i].bHitCount = 0; boss1Teleport(i); return
+                }
+            }
             if abs(dx) <= 20 && abs(dy) <= 20 {
                 enemies[i].bHitCount = 0
-                if pz != 0 && Int.random(in: 0..<2, using: &rng) == 1 {
-                    boss1Idle(i)   // exe: state 0x12 when z differs and the hash is odd
+                if pz != 0 && (Int(enemies[i].x) + Int(mapH - enemies[i].y) - Int(px) + Int.random(in: 0..<2, using: &rng)) & 1 == 1 {
+                    boss1Teleport(i)   // exe: state 0x12 when z differs and the hash is odd
                 } else { enemies[i].bHitFlag = false; enemies[i].bState = 0x13; boss1StartAttack(i, 1) }
                 return
             }
@@ -3544,24 +3582,24 @@ final class ArenaScene: SKScene {
             if atk == 5 && (t == 16 || t == 43) { startQuake(1) }
         }
         if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
-        for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg - 1000); break }
-        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
+        for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg - 1000); break }
+        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg); break }
         if t >= a.len - 1 {
             if enemies[i].kind == "Boss1" {
                 // v4.163: exe attack exits (no generic cooldown). #6 stomp (state 0x11, file
-                // 0xA6C75): post-intro hash odd repeats the stomp, even goes to state 0x12
-                // (idle fallback until the teleport is ported). #2/#5 (state 0x13, file
+                // 0xA6C75): post-intro hash odd repeats the stomp, even goes to state 0x12.
+                // #2/#5 (state 0x13, file
                 // 0xA7C3B): waits on the last frame until (boss x + target y - boss y) is odd,
                 // then state 0x12. #1/#3/#4 return to idle.
                 let atk = enemies[i].bs - 10
                 if atk == 5 {
                     let parity = (Int(px) + Int(mapH - py) + Int(enemies[i].x) + Int(mapH - enemies[i].y)) & 1
                     if (parity ^ Int.random(in: 0..<2, using: &rng)) == 1 { enemies[i].bt = 0; return }
-                    boss1Idle(i)
+                    boss1Teleport(i)
                 } else if atk == 1 || atk == 4 {
                     let parity = (Int(enemies[i].x) + Int(mapH - py) - Int(mapH - enemies[i].y)) & 1
                     if parity == 0 { enemies[i].bt = a.len - 1; return }
-                    boss1Idle(i)
+                    boss1Teleport(i)
                 } else { boss1Idle(i) }
             } else { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
         }
