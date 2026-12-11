@@ -638,6 +638,9 @@ final class ArenaScene: SKScene {
         arenaFloor?.isHidden = false
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
         arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1   // v4.190: before applyOverrides — the SW seal reads it
+        kidPhase = stage == "MAP002" && map002KidStage == 0 ? 0 : (stage == "MAP002" ? 5 : -1); kidT = 0; kidState = map002KidStage == 0 ? 2 : (map002KidStage == 1 ? 3 : 4); kidAnimT = 0   // v4.194: Event1/LittleKid state from the Stage2SAVE bytes
+        platPhase = stage == "MAP002" ? (map002PlatDone ? 2 : 0) : -1; platT = 0; platHeight = 407; platCondenserHP = 50   // v4.194: Event4 while DS:0x7b03 pending
+        bridgePhase = stage == "MAP002" ? 0 : -1; bridgeT = 0   // v4.194: Event5 ctor is unconditional — bridge restored per entry
         statueNode?.removeFromParent(); statueNode = nil   // v4.191: reset() recreates it on a MAP004 entry while the fight is pending
         hq4Phase = stage == "MAP004" && map004HQStage < 2 ? 0 : -1; hq4T = 0; hq4FightSpawned = false
         ev3Phase = stage == "MAP000" ? 0 : -1; ev3T = 0; ev3Spawned = false   // v4.193: ControlEvent3 recreated per MAP000 load while DS:0x7ae0 pending; plain pair after
@@ -1110,7 +1113,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || caveWait >= 0 }   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || caveWait >= 0 }   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -1723,6 +1726,7 @@ final class ArenaScene: SKScene {
         for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil || (sp.cls == "KeyDisk" && keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) != nil) {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
+            if sp.cls == "SpecialKey", stage == "MAP002", map002KidStage != 1 { continue }   // v4.194: the kid's key exists only after the Event1 dialog and until picked (exe DS:0x7b00/0x7b01 chain, Event2 collapsed)
             if sp.cls == "KeyDisk", stage == "MAP002", sp.x == 1965, sp.y == 854 { continue }   // v4.156: disk 59 is held by ControlKey1Stage2's KeyPlace (1965,860), released after the ambush — not a stage-start item
             if sp.cls == "KeyDisk", let q = keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)), pickedKeyDisks.contains(q.id) || (q.id == 62 && map003EventStage < 2) || (q.id == 63 && map003EventStage < 4) { continue }   // v4.188: createObjects3 flag chain gates disk 62/63 spawns   // v4.168: picked disks do not respawn (exe spawn gate cleared)
             let q = sp.cls == "KeyDisk" ? keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) : nil   // v4.143: KeyDisk frames are ITEM17 (565/578), set by disk id
@@ -1761,7 +1765,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
             else if it.cls == "TelephoneCard" { cards += 1 }
-            else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)") }
+            else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared)
             else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
             Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
@@ -2502,6 +2506,335 @@ final class ArenaScene: SKScene {
             }
             return false
         }
+    }
+    // v4.194: MAP002 ControlStage2Event1 (LittleKid dialog) + Event4
+    // (ExpCondenser sinking platform) + Event5 (collapsing bridge).
+    // createObjects2 (file 0x54190) always builds LittleKid(1570,1090,
+    // visual row 1180) (ctor file 0xC8B50, call file 0x549C1) and sets its
+    // state: 2 while DS:0x7aff == 1 (Stage2SAVE+0x0f, check file 0x549E5)
+    // with ControlStage2Event1 created (call file 0x549FE); else 3 while
+    // DS:0x7b00 == 1 (+0x10, file 0x54A1F); else 4 while DS:0x7b01 == 1
+    // (+0x11, file 0x54A35) plus a SpecialKey(1566,1300) with flagPtr
+    // DS:0x7b01 (call file 0x54A68); else the ctor default 4, no key.
+    // Event1 ctor (file 0xBA280): trigger rect x 1430..1661, y 1284..1372
+    // (+0x23/+0x2b/+0x27/+0x2f), view target (1360,1090) (+0x33/+0x37).
+    // Process (file 0xBA2F0): 1 grounded player in rect -> event handlers,
+    // DS:0x7a88 = 1; 2 auto-walk CPU to (1503,1340) (FAN (1474,1324));
+    // 3 arrival + >5 ticks, facing cleared; 4 pan view 1 px/tick to
+    // (1360,1090); 5 dialog pages (+0x22) 0..5, TALK2X (da3[48]/FNT2X
+    // da4[52] via loadStage2 file 0xC9710, already in packs) frames
+    // 0..8 / 10..18 "앙~앙~ 앙~앙~" (the kid crying), 20..27
+    // "왜 우니 꼬마야?" (player; kid state -> 3 at page start, file
+    // 0xBA8B7), 28..35 "우-아-앙-!", 40..45 "우, 이런!", 50..60
+    // "우-아-아-앙 !!!" (show file 0xBAAA0: kid pages at (105,120),
+    // player pages 2/4 at (165,145), typewriter counter/5, advance
+    // Enter/attack, prompt sprites 612/613); 6 restore handlers, clear
+    // DS:0x7aff (file 0xBAA80) and DS:0x7a88, delete. LittleKid process
+    // (file 0xC8B90, jump table file 0xC8B80): state 2 frame (t/4)%15,
+    // 3 frame 74+(t/4)%16, 4 frame 55+(t/4)%18, 5 frame 16+(t/4)%38 and
+    // at t > 142 spawns the SpecialKey and goes to 4; show (file
+    // 0xC8CE0) draws the KID2X event frame (da3[27]/da4[92] slot 15,
+    // loadStage2 files 0xC989C/0xC9815, already in packs) at
+    // (1570,1180) plus an ITEM17 shadow sprite 257/258 at (1560,1180).
+    // State 5 is set by ControlStage2Event2 (process file 0xBB330,
+    // clears DS:0x7b00 file 0xBB602), which only ItemSelectScreen::
+    // process2 creates (call file 0xAED90) — the item-use handover is
+    // not ported, so the port collapses the chain: dialog done -> key
+    // available at (1566,1300), picked -> gone (map002KidStage 0/1/2).
+    // Event4: createObjects2 creates it while DS:0x7b03 == 1
+    // (Stage2SAVE+0x13, check file 0x54BF5, call file 0x54C11), else a
+    // remnant ExpCondenser(1318,1296) + Backobj 177/178 (calls files
+    // 0x54C4E/0x54C83/0x54CB8). Ctor (file 0xBC4B0) builds the intact
+    // ExpCondenser(1319,1296, visual 1139, sprite base 38, item type
+    // 0x20 = Bomb x5, flagPtr DS:0x7b03; HP 50, show file 0x5D4A0
+    // sprites 40/41/42 at (1288,1139)/(1309,1138)/(1330,1138)), sets
+    // platform height 407 (+0x1e) and calls changeHeight1(1) (file
+    // 0xBC900: row 161 cols 161..168 -> 458) + changeHeight2 (file
+    // 0xBCA60: 55 platform cells rows 161..165 -> 407; the baked
+    // FLOOR2 has those cells as pit 1 and the middle strip as 427).
+    // Process (file 0xBC550) waits for DS:0x7b03 to clear (condenser
+    // explosion, which also leaves remnant sprites 38/39 at
+    // (1284,1166)/(1321,1170) and drops the bombs), then
+    // changeHeight1(0) (middle strip -> 427) + playSound(55) and sinks
+    // the platform: height -= MY4[counter] (DS:0x5198 byte table,
+    // file 0x155798) clamped at 1, changeHeight2 each tick, riders
+    // carried down, a grounded rider falls once height < 250; counter
+    // > 78 sets height 1 and deletes. Show (file 0xBC820): BACKST2
+    // sprites 177/178 static at (1287,1160)/(1321,1162), platform
+    // sprites 175/176/179/180/174 at (1252,1598-h)/(1282,1598-h)/
+    // (1336,1597-h)/(1373,1596-h)/(1269,1540-h).
+    // Event5: created unconditionally (call file 0x54CD7). Ctor (file
+    // 0xBD1E0) raises a diagonal bridge band rows 138..142,
+    // cols 130+r..140+r to height 580 (far-edge cell diagonal 580/572;
+    // baked FLOOR2 has the band as pit 1 between 572 banks), frame
+    // 2654. Process (file 0xBD330): 0 player x 1072..1092 with
+    // z == 580 -> state 1, clear DS:0x7b06 (Stage2SAVE+0x16; no reader
+    // found, and the ctor does not check it, so the bridge is restored
+    // on every MAP002 entry); 1 playSound(56) at counter 5, frame
+    // 2654+((t/4)&1), counter > 32 -> state 2 and the band collapses
+    // to height 1 (far edge stays 572, changeHeight file 0xBD730),
+    // grounded players fall (state 7); 2 frame 2655+t/2, counter > 9
+    // deletes. Show (file 0xBD5F0): BACKST2 frame at (1092,849).
+    private var map002KidStage = 0   // persisted: 0 dialog, 1 key available, 2 key picked
+    private var kidPhase = -1        // -1 off, 0 armed, 1 walk, 2 wait, 3 pan, 4 dialog, 5 done (session)
+    private var kidT = 0, kidState = 2, kidAnimT = 0
+    private var kidNode: ActorNode?, kidShadow: ActorNode?
+    private var map002PlatDone = false   // persisted: DS:0x7b03 clear (condenser exploded)
+    private var platPhase = -1       // -1 off, 0 intact, 1 sinking, 2 done (remnant, no platform)
+    private var platT = 0, platHeight = 407, platCondenserHP = 50
+    private var platNodes: [(node: ActorNode, x: CGFloat, yConst: CGFloat)] = []   // yConst 0 = static visual row in x-pair below
+    private var platStatic: [(node: ActorNode, x: CGFloat, y: CGFloat)] = []
+    private var bridgePhase = -1     // -1 off, 0 up, 1 shaking, 2 collapsing anim, 3 collapsed (session)
+    private var bridgeT = 0
+    private var bridgeNode: ActorNode?
+    private static let platCells: [(Int, [Int])] = [(161, [158, 159, 160, 170, 171, 172, 173]),
+        (162, [158, 159, 160, 169, 170, 171, 172, 173]),
+        (163, [158, 160, 161, 168, 169, 170, 171, 172, 173, 174]),
+        (164, [159, 160, 161, 162, 163, 167, 168, 169, 170, 171, 172, 173, 174]),
+        (165, [158, 160, 161, 162, 163, 164, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176])]
+    private static let platSinkTable: [Int] = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0,
+        0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 2, 0, 2, 0, 3, 0, 3, 0, 4, 0, 4, 0, 5, 0, 5, 0, 6, 0, 7,
+        7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 20, 20]
+
+    /// Floor overrides for Event4/Event5 (see the block comment above).
+    private func map002Overrides() -> [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] {
+        guard stage == "MAP002" else { return [] }
+        var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
+        if bridgePhase >= 0 {
+            for r in 0..<5 {
+                let x0 = (130 + r) * 8, y0 = (138 + r) * 8
+                if bridgePhase >= 2 { out.append((x0: x0 + 80, y0: y0, x1: x0 + 88, y1: y0 + 8, h: 572, mask: false)) }   // far edge first: overrides match in order
+                out.append((x0: x0, y0: y0, x1: x0 + 88, y1: y0 + 8, h: bridgePhase >= 2 ? 1 : 580, mask: false))
+            }
+        }
+        if platPhase == 0 || platPhase == 1 {
+            out.append((x0: 1288, y0: 1288, x1: 1352, y1: 1296, h: platPhase == 0 ? 458 : 427, mask: false))
+            for (row, cols) in Self.platCells { for c in cols {
+                out.append((x0: c * 8, y0: row * 8, x1: c * 8 + 8, y1: row * 8 + 8, h: platHeight, mask: false))
+            } }
+        }
+        return out
+    }
+
+    /// (Re)build the kid / platform / bridge nodes for a MAP002 entry;
+    /// clears them off-stage. Called from reset().
+    private func buildMap002Actors() {
+        kidNode?.removeFromParent(); kidNode = nil
+        kidShadow?.removeFromParent(); kidShadow = nil
+        for p in platNodes { p.node.removeFromParent() }; platNodes = []
+        for p in platStatic { p.node.removeFromParent() }; platStatic = []
+        bridgeNode?.removeFromParent(); bridgeNode = nil
+        guard stage == "MAP002" else { return }
+        let kid = ActorNode(set: "KID2X"); kid.position = CGPoint(x: 1570, y: sceneY(1180))
+        kid.zPosition = 2000 - sceneY(1180); addChild(kid); kidNode = kid
+        let sh = ActorNode(set: "ITEM17"); sh.showSprite(257)
+        sh.position = CGPoint(x: 1560, y: sceneY(1180)); sh.zPosition = 1999 - sceneY(1180)
+        addChild(sh); kidShadow = sh
+        stepKidAnim()
+        // Static BACKST2 sprites 177/178 (Event4 show / createObjects2 else branch).
+        for (spr, x, y) in [(177, 1287, 1160), (178, 1321, 1162)] as [(Int, CGFloat, CGFloat)] {
+            let n = ActorNode(set: "BACKST2"); n.showSprite(spr)
+            n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(1296)
+            addChild(n); platStatic.append((n, x, y))
+        }
+        buildPlatCondenser()
+        if platPhase == 0 || platPhase == 1 { buildPlatPlatform() }
+        if bridgePhase >= 0 && bridgePhase < 3 {
+            let n = ActorNode(set: "BACKST2"); n.show(2654)
+            n.position = CGPoint(x: 1092, y: sceneY(849)); n.zPosition = 2000 - sceneY(1124)
+            addChild(n); bridgeNode = n
+        }
+    }
+
+    /// ExpCondenser(1319,1296) intact sprites 40/41/42, or the remnant
+    /// Backobj sprites 38/39 once exploded. Stored in platStatic so a
+    /// rebuild replaces them together.
+    private func buildPlatCondenser() {
+        let parts: [(Int, CGFloat, CGFloat)] = platPhase == 0
+            ? [(40, 1288, 1139), (41, 1309, 1138), (42, 1330, 1138)]
+            : [(38, 1284, 1166), (39, 1321, 1170)]
+        for (spr, x, y) in parts {
+            let n = ActorNode(set: "BACKST2"); n.showSprite(spr)
+            n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2001 - sceneY(1296)
+            addChild(n); platStatic.append((n, x, y))
+        }
+    }
+
+    private func buildPlatPlatform() {
+        for (spr, x, yConst) in [(175, 1252, 1598), (176, 1282, 1598), (179, 1336, 1597), (180, 1373, 1596), (174, 1269, 1540)] as [(Int, CGFloat, CGFloat)] {
+            let n = ActorNode(set: "BACKST2"); n.showSprite(spr)
+            n.position = CGPoint(x: x, y: sceneY(yConst - CGFloat(platHeight)))
+            n.zPosition = 2000 - sceneY(1296)
+            addChild(n); platNodes.append((n, x, yConst))
+        }
+    }
+
+    private func stepKidAnim() {
+        guard let n = kidNode else { return }
+        let frame: Int
+        switch kidState {
+        case 3: frame = 74 + (kidAnimT / 4) % 16
+        case 4: frame = 55 + (kidAnimT / 4) % 18
+        case 5: frame = 16 + (kidAnimT / 4) % 38
+        default: frame = (kidAnimT / 4) % 15
+        }
+        n.show(frame)
+        kidShadow?.showSprite(257 + kidAnimT % 2)
+        kidAnimT += 1
+    }
+
+    /// Player attack scan vs the intact Event4 ExpCondenser (HP 50,
+    /// setAttacked file 0x5D580). Called from applyPlayerHits.
+    private func hitPlatCondenser(hx: CGFloat, hy: CGFloat, dmg: Int) {
+        guard stage == "MAP002", platPhase == 0,
+              !hitThisAttack.contains(2_000_001),
+              abs(hx - 1319) <= 44, abs(sceneY(py) - 1296) <= 26,
+              hy >= sceneY(1296) - 24, hy <= sceneY(1296) + 70 else { return }
+        hitThisAttack.insert(2_000_001)
+        platCondenserHP -= dmg
+        for p in platStatic { p.node.flash() }
+        GameLog.log("PLAT condenser hit dmg=\(dmg) hp=\(platCondenserHP) stage=MAP002")
+        guard platCondenserHP <= 0 else { return }
+        // Explosion (ExpCondenser process state 2, file 0x5D214): sound
+        // 0x11, pang pair frame 604, remnants, createItem Bomb x5,
+        // DS:0x7b03 cleared; Event4 then sinks the platform.
+        Sfx.playSound(0x11)
+        for (x, y) in [(1311, 1308), (1324, 1309)] as [(CGFloat, CGFloat)] {
+            let n = ActorNode(set: "ITEM17"); n.show(604)
+            n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(y)
+            addChild(n); pangs.append((n, 0))
+        }
+        map002PlatDone = true; autoSave()
+        platPhase = 1; platT = 0; platHeight = 407
+        // Replace the intact sprites with the remnants, keep 177/178 + platform.
+        for p in platStatic.suffix(3) { p.node.removeFromParent() }
+        platStatic.removeLast(3)
+        buildPlatCondenser()
+        applyOverrides()
+        dropItem("ItemBomb", 5, x: 1319, y: sceneY(1296))
+        GameLog.log("PLAT condenser exploded, platform sinking stage=MAP002")
+        onStatus?("The platform is sinking")
+    }
+
+    /// One tick of Event1 + Event4 + Event5. Returns true while the kid
+    /// cutscene (walk/wait/pan/dialog) freezes the world.
+    private func stepMap002Events() -> Bool {
+        guard stage == "MAP002" else { return false }
+        stepKidAnim()
+        // ---- Event5 bridge (runs alongside normal play) ----
+        if bridgePhase == 0 {
+            let my = sceneY(py)
+            if !playerDead, !dialogActive, jumpT < 0, fallT < 0,
+               px > 1072, px < 1092, my >= 1104, my < 1144,
+               !heights || Int(zAbs) == 580 {
+                bridgePhase = 1; bridgeT = 0
+                GameLog.log("BRIDGE trigger pos=(\(Int(px)),\(Int(my))) stage=MAP002")
+            }
+        } else if bridgePhase == 1 {
+            bridgeT += 1
+            if bridgeT == 5 { Sfx.playSound(56) }
+            bridgeNode?.show(2654 + (bridgeT / 4) % 2)
+            if bridgeT > 32 {
+                bridgePhase = 2; bridgeT = 0; applyOverrides()
+                GameLog.log("BRIDGE collapsed stage=MAP002")
+                onStatus?("The bridge collapsed")
+            }
+        } else if bridgePhase == 2 {
+            bridgeT += 1
+            bridgeNode?.show(2655 + bridgeT / 2)
+            if bridgeT > 9 {
+                bridgePhase = 3
+                bridgeNode?.removeFromParent(); bridgeNode = nil
+            }
+        }
+        // ---- Event4 sinking platform ----
+        if platPhase == 1 {
+            if platT == 0 { Sfx.playSound(55) }   // process first tick: changeHeight1(0) + playSound(0x37)
+            let old = platHeight
+            platHeight = max(1, platHeight - Self.platSinkTable[min(platT, Self.platSinkTable.count - 1)])
+            platT += 1
+            applyOverrides()
+            for p in platNodes { p.node.position = CGPoint(x: p.x, y: sceneY(p.yConst - CGFloat(platHeight))) }
+            // Carry riders down (exe process file 0xBC550): a grounded
+            // player/enemy standing on the platform follows its height;
+            // below 250 the player falls instead (state 7).
+            if heights, jumpT < 0, fallT < 0, Int(zAbs) == old,
+               px >= 1264, px < 1416, sceneY(py) >= 1288, sceneY(py) < 1328 {
+                if platHeight < 250 { fallT = 0 } else { zAbs = CGFloat(platHeight) }
+            }
+            for i in enemies.indices where !enemies[i].dead && enemies[i].lift == 0 && Int(enemies[i].eZ) == old
+                && enemies[i].x >= 1264 && enemies[i].x < 1416
+                && sceneY(enemies[i].y) >= 1288 && sceneY(enemies[i].y) < 1328 {
+                enemies[i].eZ = CGFloat(platHeight); enemies[i].groundZ = CGFloat(platHeight)
+            }
+            if platT > 78 {
+                platPhase = 2; platHeight = 1; applyOverrides()
+                for p in platNodes { p.node.removeFromParent() }; platNodes = []
+                GameLog.log("PLAT platform sunk stage=MAP002")
+            }
+        }
+        // ---- Event1 kid cutscene ----
+        guard kidPhase >= 0 && kidPhase < 5 else { return false }
+        if kidPhase >= 1 { invuln = max(invuln, 2) }
+        switch kidPhase {
+        case 0:
+            let my = sceneY(py)
+            if !playerDead, !dialogActive, jumpT < 0, fallT < 0,
+               px > 1430, px < 1661, my > 1284, my < 1372 {
+                if Library.frameSet("TALK2X") == nil {
+                    GameLog.log("KID dialog skipped (TALK2X missing) stage=MAP002")
+                    finishKidDialog()
+                } else {
+                    kidPhase = 1; kidT = 0
+                    GameLog.log("KID trigger pos=(\(Int(px)),\(Int(my))) stage=MAP002")
+                    return true
+                }
+            }
+            return false
+        case 1:
+            kidT += 1
+            let tx: CGFloat = 1503, ty = sceneY(1340)
+            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
+            if d <= 2.5 { px = tx; py = ty; walkTick = 0; kidPhase = 2; kidT = 0 }
+            else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+            if kidT > 600 { kidPhase = 2; kidT = 0 }   // walk safety, exe A_WalkEvent always arrives
+            return true
+        case 2:
+            kidT += 1
+            if kidT > 5 { kidPhase = 3; kidT = 0; camOverride = camBase; player.facingLeft = false }
+            return true
+        case 3:
+            // State 4: pan to view (1360,1090); floor z 407 at the walk
+            // target, so the centre is map (1520,1295).
+            if panCamera(to: CGPoint(x: 1520, y: sceneY(1295)), speedX: 1, speedY: 1) {
+                kidPhase = 4; kidT = 0
+                startDialog("MAP002_KID", force: true)
+                GameLog.log("KID dialog start stage=MAP002")
+            }
+            return true
+        default:   // 4 dialog
+            if dialogActive {
+                if dlgIdx >= 2, kidState != 3 { kidState = 3; kidAnimT = 0 }   // page 2 start (file 0xBA8B7)
+                stepDialog()
+            } else {
+                finishKidDialog()
+            }
+            return true
+        }
+    }
+
+    /// Event1 state 6: control restored, DS:0x7aff cleared; the port
+    /// then makes the SpecialKey available (Event2 item-use collapsed).
+    private func finishKidDialog() {
+        camOverride = nil; walkTick = 0
+        kidPhase = 5
+        if kidState == 2 { kidState = 3; kidAnimT = 0 }
+        if map002KidStage == 0 {
+            map002KidStage = 1; autoSave()
+            dropItem("SpecialKey", 1, x: 1566, y: sceneY(1300))
+        }
+        GameLog.log("KID dialog done, SpecialKey out stage=MAP002")
+        onStatus?("The kid calmed down")
     }
     // v4.191: MAP004 HighQuality/statue event (Control8Stage4 ctor file 0xEE250 /
     // process file 0xEE350 / show file 0xEF9E0, then Control9Stage4 ctor file
@@ -3565,7 +3898,11 @@ final class ArenaScene: SKScene {
         for n in arenaBarNodes { n.removeFromParent() }; arenaBarNodes = []
         for n in arenaShadowNodes { n.removeFromParent() }; arenaShadowNodes = []
         for a in arenaArcNodes { a.node.removeFromParent() }; arenaArcNodes = []
-        arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1; arenaWave = 0; arenaWaveT = 0; applyOverrides()
+        arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1; arenaWave = 0; arenaWaveT = 0
+        kidPhase = stage == "MAP002" && map002KidStage == 0 ? 0 : (stage == "MAP002" ? 5 : -1); kidT = 0; kidState = map002KidStage == 0 ? 2 : (map002KidStage == 1 ? 3 : 4); kidAnimT = 0   // v4.194: a reset cancels any kid cutscene and re-arms
+        platPhase = stage == "MAP002" ? (map002PlatDone ? 2 : 0) : -1; platT = 0; platHeight = 407; platCondenserHP = 50
+        bridgePhase = stage == "MAP002" ? 0 : -1; bridgeT = 0
+        applyOverrides()
         // v4.191: Control8/Control9Stage4 are recreated on every MAP004 load
         // while their Stage4SAVE bytes are pending; a reset cancels any run.
         // The event HQ/statue themselves are (re)created below, after enemies=[].
@@ -3615,6 +3952,7 @@ final class ArenaScene: SKScene {
             buildCondenser()
             if !map000Ev4Done && map000CondenserDone { spawnE1Motor() }   // ctor state 1: motor already out
         } else { buildCondenser() }   // clears the nodes off MAP000
+        buildMap002Actors()   // v4.194: kid/platform/bridge nodes (clears them off MAP002)
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
         redAlertNode?.removeFromParent(); redAlertNode = nil
@@ -3701,7 +4039,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -3728,6 +4066,7 @@ final class ArenaScene: SKScene {
         arenaDone = s.map002ArenaDone   // v4.190: before buildStage — arena arming + Diod spawn gating read it
         map004HQStage = s.map004HQStage   // v4.191: before buildStage — HQ/statue/plain spawn gating reads it
         map000Ev3Stage = s.map000Event3Stage; map000Ev4Done = s.map000Event4Done; map000CondenserDone = s.map000CondenserDone   // v4.193: before buildStage — Event3/4 arming reads them
+        map002KidStage = s.map002KidStage; map002PlatDone = s.map002PlatDone   // v4.194: before buildStage — kid/platform arming + key gating read them
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -3758,6 +4097,7 @@ final class ArenaScene: SKScene {
         arenaDone = false   // v4.190
         map004HQStage = 0   // v4.191
         map000Ev3Stage = 0; map000Ev4Done = false; map000CondenserDone = false   // v4.193
+        map002KidStage = 0; map002PlatDone = false   // v4.194
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -3925,6 +4265,12 @@ final class ArenaScene: SKScene {
         // file 0xBB8A0 state 6, show file 0xBC1D0; TALK2X da3[48]/FNT2X da4[52],
         // already in packs). "뭐... 뭐야 이건?" / "갇혀 버린 건가?"
         "MAP002_ARENA": ("TALK2X", [DLine(x: 132, y: 133, a: 175, b: 184, sp: 5), DLine(x: 100, y: 139, a: 185, b: 192, sp: 5)]),
+        // v4.194: MAP002 ControlStage2Event1 dialog (process file
+        // 0xBA2F0 state 5, show file 0xBAAA0; TALK2X as above). Kid:
+        // "앙~앙~ 앙~앙~" x2, player: "왜 우니 꼬마야?", kid:
+        // "우-아-앙-!", player: "우, 이런!", kid: "우-아-아-앙 !!!".
+        // Kid pages at (105,120), player pages 2/4 at (165,145).
+        "MAP002_KID": ("TALK2X", [DLine(x: 105, y: 120, a: 0, b: 8, sp: 5), DLine(x: 105, y: 120, a: 10, b: 18, sp: 5), DLine(x: 165, y: 145, a: 20, b: 27, sp: 5), DLine(x: 105, y: 120, a: 28, b: 35, sp: 5), DLine(x: 165, y: 145, a: 40, b: 45, sp: 5), DLine(x: 105, y: 120, a: 50, b: 60, sp: 5)]),
         // v4.193: MAP000 ControlEvent3 dialog (process file 0xB5270 state 4,
         // show file 0xB5B70; TALK1X da3[45]/FNT1X da4[49] via loadStage0,
         // already in packs, 702 frames). "정지! 여길 지나갈 수 없다." (the
@@ -4578,6 +4924,7 @@ final class ArenaScene: SKScene {
         if bossWalk { stepBossWalk(); return }
         if speakerPhase != 0, stepSpeakerCutscene() { return }   // v4.177: ControlSpeaker_ST7 camera pan / eye-open / OPEN cliff pan
         if stepArena() { refreshPlayer(); return }   // v4.190: MAP002 electric-wall arena cutscene phases freeze the world (walk/pan/dialog)
+        if stepMap002Events() { refreshPlayer(); return }   // v4.194: MAP002 kid cutscene freezes; platform/bridge run alongside
         stepCaveCollapse()   // v4.192: ControlCaveStage4 is a control-list actor — it runs even while the MAP004 HQ cutscene freezes the world
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
@@ -4823,6 +5170,7 @@ final class ArenaScene: SKScene {
             + glassOverrides()   // v4.186: CtrRoom_St3 changeGlassFloor (file 0xF5650) 32x24 blocks at height 600
             + (stage == "MAP002" && !arenaDone && arenaPhase == 0 ? Self.arenaSealCells.map { (x0: $0.0, y0: $0.1, x1: $0.0 + 8, y1: $0.1 + 8, h: 999, mask: false) } : [])   // v4.190: ControlStage2Event3 ctor seals the SW diagonal (changeBlockZHeight 999, file 0xBB720); trigger unseals to the baked 803
             + (stage == "MAP004" && statueNode != nil ? [(x0: 744, y0: 872, x1: 792, y1: 888, h: 999, mask: false)] : [])   // v4.191: Statue ctor blocked cells (6 wide from x-24, rows y/8..y/8+1, ground+62 high-bit; 999 = unwalkable here), restored after the explosion
+            + map002Overrides()   // v4.194: Event4 platform/middle strip + Event5 bridge band heights
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
@@ -5036,6 +5384,7 @@ final class ArenaScene: SKScene {
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         hitCondenser(hx: hx, hy: hy, dmg: dmg)   // v4.193: ExpCondenser setAttacked (file 0x5D580)
+        hitPlatCondenser(hx: hx, hy: hy, dmg: dmg)   // v4.194: MAP002 Event4 ExpCondenser
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
         // v4.191: HQ event pose states 0x0A..0x0F are +0x35 = 4 / unhittable in the exe, like runaway 0x22.
         for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {

@@ -102,6 +102,16 @@ struct SaveData: Codable, Equatable {
     /// decode (the event replays once).
     var map000Event4Done: Bool = false
     var map000CondenserDone: Bool = false
+    /// v4.194: MAP002 LittleKid chain (ControlStage2Event1): 0 = dialog
+    /// pending (exe DS:0x7aff = Stage2SAVE+0x0f), 1 = dialog done, key
+    /// available (DS:0x7aff clear; the exe then needs the Event2 item-use
+    /// handover, DS:0x7b00 = +0x10, which the port collapses), 2 = key
+    /// picked (DS:0x7b01 = +0x11 cleared by the SpecialKey flagPtr).
+    /// map002PlatDone = Event4 ExpCondenser exploded (DS:0x7b03 =
+    /// Stage2SAVE+0x13 cleared), so the platform stays sunk. Defaults
+    /// 0/false so older saves decode (both events replay once).
+    var map002KidStage: Int = 0
+    var map002PlatDone: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
