@@ -856,6 +856,13 @@ final class ArenaScene: SKScene {
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
+            // v4.136: show the boss at once — during the stage-start dialog step() returns
+            // early (dialogActive) so stepEnemies() never positions/shows the node, and
+            // ActorNode starts empty (frameIndex -1). Without this the MAPOCK boss is
+            // invisible until the intro dialog ends. Frame is the idle/walk base (Ocking2: 1596).
+            node.position = CGPoint(x: b.x, y: sceneY(b.y))
+            node.zPosition = 2000 - sceneY(b.y)
+            node.show(k.walkBase)
             let sv = speeds(b.kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
             GameLog.log("BOSS enter stage=\(stage) kind=\(b.kind) hp=\(k.hp.first ?? 1)")
         }
