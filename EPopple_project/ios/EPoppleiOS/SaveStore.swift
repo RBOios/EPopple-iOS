@@ -75,6 +75,10 @@ struct SaveData: Codable, Equatable {
     var speakerPasswordSolved: Bool = false
     var speakerPowerOn: Bool = false
     var speakerBridgeDone: Bool = false
+    /// v4.188: MAP003 cutscene chain (exe DS:0x7b2c/0x7b2d/0x7b2f/0x7b30):
+    /// 0 Event3_1 pending, 1 Event3_2, 2 disk 62/door, 3 Event3_3, 4 disk 63.
+    /// Default 0 so older saves decode (picked disks raise it on restore).
+    var map003EventStage: Int = 0
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {

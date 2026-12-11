@@ -1701,7 +1701,7 @@ final class ArenaScene: SKScene {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
             if sp.cls == "KeyDisk", stage == "MAP002", sp.x == 1965, sp.y == 854 { continue }   // v4.156: disk 59 is held by ControlKey1Stage2's KeyPlace (1965,860), released after the ambush — not a stage-start item
-            if sp.cls == "KeyDisk", let q = keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)), pickedKeyDisks.contains(q.id) { continue }   // v4.168: picked disks do not respawn (exe spawn gate cleared)
+            if sp.cls == "KeyDisk", let q = keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)), pickedKeyDisks.contains(q.id) || (q.id == 62 && map003EventStage < 2) || (q.id == 63 && map003EventStage < 4) { continue }   // v4.188: createObjects3 flag chain gates disk 62/63 spawns   // v4.168: picked disks do not respawn (exe spawn gate cleared)
             let q = sp.cls == "KeyDisk" ? keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) : nil   // v4.143: KeyDisk frames are ITEM17 (565/578), set by disk id
             let n = ActorNode(set: "ITEM17")
             n.show(sp.cls == "SpecialKey" ? specialKeyAnim.base : (q?.base ?? Self.itemAnim[sp.cls]!.base))
@@ -2217,6 +2217,10 @@ final class ArenaScene: SKScene {
     private var evPhase = 0   // v4.187: 0 glass, 1 dialog, 2 actors leave, 3 fight, 4 done
     private var evT = 0
     private var evActors: [(node: ActorNode, x: CGFloat, y: CGFloat, base: Int)] = []
+    private var map003EventStage = 0   // v4.188: 0 Event3_1 pending, 1 Event3_2, 2 disk62/door, 3 Event3_3 (after MAP003EV), 4 disk63
+    private var map003PendingEvent = 0
+    private var map003Actors: [ActorNode] = []
+    private var map003EventT = 0
     private func glassOverrides() -> [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] {
         guard stage == "MAP003EV" else { return [] }
         var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
@@ -2274,6 +2278,52 @@ final class ArenaScene: SKScene {
         }
         glassAir = air
         stepEvEvent()
+    }
+    /// v4.188: MAP003 cutscene chain (createObjects3, file 0x55A60): DS:0x7b2c ->
+    /// ControlEvent3_1, else DS:0x7b2d -> ControlEvent3_2, else DS:0x7b2e ->
+    /// KeyDisk 62; DS:0x7b2f == 0 && DS:0x7b30 -> ControlEvent3_3; DS:0x7b30 == 0
+    /// && DS:0x7b31 -> KeyDisk 63; DS:0x7b2f -> ControlEvent3OpenDoor. Each event
+    /// clears its own flag at the end (Event3_1 file 0xC1D54, Event3_2 file
+    /// 0xC3640, Event3_3 file 0xC431E + EffectRainServer ctor file 0x58FB0).
+    /// Triggers: Event3_1 player rect x1270..1500, y856..951 grounded (ctor fields
+    /// +0x3b..+0x47, process file 0xC0AA0); Event3_2 rect x1316..1533, y855..952
+    /// (process file 0xC2030); Event3_3 starts ~5 ticks after stage entry with no
+    /// rect (process file 0xC38B0 state 0). Actors: Event3_1 E3_CONDENSER
+    /// (1487,858) + 2x ControlSummonBoltCommander; Event3_3 E3_CAP (1115,1074),
+    /// E3_BOLT (1110,1100), E3_DISK (1110,1055). Port: dialog tables above, actor
+    /// nodes idle during dialog, chain persisted as map003EventStage; camera/pose
+    /// scripting and rain particles not reproduced.
+    private func stepMap003Events() {
+        guard stage == "MAP003", !playerDead else { return }
+        if map003PendingEvent != 0 {
+            if !dialogActive {
+                let done = map003PendingEvent; map003PendingEvent = 0
+                for n in map003Actors { n.removeFromParent() }; map003Actors = []
+                map003EventStage = max(map003EventStage, done)
+                GameLog.log("MAP003 event\(done) done chain=\(map003EventStage)")
+                if done == 4 { onStatus?("Rain...") }
+                autoSave()
+            }
+            return
+        }
+        guard !dialogActive, jumpT < 0 else { return }
+        let my = sceneY(py)
+        func start(_ n: Int, _ key: String, _ actors: [(CGFloat, CGFloat, Int)]) {
+            map003PendingEvent = n
+            for a in actors { let node = ActorNode(set: "E3CHARDX"); node.show(a.2); node.position = CGPoint(x: a.0, y: sceneY(a.1)); node.zPosition = 2000 - sceneY(a.1); addChild(node); map003Actors.append(node) }
+            GameLog.log("MAP003 event\(n) start pos=(\(Int(px)),\(Int(my)))")
+            startDialog(key, force: true)
+        }
+        switch map003EventStage {
+        case 0 where px > 1270 && px < 1500 && my > 856 && my < 951:
+            start(1, "MAP003_E1", [(1487, 858, 1000)])
+        case 1 where px > 1316 && px < 1533 && my > 855 && my < 952:
+            start(2, "MAP003_E2", [(1487, 858, 1000)])
+        case 3:
+            map003EventT += 1
+            if map003EventT > 5 { map003EventT = 0; start(4, "MAP003_E3", [(1115, 1074, 0), (1110, 1100, 750), (1110, 1055, 500)]) }
+        default: break
+        }
     }
     /// v4.187: Event3control1 (ctor file 0xF57C0) creates E3_CAP (1127,349),
     /// E3_MOTOR (1118,308), E3_DISK (1345,338), E3_BOLT (1287,310),
@@ -2334,6 +2384,7 @@ final class ArenaScene: SKScene {
         case 3:
             if evT > 200, pending.isEmpty, !enemies.contains(where: { $0.tag == 9 && !$0.dead }) {
                 evPhase = 4
+                if map003EventStage < 3 { map003EventStage = 3 }   // v4.188: playStage3Event clears DS:0x7b2f -> Event3_3 next MAP003 entry
                 arrivedFromCode = 11; carry = true
                 GameLog.log("EV3 fight won -> MAP003 code=6")
                 stage = "MAP003"; onStageChange?("MAP003")
@@ -2694,7 +2745,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -2717,6 +2768,8 @@ final class ArenaScene: SKScene {
         snowBomb1Done = s.snowBomb1Done; snowBomb2Done = s.snowBomb2Done
         pickedKeyDisks = Set(s.pickedKeyDisks)   // v4.168: before buildStage/reset — rebuildItems and the quest elevators read it
         speakerPasswordSolved = s.speakerPasswordSolved; speakerPowerOn = s.speakerPowerOn; speakerBridgeDone = s.speakerBridgeDone   // v4.178: before buildStage — Elevator3 gating reads it
+        map003EventStage = s.map003EventStage   // v4.188: before buildStage — disk 62/63 spawn gating reads it
+        if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
         if stage == s.stage { buildStage(); reset(); syncBgm() } else { stage = s.stage }  // didSet: buildStage + reset + syncBgm (+ autoSave, suppressed)
@@ -2742,6 +2795,7 @@ final class ArenaScene: SKScene {
         snowBomb1Done = false; snowBomb2Done = false
         warpActive = []; specialRoomDone = false; pickedKeyDisks = []
         speakerPasswordSolved = false; speakerPowerOn = false; speakerBridgeDone = false   // v4.178
+        map003EventStage = 0; map003PendingEvent = 0   // v4.188
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -2899,6 +2953,10 @@ final class ArenaScene: SKScene {
     private static let dialogs: [String: (set: String, lines: [DLine])] = [
         // v4.187: MAP003EV Event3control1 dialog (process file 0xF5A10, show file 0xF8690, TALK3VX da3[56]/FNT3VX da4[60], already in packs). Page frame ranges are the exe +0x15 base/end constants in order; 2P/OldMan variant pages (97..118, 169..189, 278..288, 976..1014) omitted, bubble position fixed at the state-12 show position (68,162) instead of per-state positions.
         "MAP003EV": ("TALK3VX", [DLine(x: 68, y: 162, a: 0, b: 8, sp: 5), DLine(x: 68, y: 162, a: 10, b: 17, sp: 5), DLine(x: 68, y: 162, a: 19, b: 29, sp: 5), DLine(x: 68, y: 162, a: 31, b: 43, sp: 5), DLine(x: 68, y: 162, a: 45, b: 62, sp: 5), DLine(x: 68, y: 162, a: 64, b: 74, sp: 5), DLine(x: 68, y: 162, a: 76, b: 95, sp: 5), DLine(x: 68, y: 162, a: 120, b: 131, sp: 5), DLine(x: 68, y: 162, a: 191, b: 198, sp: 5), DLine(x: 68, y: 162, a: 200, b: 211, sp: 5), DLine(x: 68, y: 162, a: 213, b: 230, sp: 5), DLine(x: 68, y: 162, a: 232, b: 235, sp: 5), DLine(x: 68, y: 162, a: 237, b: 247, sp: 5), DLine(x: 68, y: 162, a: 249, b: 264, sp: 5), DLine(x: 68, y: 162, a: 266, b: 276, sp: 5), DLine(x: 68, y: 162, a: 290, b: 312, sp: 5), DLine(x: 68, y: 162, a: 314, b: 331, sp: 5), DLine(x: 68, y: 162, a: 333, b: 340, sp: 5), DLine(x: 68, y: 162, a: 342, b: 361, sp: 5), DLine(x: 68, y: 162, a: 363, b: 381, sp: 5), DLine(x: 68, y: 162, a: 383, b: 399, sp: 5), DLine(x: 68, y: 162, a: 401, b: 410, sp: 5), DLine(x: 68, y: 162, a: 412, b: 419, sp: 5), DLine(x: 68, y: 162, a: 421, b: 442, sp: 5), DLine(x: 68, y: 162, a: 444, b: 458, sp: 5), DLine(x: 68, y: 162, a: 460, b: 479, sp: 5), DLine(x: 68, y: 162, a: 481, b: 496, sp: 5), DLine(x: 68, y: 162, a: 498, b: 510, sp: 5), DLine(x: 68, y: 162, a: 512, b: 515, sp: 5), DLine(x: 68, y: 162, a: 517, b: 532, sp: 5), DLine(x: 68, y: 162, a: 534, b: 542, sp: 5), DLine(x: 68, y: 162, a: 544, b: 562, sp: 5), DLine(x: 68, y: 162, a: 564, b: 579, sp: 5), DLine(x: 68, y: 162, a: 581, b: 596, sp: 5), DLine(x: 68, y: 162, a: 598, b: 608, sp: 5), DLine(x: 68, y: 162, a: 610, b: 612, sp: 5), DLine(x: 68, y: 162, a: 614, b: 631, sp: 5), DLine(x: 68, y: 162, a: 633, b: 654, sp: 5), DLine(x: 68, y: 162, a: 656, b: 679, sp: 5), DLine(x: 68, y: 162, a: 681, b: 695, sp: 5), DLine(x: 68, y: 162, a: 697, b: 715, sp: 5), DLine(x: 68, y: 162, a: 717, b: 727, sp: 5), DLine(x: 68, y: 162, a: 729, b: 743, sp: 5), DLine(x: 68, y: 162, a: 745, b: 762, sp: 5), DLine(x: 68, y: 162, a: 764, b: 771, sp: 5), DLine(x: 68, y: 162, a: 773, b: 786, sp: 5), DLine(x: 68, y: 162, a: 788, b: 803, sp: 5), DLine(x: 68, y: 162, a: 805, b: 823, sp: 5), DLine(x: 68, y: 162, a: 825, b: 836, sp: 5), DLine(x: 68, y: 162, a: 838, b: 850, sp: 5), DLine(x: 68, y: 162, a: 852, b: 866, sp: 5), DLine(x: 68, y: 162, a: 868, b: 881, sp: 5), DLine(x: 68, y: 162, a: 883, b: 899, sp: 5), DLine(x: 68, y: 162, a: 901, b: 923, sp: 5), DLine(x: 68, y: 162, a: 925, b: 935, sp: 5), DLine(x: 68, y: 162, a: 937, b: 947, sp: 5), DLine(x: 68, y: 162, a: 949, b: 965, sp: 5), DLine(x: 68, y: 162, a: 967, b: 974, sp: 5)]),
+        // v4.188: MAP003 dialog cutscenes. ControlEvent3_1 (ctor file 0xC0910, process 0xC0AA0) and ControlEvent3_2 (ctor 0xC1F60, process 0xC2030) play TALK3X (679 frames; loadStage3 file 0x70620 loads TALK3X/FNT3X while DS:0x7b2f != 0); ControlEvent3_3 (ctor 0xC37A0, process 0xC38B0) plays TALK31X (225 frames; DS:0x7b2f == 0 after the MAP003EV exit). Page ranges are the exe frame base/end constants in order, variant pages omitted, bubble fixed per event.
+        "MAP003_E1": ("TALK3X", [DLine(x: 120, y: 150, a: 14, b: 30, sp: 5), DLine(x: 120, y: 150, a: 32, b: 41, sp: 5), DLine(x: 120, y: 150, a: 43, b: 60, sp: 5), DLine(x: 120, y: 150, a: 62, b: 79, sp: 5), DLine(x: 120, y: 150, a: 81, b: 90, sp: 5), DLine(x: 120, y: 150, a: 92, b: 101, sp: 5), DLine(x: 120, y: 150, a: 103, b: 121, sp: 5), DLine(x: 120, y: 150, a: 123, b: 134, sp: 5), DLine(x: 120, y: 150, a: 136, b: 148, sp: 5), DLine(x: 120, y: 150, a: 150, b: 167, sp: 5), DLine(x: 120, y: 150, a: 169, b: 181, sp: 5), DLine(x: 120, y: 150, a: 183, b: 191, sp: 5), DLine(x: 120, y: 150, a: 193, b: 200, sp: 5), DLine(x: 120, y: 150, a: 212, b: 228, sp: 5), DLine(x: 120, y: 150, a: 231, b: 247, sp: 5)]),
+        "MAP003_E2": ("TALK3X", [DLine(x: 170, y: 125, a: 250, b: 266, sp: 5), DLine(x: 170, y: 125, a: 268, b: 276, sp: 5), DLine(x: 170, y: 125, a: 278, b: 287, sp: 5), DLine(x: 170, y: 125, a: 289, b: 300, sp: 5), DLine(x: 170, y: 125, a: 302, b: 310, sp: 5), DLine(x: 170, y: 125, a: 312, b: 316, sp: 5), DLine(x: 170, y: 125, a: 318, b: 330, sp: 5), DLine(x: 170, y: 125, a: 332, b: 346, sp: 5), DLine(x: 170, y: 125, a: 348, b: 361, sp: 5), DLine(x: 170, y: 125, a: 363, b: 379, sp: 5), DLine(x: 170, y: 125, a: 381, b: 395, sp: 5), DLine(x: 170, y: 125, a: 397, b: 409, sp: 5), DLine(x: 170, y: 125, a: 411, b: 425, sp: 5), DLine(x: 170, y: 125, a: 427, b: 441, sp: 5), DLine(x: 170, y: 125, a: 443, b: 455, sp: 5), DLine(x: 170, y: 125, a: 457, b: 471, sp: 5), DLine(x: 170, y: 125, a: 473, b: 489, sp: 5), DLine(x: 170, y: 125, a: 491, b: 504, sp: 5), DLine(x: 170, y: 125, a: 506, b: 523, sp: 5), DLine(x: 170, y: 125, a: 525, b: 538, sp: 5), DLine(x: 170, y: 125, a: 540, b: 553, sp: 5), DLine(x: 170, y: 125, a: 555, b: 577, sp: 5), DLine(x: 170, y: 125, a: 579, b: 600, sp: 5), DLine(x: 170, y: 125, a: 602, b: 611, sp: 5), DLine(x: 170, y: 125, a: 613, b: 633, sp: 5), DLine(x: 170, y: 125, a: 635, b: 651, sp: 5), DLine(x: 170, y: 125, a: 653, b: 666, sp: 5), DLine(x: 170, y: 125, a: 668, b: 676, sp: 5)]),
+        "MAP003_E3": ("TALK31X", [DLine(x: 110, y: 140, a: 13, b: 21, sp: 5), DLine(x: 110, y: 140, a: 23, b: 40, sp: 5), DLine(x: 110, y: 140, a: 42, b: 56, sp: 5), DLine(x: 110, y: 140, a: 58, b: 66, sp: 5), DLine(x: 110, y: 140, a: 68, b: 87, sp: 5), DLine(x: 110, y: 140, a: 89, b: 111, sp: 5), DLine(x: 110, y: 140, a: 113, b: 121, sp: 5), DLine(x: 110, y: 140, a: 123, b: 128, sp: 5), DLine(x: 110, y: 140, a: 130, b: 149, sp: 5), DLine(x: 110, y: 140, a: 151, b: 168, sp: 5), DLine(x: 110, y: 140, a: 170, b: 187, sp: 5), DLine(x: 110, y: 140, a: 189, b: 198, sp: 5), DLine(x: 110, y: 140, a: 200, b: 216, sp: 5), DLine(x: 110, y: 140, a: 218, b: 222, sp: 5)]),
         "MAP001": ("TALK1X", [DLine(x: 175, y: 130, a: 480, b: 488, sp: 5), DLine(x: 174, y: 128, a: 490, b: 498, sp: 5), DLine(x: 151, y: 126, a: 500, b: 521, sp: 5), DLine(x: 152, y: 127, a: 523, b: 542, sp: 5), DLine(x: 174, y: 128, a: 544, b: 559, sp: 5), DLine(x: 151, y: 126, a: 561, b: 576, sp: 5), DLine(x: 172, y: 126, a: 578, b: 587, sp: 5), DLine(x: 174, y: 128, a: 589, b: 611, sp: 5), DLine(x: 173, y: 125, a: 613, b: 622, sp: 5), DLine(x: 174, y: 128, a: 624, b: 645, sp: 5), DLine(x: 172, y: 126, a: 647, b: 663, sp: 5), DLine(x: 151, y: 126, a: 665, b: 675, sp: 5), DLine(x: 148, y: 128, a: 677, b: 699, sp: 5)]),
         "MAP002": ("TALK2X", [DLine(x: 64, y: 138, a: 200, b: 212, sp: 5), DLine(x: 200, y: 136, a: 214, b: 221, sp: 5), DLine(x: 67, y: 139, a: 223, b: 241, sp: 5), DLine(x: 69, y: 138, a: 243, b: 262, sp: 5), DLine(x: 67, y: 140, a: 264, b: 275, sp: 5), DLine(x: 68, y: 139, a: 277, b: 300, sp: 5)]),
         "MAP004": ("TALK4MX", [DLine(x: 64, y: 118, a: 800, b: 815, sp: 5), DLine(x: 67, y: 119, a: 817, b: 833, sp: 5), DLine(x: 160, y: 118, a: 835, b: 845, sp: 5), DLine(x: 162, y: 120, a: 847, b: 855, sp: 5), DLine(x: 68, y: 119, a: 857, b: 873, sp: 5), DLine(x: 67, y: 120, a: 875, b: 887, sp: 5), DLine(x: 67, y: 121, a: 889, b: 909, sp: 5), DLine(x: 164, y: 118, a: 911, b: 924, sp: 5), DLine(x: 165, y: 120, a: 926, b: 938, sp: 5), DLine(x: 68, y: 121, a: 954, b: 965, sp: 5), DLine(x: 67, y: 120, a: 967, b: 987, sp: 5), DLine(x: 68, y: 119, a: 989, b: 999, sp: 5), DLine(x: 69, y: 120, a: 1001, b: 1021, sp: 5), DLine(x: 68, y: 118, a: 1023, b: 1035, sp: 5), DLine(x: 69, y: 117, a: 1037, b: 1049, sp: 5), DLine(x: 164, y: 118, a: 1051, b: 1068, sp: 5)]),
@@ -3575,7 +3633,7 @@ final class ArenaScene: SKScene {
                 if bossClearTimer == 1 && stage == "MAPBOSS4" { startDialog("MAPBOSS4_END") }   // v4.176: ControlBoss4Event2
                 if bossClearTimer > 240 && !dialogActive { finishBoss() }
             }
-        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
