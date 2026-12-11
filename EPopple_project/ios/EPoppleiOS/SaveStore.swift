@@ -12,7 +12,7 @@ import Foundation
 /// run state as versioned JSON instead of the 434-byte DOS layout: the port has no
 /// DOS save-zone UI; of the 300-byte progress blob (v4.166 decode: warp-active
 /// bytes + Stage1..7SAVE event-flag arrays) it persists the equivalents it tracks
-/// (warpActive, specialRoomDone, snowBomb1/2Done).
+/// (warpActive, specialRoomDone, snowBomb1/2Done, pickedKeyDisks).
 ///
 /// Storage is JSON files in Documents (not UserDefaults): a structured game state,
 /// not a setting; files sit next to launch.log for inspection, are versioned via
@@ -60,6 +60,15 @@ struct SaveData: Codable, Equatable {
     /// false so pre-v4.166 saves still decode (their MAP006 re-walls once).
     var snowBomb1Done: Bool = false
     var snowBomb2Done: Bool = false
+    /// v4.168: KeyDisk ids (55, 56, 59-65) already picked. In DOS each disk has a
+    /// spawn-gate byte and (except 61) an arrow byte in its Stage*SAVE snapshot:
+    /// KeyDisk::process (file 0x7AE40) clears the spawn gate on pickup, KeyProcess
+    /// (file 0xC4B60) clears the arrow byte on key use, and createObjects1/2/3/7
+    /// respawn disk/arrow/elevator from those bytes on stage re-entry. The port
+    /// collapses pickup and key use (no A_UseKey), so one picked-id set is the
+    /// equivalent: no disk respawn, quest elevator starts active, no arrow.
+    /// Default [] so pre-v4.168 saves still decode.
+    var pickedKeyDisks: [Int] = []
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {

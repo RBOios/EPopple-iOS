@@ -318,6 +318,13 @@ final class ArenaScene: SKScene {
     /// reaches the speaker panel, after the exe's 60-tick KeyPlace timer. Reset per stage entry in reset().
     private var speakerTimers: [Int: Int] = [:]   // disk id -> ticks left until the KeyPlace releases it
     private var speakerDone: Set<Int> = []        // disk ids already released this stage session
+    /// v4.168: KeyDisk ids already picked this run (persisted in SaveData). DOS keeps a
+    /// spawn-gate + arrow byte per disk in Stage1/2/3/7SAVE (KeyDisk::process file
+    /// 0x7AE40 clears the gate; KeyProcess file 0xC4B60 clears the arrow byte on use;
+    /// createObjects1/2/3/7 rebuild disk/arrow/elevator from them). The port's pickup
+    /// already does the key-use half (arrow + elevator start, v4.143), so picked ==
+    /// used here: on re-entry the disk and arrow stay gone and the elevator is active.
+    private var pickedKeyDisks: Set<Int> = []
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -435,8 +442,10 @@ final class ArenaScene: SKScene {
             // extra rows drawn: Elevator2 +27 (MAP007, and MAP001 by the KeyProcess inline-ctor evidence), basic Elevator +23 elsewhere (MAP002 unconfirmed).
             // v4.143: a quest elevator starts inactive — it stays put until its KeyDisk is picked (exe: it is not spawned at
             // all until the key is used — createObjects1 skips it while DS:0x7ac6 != 0 and KeyProcess spawns it on use).
-            let quest = Self.keyDiskQuests[stage]?.contains { $0.ex == CGFloat(j.x) && $0.ey == CGFloat(j.y) } ?? false
-            return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil, active: !quest)
+            let quest = Self.keyDiskQuests[stage]?.first { $0.ex == CGFloat(j.x) && $0.ey == CGFloat(j.y) }
+            // v4.168: a picked disk's elevator starts active on re-entry (exe: createObjects
+            // builds it once the arrow byte is clear; port pickup == key use, see pickedKeyDisks).
+            return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil, active: quest == nil || pickedKeyDisks.contains(quest!.id))
         }
         sunks = Library.sunk(stage).map { j in Sunk(x: j.x, y: j.y, lo: j.lo, hi: j.hi, h: j.cur, frame: j.frame ?? (stage == "MAP007" ? 109 : 13), base: j.base ?? j.y + (stage == "MAP007" ? 306 : 302), set: Self.backSetFor(stage), node: nil) }
         applyOverrides()
@@ -1341,6 +1350,7 @@ final class ArenaScene: SKScene {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
             if sp.cls == "KeyDisk", stage == "MAP002", sp.x == 1965, sp.y == 854 { continue }   // v4.156: disk 59 is held by ControlKey1Stage2's KeyPlace (1965,860), released after the ambush — not a stage-start item
+            if sp.cls == "KeyDisk", let q = keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)), pickedKeyDisks.contains(q.id) { continue }   // v4.168: picked disks do not respawn (exe spawn gate cleared)
             let q = sp.cls == "KeyDisk" ? keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) : nil   // v4.143: KeyDisk frames are ITEM17 (565/578), set by disk id
             let n = ActorNode(set: "ITEM17")
             n.show(sp.cls == "SpecialKey" ? specialKeyAnim.base : (q?.base ?? Self.itemAnim[sp.cls]!.base))
@@ -1393,6 +1403,7 @@ final class ArenaScene: SKScene {
     /// dies then (its flagPtr byte is cleared).
     /// v4.144: arrow/elevator are optional — disk 61 has neither, disks 62/63 have an arrow but no elevator.
     private func onKeyDiskPickup(_ q: KeyDiskQuest) {
+        pickedKeyDisks.insert(q.id)   // v4.168: persist (autoSave at the end of this function)
         if let ax = q.ax, let ay = q.ay {
             var nodes: [SKSpriteNode] = []
             for idx in [177, 178, 179, 180] {
@@ -1426,6 +1437,7 @@ final class ArenaScene: SKScene {
         let arrow = q.ax != nil && q.ay != nil ? "(\(Int(q.ax!)),\(Int(q.ay!)))" : "none"
         let elev = q.ex != nil && q.ey != nil ? "(\(Int(q.ex!)),\(Int(q.ey!)))" : "none"
         GameLog.log("KEYDISK pickup id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=\(stage) arrow=\(arrow) elevator=\(elev)")
+        autoSave()   // v4.168: picked disk + its elevator survive CONTINUE (DOS Stage*SAVE spawn/arrow bytes)
     }
     private func stepArrowSigns() {
         guard !arrowSigns.isEmpty else { return }
@@ -1457,7 +1469,7 @@ final class ArenaScene: SKScene {
     private func stepSpeakerDisks() {
         guard stage == "MAP007" else { return }
         for q in (Self.keyDiskQuests["MAP007"] ?? []) {
-            if speakerDone.contains(q.id) { continue }
+            if speakerDone.contains(q.id) || pickedKeyDisks.contains(q.id) { continue }   // v4.168: picked speaker disks are not released again
             if let t = speakerTimers[q.id] {
                 speakerTimers[q.id] = t - 1
                 if t - 1 <= 0 {
@@ -1649,7 +1661,7 @@ final class ArenaScene: SKScene {
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
-            key1Stage2State = 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry
+            key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
@@ -1718,7 +1730,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted())
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -1739,6 +1751,7 @@ final class ArenaScene: SKScene {
         // rebuildSnowPunches reads them to choose tall stacks + walls vs
         // 2-segment remnants + opened cells, so a continue into MAP006 stays open.
         snowBomb1Done = s.snowBomb1Done; snowBomb2Done = s.snowBomb2Done
+        pickedKeyDisks = Set(s.pickedKeyDisks)   // v4.168: before buildStage/reset — rebuildItems and the quest elevators read it
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
         if stage == s.stage { buildStage(); reset(); syncBgm() } else { stage = s.stage }  // didSet: buildStage + reset + syncBgm (+ autoSave, suppressed)
@@ -1762,8 +1775,8 @@ final class ArenaScene: SKScene {
     /// Standalone Arena-tab stage picks do not call this (debug behaviour).
     func resetProgressForNewGame() {
         snowBomb1Done = false; snowBomb2Done = false
-        warpActive = []; specialRoomDone = false
-        GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom)")
+        warpActive = []; specialRoomDone = false; pickedKeyDisks = []
+        GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
     // MARK: input
