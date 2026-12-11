@@ -1408,7 +1408,11 @@ final class ArenaScene: SKScene {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
-            guard abs(e.x - hx) <= b.hw + 12, abs(e.y - py) <= b.depth + 8, hy >= e.y - 24, hy <= e.y + b.h + 24 else { continue }
+            // v4.137: the vertical span rides up with the enemy's lift (exe z, +0x2d) — the DOS hit test
+            // (PlayerCPU.scanCatch, file 0x4FF60) requires hitpoint.y in (tgt.y - tgt.h - tgt.z, tgt.y - tgt.z),
+            // so a flying Ocking (exe z up to 410, +0x35 = 4 while airborne) cannot be hit from the ground.
+            // Only Ocking2 ever has lift != 0, so this is a no-op for every other enemy.
+            guard abs(e.x - hx) <= b.hw + 12, abs(e.y - py) <= b.depth + 8, hy >= e.y + e.lift - 24, hy <= e.y + e.lift + b.h + 24 else { continue }
             hitThisAttack.insert(e.id)
             heatPending += 1                                     // a connecting step adds 1 (A_Attack1/2/3)
             var st = enemies[i].state
