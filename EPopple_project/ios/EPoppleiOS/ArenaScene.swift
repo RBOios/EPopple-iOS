@@ -562,7 +562,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive }
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive }
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -1324,6 +1324,11 @@ final class ArenaScene: SKScene {
     func reset() {
         dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeBand?.isHidden = true; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false
+        // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
+        // cutscene replays on stage re-entry; a reset cancels any run in progress and removes its Backobjs.
+        hqEventStep = stage == "MAP000" ? 1 : 0; hqEventPage = 0; hqEventT = 0; hqEventSub = 0; hqEventWait = 0
+        hqDlgNode?.removeFromParent(); hqDlgNode = nil
+        for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
@@ -1430,6 +1435,7 @@ final class ArenaScene: SKScene {
     // MARK: input
     func attackPressed() {
         if warpSelectActive { confirmWarpSelection(); return }   // v4.139: ATTACK confirms the warp destination
+        if hqEventActive { advanceHQEvent(); return }   // v4.153: ATTACK = the exe's Enter/P1AT advance key (checkKey(0x1c), file 0xB3D66)
         if dialogActive { advanceDialog(); return }
         if locked { return }
         let combo = chr?.attacks.count ?? 0
@@ -1629,6 +1635,253 @@ final class ArenaScene: SKScene {
         player.facingLeft = false; walkTick += 1
     }
 
+    // ---- MAP000 HighQuality cutscene (ControlEvent1_2, ctor file 0xB3780 / process file 0xB37F0 / show file 0xB4550) ----
+    // Created by Control5Stage1 (file 0xB2D31) once its wave is cleared; recreated on every stage load, so it
+    // replays on re-entry. Step machine (+0x1e), 1P path (the exe's 2P branches walk both players):
+    //   1: wait for a grounded player (+0x40 == 0) inside rect x 2607..3200, y 1090..1200 (ctor fields
+    //      +0x23/+0x27/+0x2b/+0x2f). On trigger the player's Stand/Walk pointers are swapped for
+    //      CPU_StandEvent/CPU_WalkEvent, +0x42 = 1, CPUItemFlag cleared (file 0xB38BE).
+    //   2: EventCPUx/y = (2980,1132), +0x42 = 2 (auto-walk, A_WalkEvent file 0x94950: arrival sets +0x42 = 1);
+    //      changeBlockZHeight seals x 2564, y 1088..1184 at height 1 (file 0xB3B0C).
+    //   3: wait for arrival (+0x42 == 1), then 6 ticks (counter +0x1f > 5, file 0xB3BDC).
+    //   4 sub 0: pan the view (DS:0x5d72/0x5d76) at 2 px/tick to (2878,1000) (+0x33/+0x37, file 0xB3C6B);
+    //      player facing +0x14 = 0 (right, toward HQ).
+    //   4 sub 1: dialog pages (+0x22), typewriter frame = base + counter/5 clamped, counter += 100 at the
+    //      clamp; Enter/ATTACK fast-forwards (counter += 100) then advances (file 0xB3D66). Frames are
+    //      TALK1X (loadStage0 file 0x12A257: da3[45] TALK1X.MFM + da4[49] FNT1X.PSP into FontFrameInfo/
+    //      FontFrame), drawn by showFixedFontFrame (file 0x3C790) at DOS screen positions (show file 0xB4550):
+    //      page 0: 260..268 at (190,105) "호오, 제법이군!" (HQ)
+    //      page 1: 270..289 at (190,105) "과연 어디까지 올 수 있는지 한번 지켜보겠다." (HQ)
+    //      page 2: HighQualityPTR -> state 0x22, t = 0 (file 0xB3E6A); page 3: wait until HQ despawns.
+    //      page 4: 290..301 at (120,135) "어, 어디로 사라진거지?" (player; +0x41 = 0x55 at counter 0)
+    //      page 5: the ground event (file 0xB3F1E): player +0x41 = 0x56, EffectQuake(1), playSound(0x11)
+    //      = EXPLODE (+ a stereo repeat), changeBlockZHeight raises x 2656..2888 at y 1092 to height 300,
+    //      six Backobjs (BACKST1 sprites 39..44, slot 14) appear at (2767,1049) (2788,1048) (2809,1048)
+    //      (2768,1077) (2788,1077) (2809,1077), ZMap tiles are written 0x8153; -> step 5.
+    //   5: frame 316 at (120,135) "뭐야 이건? ......" (player facing +0x14 = 1, +0x41 = 0x55); any advance
+    //      key -> step 6 (+0x41 = 0x56). The blink prompt (putFixedSprite 0x264/0x265) appears at counter > 140.
+    //   6: pan to (2780,1000) (+0x3b/+0x3f), x at 4 px/tick, y at 2 (file 0xB4334).
+    //   7: page 0: 320..333 at (95,145) "아! 저 위로 올라갈 수 있겠어."; advance -> step 8.
+    //   8: restore CPU_Stand/CPU_Walk, +0x42 = 1, DS:0x7ade = 0, event deletes itself (file 0xB44DA).
+    // Port adaptations: the world freezes during the event (dialog convention; the exe keeps other actors
+    // running), HQ is force-spawned at the trigger (the port's 300 px spawn proximity would otherwise leave
+    // it absent when the rect is entered at x 2607), the auto-walk uses the bossWalk 2.5 px/tick diagonal,
+    // camera targets are the exe view centres clamped to the 480x270 viewport, the +0x41 talk poses and the
+    // ZMap 0x8153 tile writes are not reproduced, and a missing TALK1X set falls back to the v4.145 plain flee.
+    private var hqEventStep = 0   // exe +0x1e (0 = inactive, 1 = waiting for the trigger rect, 2...8 = cutscene)
+    private var hqEventPage = 0   // exe +0x22
+    private var hqEventT = 0      // exe +0x10 typewriter counter
+    private var hqEventSub = 0    // exe +0x21 (step 4: 0 = camera pan, 1 = dialog)
+    private var hqEventWait = 0   // exe +0x1f arrival counter (step 3)
+    private var hqDlgNode: ActorNode?
+    private var hqBackNodes: [SKSpriteNode] = []
+    private var hqFloorOverrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
+    private var camOverride: CGPoint?
+    private var hqEventActive: Bool { hqEventStep >= 2 }
+
+    /// One tick of ControlEvent1_2. Returns true while the cutscene owns the tick (world frozen).
+    private func stepHQEvent() -> Bool {
+        if hqEventStep >= 2 { invuln = max(invuln, 2) }   // event actions clear the hittable flag (+0x35 = 0, A_WalkEvent file 0x94958)
+        switch hqEventStep {
+        case 1:
+            // Trigger rect (file 0xB3806): grounded player inside x 2607..3200, y 1090..1200 (map coords).
+            guard stage == "MAP000", !playerDead, !dialogActive, jumpT < 0, fallT < 0, pz == 0,
+                  px > 2607, px < 3200, py > sceneY(1200), py < sceneY(1090) else { return false }
+            if Library.frameSet("TALK1X") == nil {
+                // No dialog set in the packs: keep the v4.145 behaviour (plain flee, no cutscene).
+                hqEventStep = 0
+                if let i = enemies.firstIndex(where: { $0.kind == "HighQuality" && !$0.dead }) {
+                    enemies[i].bs = 0x22; enemies[i].bt = 0
+                    GameLog.log("HQ runaway stage=MAP000 pos=(\(Int(px)),\(Int(py))) cutscene skipped (TALK1X missing)")
+                }
+                return false
+            }
+            forceSpawnHQ()
+            hqEventStep = 2
+            GameLog.log("HQEVENT trigger stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
+            return true
+        case 2:
+            // EventCPUx/y = (2980,1132) + sealed entrance (file 0xB3A12 / 0xB3B0C).
+            hqFloorOverrides = [(x0: 2564, y0: 1088, x1: 2572, y1: 1192, h: 1, mask: false)]
+            applyOverrides()
+            hqEventWait = 0; hqEventStep = 3
+        case 3:
+            // Auto-walk to (2980,1132); on arrival wait 6 ticks (file 0xB3B54).
+            let tx: CGFloat = 2980, ty = sceneY(1132)
+            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
+            if d <= 2.5 {
+                px = tx; py = ty; walkTick = 0
+                hqEventWait += 1
+                if hqEventWait > 5 {
+                    hqEventStep = 4; hqEventSub = 0; hqEventPage = 0; hqEventT = 0
+                    camOverride = camBase
+                    GameLog.log("HQEVENT arrived pos=(2980,1132)")
+                }
+            } else {
+                px += dx / d * 2.5; py += dy / d * 2.5
+                player.facingLeft = dx < 0; walkTick += 1
+            }
+            stepHQEnemy()
+        case 4 where hqEventSub == 0:
+            // Pan to the exe view (2878,1000): centre (3038, sceneY(1100)) clamped to the viewport.
+            if panCamera(to: CGPoint(x: min(3038, mapW - size.width / 2), y: max(size.height / 2, sceneY(1100))), speedX: 2, speedY: 2) {
+                hqEventSub = 1; hqEventPage = 0; hqEventT = 0
+                player.facingLeft = false   // +0x14 = 0: face HQ (file 0xB3D00)
+                showHQBubble(x: 190, y: 105, frame: 260)
+                GameLog.log("HQEVENT dialog page=0")
+            }
+            stepHQEnemy()
+        case 4:
+            stepHQDialogPage()
+        case 5:
+            // Frame 316 held until the advance key (file 0xB4252); blink prompt after counter 140.
+            hqEventT += 1
+            hqDlgNode?.alpha = hqEventT > 140 && (hqEventT / 10) % 2 == 1 ? 0.75 : 1
+        case 6:
+            // Pan to the exe view (2780,1000): centre (2940, sceneY(1100)), x at 4 px/tick (file 0xB4334).
+            if panCamera(to: CGPoint(x: 2940, y: max(size.height / 2, sceneY(1100))), speedX: 4, speedY: 2) {
+                hqEventStep = 7; hqEventPage = 0; hqEventT = 0
+                showHQBubble(x: 95, y: 145, frame: 320)
+                GameLog.log("HQEVENT dialog page=7")
+            }
+        case 7:
+            typeHQBubble(base: 320, end: 333)
+        default:   // step 8: restore control (file 0xB44DA)
+            hqDlgNode?.removeFromParent(); hqDlgNode = nil
+            camOverride = nil; hqEventStep = 0; walkTick = 0
+            GameLog.log("HQEVENT end stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
+            return false
+        }
+        refreshPlayer()
+        return true
+    }
+
+    /// Step-4 dialog pages (file 0xB3D66). Pages 2/3 are the flee; page 5 is the ground event.
+    private func stepHQDialogPage() {
+        switch hqEventPage {
+        case 0: typeHQBubble(base: 260, end: 268); stepHQEnemy()
+        case 1: typeHQBubble(base: 270, end: 289); stepHQEnemy()
+        case 2:
+            // HighQualityPTR -> state 0x22, t = 0 (file 0xB3E6A). If HQ was already killed the exe would
+            // dereference a null/stale pointer; the port just skips the flee and the wait below ends at once.
+            hqDlgNode?.isHidden = true
+            if let i = enemies.firstIndex(where: { $0.kind == "HighQuality" && !$0.dead }) {
+                enemies[i].bs = 0x22; enemies[i].bt = 0
+                GameLog.log("HQ runaway stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
+            } else { GameLog.log("HQEVENT flee skipped (HQ already gone)") }
+            hqEventPage = 3
+            stepHQEnemy()
+        case 3:
+            // Wait until HighQualityPTR clears (despawn at t == 130, v4.145), then the player reacts.
+            stepHQEnemy()
+            if !enemies.contains(where: { $0.kind == "HighQuality" && !$0.dead }) {
+                hqEventPage = 4; hqEventT = 0
+                showHQBubble(x: 120, y: 135, frame: 290)
+                GameLog.log("HQEVENT dialog page=4")
+            }
+        case 4: typeHQBubble(base: 290, end: 301)
+        default:   // page 5: quake + explosion + raised row + Backobjs (file 0xB3F1E), then step 5
+            startQuake(1)   // EffectQuake(1), file 0xB3F4C
+            Sfx.playSound(0x11)   // EXPLODE (file 0xB3F70; the stereo repeat at 0xB4224 is the same id)
+            hqFloorOverrides.append((x0: 2656, y0: 1092, x1: 2896, y1: 1100, h: 300, mask: false))
+            applyOverrides()
+            for (x, y, s) in [(2767, 1049, 39), (2788, 1048, 41), (2809, 1048, 43), (2768, 1077, 40), (2788, 1077, 42), (2809, 1077, 44)] {
+                guard let (tex, size) = Library.partTexture(set: "BACKST1", index: s) else {
+                    GameLog.log("HQEVENT missing BACKST1 sprite \(s)"); continue
+                }
+                let n = SKSpriteNode(texture: tex, size: size)
+                n.anchorPoint = CGPoint(x: 0, y: 1)   // putSprite top-left at (x, y) (Backobj::show, file 0x5BFF0)
+                n.position = CGPoint(x: CGFloat(x), y: sceneY(CGFloat(y)))
+                n.zPosition = 2000 - sceneY(CGFloat(y))
+                addChild(n); hqBackNodes.append(n)
+            }
+            player.facingLeft = true   // step 5 sets +0x14 = 1 (file 0xB4264): turn toward the new structure
+            hqEventStep = 5; hqEventPage = 0; hqEventT = 0
+            showHQBubble(x: 120, y: 135, frame: 316)
+            GameLog.log("HQEVENT ground event backobjs=\(hqBackNodes.count)")
+        }
+    }
+
+    /// Typewriter tick: frame = base + counter/5 clamped to end; at the clamp the counter jumps +100
+    /// (file 0xB3DCF), which is what lets the next advance key move to the next page.
+    private func typeHQBubble(base: Int, end: Int) {
+        let f = base + hqEventT / 5
+        if f > end {
+            hqDlgNode?.show(end)
+            if hqEventT <= 100 { hqEventT += 100 }
+        } else { hqDlgNode?.show(f) }
+        hqEventT += 1
+        hqDlgNode?.alpha = hqEventT > 140 && (hqEventT / 10) % 2 == 1 ? 0.75 : 1   // blink prompt (show, file 0xB45A3)
+    }
+
+    /// ATTACK during the cutscene = Enter/P1AT (checkKey(0x1c), file 0xB3D66): fast-forward first
+    /// (counter += 100), advance once the counter is past 100. Pages 2/3 ignore the key; step 5 advances
+    /// on any press (file 0xB42A7).
+    private func advanceHQEvent() {
+        switch hqEventStep {
+        case 4 where hqEventSub == 1 && hqEventPage != 2 && hqEventPage != 3:
+            if hqEventT > 100 {
+                hqEventPage += 1; hqEventT = 0
+                if hqEventPage == 1 { showHQBubble(x: 190, y: 105, frame: 270); GameLog.log("HQEVENT dialog page=1") }
+            } else { hqEventT += 100 }
+        case 5:
+            hqDlgNode?.isHidden = true
+            hqEventStep = 6; hqEventT = 0
+            GameLog.log("HQEVENT pan2")
+        case 7:
+            if hqEventT > 100 { hqEventStep = 8 } else { hqEventT += 100 }
+        default: break
+        }
+    }
+
+    /// Speech bubble at a DOS 320x200 screen position, scaled from screen centre like showDialogLine.
+    private func showHQBubble(x: CGFloat, y: CGFloat, frame: Int) {
+        if hqDlgNode == nil {
+            let n = ActorNode(set: "TALK1X"); n.zPosition = 7000; cam.addChild(n); hqDlgNode = n
+        }
+        hqDlgNode?.isHidden = false
+        hqDlgNode?.alpha = 1
+        hqDlgNode?.position = CGPoint(x: (x - 160) * 1.5, y: (100 - y) * 1.35)
+        hqDlgNode?.show(frame)
+    }
+
+    /// Move camOverride toward the target at the exe pan speed; true when arrived.
+    private func panCamera(to target: CGPoint, speedX: CGFloat, speedY: CGFloat) -> Bool {
+        var o = camOverride ?? camBase
+        o.x += max(-speedX, min(speedX, target.x - o.x))
+        o.y += max(-speedY, min(speedY, target.y - o.y))
+        camOverride = o
+        return o == target
+    }
+
+    /// Spawn the MAP000 HQ now if the 300 px proximity spawn has not reached it yet (the exe's HQ exists
+    /// from Control5Stage1; the cutscene rect starts 573 px from its spawn point).
+    private func forceSpawnHQ() {
+        guard let cfg = cfg, !enemies.contains(where: { $0.kind == "HighQuality" }) else { return }
+        for i in stageSpawns.indices where !stageSpawns[i].done && stageSpawns[i].cls == "HighQuality" {
+            stageSpawns[i].done = true
+            let s = stageSpawns[i]
+            guard let k = cfg.enemies[s.cls] else { return }
+            let node = ActorNode(set: k.set); addChild(node); nextID += 1
+            enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: s.cls, stage: stage, k: k)), x: s.x, y: s.y, strong: false))
+            let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            node.position = CGPoint(x: s.x, y: s.y); node.zPosition = 2000 - s.y
+            GameLog.log("HQEVENT force-spawn HQ pos=(\(Int(s.x)),\(Int(s.y)))")
+            return
+        }
+    }
+
+    /// Tick the HQ enemy (idle anim / flee) while the rest of the world is frozen, including the node
+    /// placement stepEnemies normally does at its tail; a despawned HQ is removed like there.
+    private func stepHQEnemy() {
+        guard let i = enemies.firstIndex(where: { $0.kind == "HighQuality" }) else { return }
+        if enemies[i].dead { enemies[i].dying -= 1 } else { stepHighQuality(i, dx: px - enemies[i].x, dy: py - enemies[i].y) }
+        enemies[i].node.position = CGPoint(x: enemies[i].x, y: enemies[i].y + enemies[i].lift)
+        enemies[i].node.zPosition = 2000 - enemies[i].y
+        if let f = enemies[i].fr { enemies[i].node.show(f) }
+        if enemies[i].dead && enemies[i].dying <= 0 { enemies[i].node.removeFromParent(); enemies.remove(at: i) }
+    }
+
     /// EffectQuake trigger: (re)starts the screen shake. The exe spawns a separate EffectQuake object
     /// per trigger; the port keeps one slot — the triggers can never overlap in practice (the entry
     /// drop lands before any fight starts; a Motor lands at most once per reaction/death).
@@ -1669,6 +1922,7 @@ final class ArenaScene: SKScene {
 
     private func step() {
         stepQuake()   // v4.151: the quake is a screen effect — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
+        if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
@@ -1883,6 +2137,7 @@ final class ArenaScene: SKScene {
     private func applyOverrides() {
         floorMap?.overrides = elevs.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: false) }
             + sunks.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: true) }
+            + hqFloorOverrides   // v4.153: ControlEvent1_2 changeBlockZHeight writes (sealed entrance + raised row)
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
@@ -2483,9 +2738,9 @@ final class ArenaScene: SKScene {
     /// shield the player triggers by hitting HQ (see applyPlayerHits).
     /// v4.145: state 0x22 (runaway) — trigger is the scripted ControlEvent1_2 (process file 0xB37F0), NOT an
     /// HP/distance/timer condition on HQ itself. Its step 1 waits for a grounded player inside the MAP000 rect
-    /// x 2607..3200, y 1090..1200 (ctor file 0xB3780); after the scripted sequence its step-4 sub-step 2 sets
-    /// HighQualityPTR (the MAP000 HQ) to state 0x22, t=0 (file 0xB3E6A). The port has no cutscene system, so the
-    /// rect check alone sends HQ to 0x22 (no camera pan, no dialog). The MAP004 HQ has no such event and keeps fighting.
+    /// x 2607..3200, y 1090..1200 (ctor file 0xB3780); after the scripted sequence its step-4 page 2 sets
+    /// HighQualityPTR (the MAP000 HQ) to state 0x22, t=0 (file 0xB3E6A). v4.153 ports the whole cutscene
+    /// (stepHQEvent above); the MAP004 HQ has no such event and keeps fighting.
     /// In 0x22 HQ is unhittable (+0x35=0), plays the run frames below, and despawns at t==130 (file 0x50CFA:
     /// HighQualityPTR and the 0x7d34 table slot are cleared; no gems drop). Run frames are the word table at
     /// DS 0x2836 (file 0x152E36), indexed by t % 132.
@@ -2504,12 +2759,8 @@ final class ArenaScene: SKScene {
     ]
     private func stepHighQuality(_ i: Int, dx: CGFloat, dy: CGFloat) {
         if enemies[i].bs == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
-        // v4.145: ControlEvent1_2 trigger rect (MAP000 only, grounded player inside x 2607..3200, y 1090..1200).
-        if stage == "MAP000" && enemies[i].bs != 0x22 && jumpT < 0 && fallT < 0 && pz == 0
-            && px > 2607 && px < 3200 && py > sceneY(1200) && py < sceneY(1090) {
-            enemies[i].bs = 0x22; enemies[i].bt = 0
-            GameLog.log("HQ runaway stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
-        }
+        // v4.153: no rect trigger here any more — ControlEvent1_2 (stepHQEvent) owns the trigger and sets
+        // state 0x22 at its step-4 page 2, after the dialog (v4.145 fled HQ straight from the rect).
         enemies[i].node.facingLeft = dx < 0
         let near = abs(dx) < 65 && abs(dy) < 20
         switch enemies[i].bs {
@@ -2804,9 +3055,13 @@ final class ArenaScene: SKScene {
         guard let c = chr else { return }
         player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0))
         if inStage {
-            let cx = mapW <= size.width ? mapW / 2 : max(size.width / 2, min(mapW - size.width / 2, px))     // small map (special room 336x240): centred
-            let cy = mapH <= size.height ? mapH / 2 : max(size.height / 2, min(mapH - size.height / 2, py + 40))
-            camBase = CGPoint(x: cx, y: cy); cam.position = CGPoint(x: cx, y: cy - quakeShift)   // v4.151: the quake shifts the view up (see stepQuake)
+            if let o = camOverride {   // v4.153: scripted camera (ControlEvent1_2 pans DS:0x5d72/0x5d76); the follow cam resumes when it clears
+                camBase = o; cam.position = CGPoint(x: o.x, y: o.y - quakeShift)
+            } else {
+                let cx = mapW <= size.width ? mapW / 2 : max(size.width / 2, min(mapW - size.width / 2, px))     // small map (special room 336x240): centred
+                let cy = mapH <= size.height ? mapH / 2 : max(size.height / 2, min(mapH - size.height / 2, py + 40))
+                camBase = CGPoint(x: cx, y: cy); cam.position = CGPoint(x: cx, y: cy - quakeShift)   // v4.151: the quake shifts the view up (see stepQuake)
+            }
         }
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1
