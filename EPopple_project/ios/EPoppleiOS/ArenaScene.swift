@@ -1400,7 +1400,12 @@ final class ArenaScene: SKScene {
 
     private func applyPlayerHits(move m: Int) {
         guard let hp = player.hitPoint(), m < PlayerMove.all.count else { return }
-        let hx = px + hp.x, hy = py + hp.y
+        // v4.138: the hit point rides up with the player's jump height (exe z, +0x2d) — the DOS
+        // hit test (PlayerCPU.scanCatch, file 0x4FF60) computes hitpoint.y = att.y + part.y - att.z,
+        // so a jumping player can reach a low-flying enemy. The player node is drawn at py + pz
+        // (refreshPlayer), so the hit point must be too; without this, jump attacks only ever hit
+        // at ground level. (Same rule as v4.137's e.lift for the target, now for the attacker.)
+        let hx = px + hp.x, hy = py + pz + hp.y
         let mv = PlayerMove.all[m]
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
@@ -2028,12 +2033,12 @@ final class ArenaScene: SKScene {
             n.strokeColor = c; n.fillColor = .clear; debugLayer.addChild(n)
         }
         rect(px, py, 24, 42, .green)
-        for e in enemies where !e.dead { let b = box(e.kind); rect(e.x, e.y, b.hw * 2, b.h, .red) }
+        for e in enemies where !e.dead { let b = box(e.kind); rect(e.x, e.y + e.lift, b.hw * 2, b.h, .red) }   // v4.137: body box rides up with lift
         if case .attack(let m, let t) = pstate, let hp = player.hitPoint() {
             let table = attackTable(m)
             let active = t < table.count && table[t] == 3
             let d = SKShapeNode(circleOfRadius: 4)
-            d.position = CGPoint(x: px + hp.x, y: py + hp.y)
+            d.position = CGPoint(x: px + hp.x, y: py + pz + hp.y)   // v4.138: hit point rides up with jump height
             d.fillColor = active ? .red : .yellow; d.strokeColor = .white
             debugLayer.addChild(d)
         }

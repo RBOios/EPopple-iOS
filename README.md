@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.137)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.138)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.138은 아직 빌드·테스트 전입니다. 변경분: 점프 공격 판정점에 점프 높이 반영 (원작대로, 낮게 뜬 적에 닿음).
 v4.137은 아직 빌드·테스트 전입니다. 변경분: 공중에 뜬 최종보스를 지상 공격으로 때릴 수 없게 수정 (원작 판정대로 lift 반영).
 v4.136은 아직 빌드·테스트 전입니다. 변경분: 최종보스 인트로 대화 중 보스 모습이 안 보이던 문제 수정 (스폰 시점에 노드 위치·프레임 표시).
 v4.135는 아직 빌드·테스트 전입니다. 변경분: 빌드 오류 수정 (spawnHP 파라미터 타입 EnemyKind → ArenaConfig.EnemyKind, 2026-12-11 Actions 로그의 유일한 컴파일 오류).
