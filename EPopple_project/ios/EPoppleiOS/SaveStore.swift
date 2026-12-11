@@ -69,6 +69,12 @@ struct SaveData: Codable, Equatable {
     /// equivalent: no disk respawn, quest elevator starts active, no arrow.
     /// Default [] so pre-v4.168 saves still decode.
     var pickedKeyDisks: [Int] = []
+    /// v4.178: MAP007 Speaker progress — exe Stage7SAVE bytes DS:0x7bd5 (password
+    /// pending), DS:0x7bc9 (auxiliary power off), DS:0x7bc6 (Piano_WAY bridge
+    /// pending), inverted here (true = done). Defaults false so older saves decode.
+    var speakerPasswordSolved: Bool = false
+    var speakerPowerOn: Bool = false
+    var speakerBridgeDone: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {

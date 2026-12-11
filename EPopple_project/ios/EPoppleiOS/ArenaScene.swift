@@ -354,6 +354,19 @@ final class ArenaScene: SKScene {
     private var speakerDialogDone: Set<String> = []
     private var speakerPasswdRepeat = false
     private var speakerEyeNodes: [ActorNode] = []
+    // v4.178: password keypad / power switches / Piano_WAY bridge (persisted progress).
+    private var speakerPasswordSolved = false   // exe DS:0x7bd5 == 0
+    private var speakerPowerOn = false          // exe DS:0x7bc9 == 0
+    private var speakerBridgeDone = false       // exe DS:0x7bc6 == 0
+    private var keypadEntry: [Int] = []
+    private var keypadState = 0                 // exe ControlKeyScreen +0x1d: 0 input, 1 fail wait, 2 solved
+    private var keypadT = 0
+    private var keypadPressed: Set<Int> = []    // button indices currently stood on (edge trigger)
+    private var keypadNodes: [ActorNode] = []   // cam-child display (panel + symbols + status)
+    private var powerSwitches: [Bool] = [false, false, false]
+    private var powerSwitchNodes: [ActorNode] = []
+    private var bridgeKeysShown = 0
+    private var bridgeNodes: [ActorNode] = []
     /// v4.168: KeyDisk ids already picked this run (persisted in SaveData). DOS keeps a
     /// spawn-gate + arrow byte per disk in Stage1/2/3/7SAVE (KeyDisk::process file
     /// 0x7AE40 clears the gate; KeyProcess file 0xC4B60 clears the arrow byte on use;
@@ -481,7 +494,10 @@ final class ArenaScene: SKScene {
             let quest = Self.keyDiskQuests[stage]?.first { $0.ex == CGFloat(j.x) && $0.ey == CGFloat(j.y) }
             // v4.168: a picked disk's elevator starts active on re-entry (exe: createObjects
             // builds it once the arrow byte is clear; port pickup == key use, see pickedKeyDisks).
-            return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil, active: quest == nil || pickedKeyDisks.contains(quest!.id))
+            // v4.178: Elevator3 (424,968) is created by ControlKeyScreen on password success
+            // (file 0x134770) or at load once DS:0x7bd5 is clear (createObjects7 file 0x10A0D4).
+            let active = isE3 ? speakerPasswordSolved : (quest == nil || pickedKeyDisks.contains(quest!.id))
+            return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil, active: active)
         }
         sunks = Library.sunk(stage).map { j in Sunk(x: j.x, y: j.y, lo: j.lo, hi: j.hi, h: j.cur, frame: j.frame ?? (stage == "MAP007" ? 109 : 13), base: j.base ?? j.y + (stage == "MAP007" ? 306 : 302), set: Self.backSetFor(stage), node: nil) }
         applyOverrides()
@@ -1604,6 +1620,7 @@ final class ArenaScene: SKScene {
         guard stage == "MAP007" else { return }
         speakerTick += 1
         updateSpeakerEyes()
+        stepKeypad(); stepPowerSwitches(); updateBridgeKeys()
         for q in (Self.keyDiskQuests["MAP007"] ?? []) {
             if speakerDone.contains(q.id) || pickedKeyDisks.contains(q.id) { continue }
             if let t = speakerTimers[q.id] {
@@ -1614,7 +1631,8 @@ final class ArenaScene: SKScene {
         guard speakerPhase == 0, !dialogActive, !locked, !playerDead, jumpT < 0, fallT < 0 else { return }
         let my = sceneY(py)
         for panel in Self.speakerPanels {
-            if panel.disk > 0, pickedKeyDisks.contains(panel.disk) || speakerDialogDone.contains(panel.name) { continue }
+            if panel.name == "OPEN", speakerBridgeDone { continue }   // v4.178: state 13 dormant once the bridge is built
+            if panel.disk > 0, !speakerPowerOn, pickedKeyDisks.contains(panel.disk) || speakerDialogDone.contains(panel.name) { continue }
             let onButton = px >= panel.btnX && px < panel.btnX + 40 && my >= panel.btnY && my < panel.btnY + 16
             let near = abs(px - panel.btnX) < 100 && abs(my - panel.btnY) < 100
             guard onButton || near else { continue }
@@ -1656,7 +1674,7 @@ final class ArenaScene: SKScene {
                 speakerT += 1
                 if speakerT > 73 {
                     speakerPhase = 0; speakerT = 0
-                    let key = panel.name == "PASSWD" && speakerPasswdRepeat ? "MAP007_PASSWD2" : "MAP007_\(panel.name)"
+                    let key = panel.name == "OPEN" && speakerPowerOn ? "MAP007_OPEN3" : panel.name == "PASSWD" && speakerPasswdRepeat ? "MAP007_PASSWD2" : "MAP007_\(panel.name)"
                     startDialog(key, force: true)
                     GameLog.log("SPEAKER \(panel.name) dialog \(key) stage=MAP007")
                     if !dialogActive { finishSpeakerDialog(key) }   // dialog set vanished: never soft-lock
@@ -1675,6 +1693,23 @@ final class ArenaScene: SKScene {
                     startDialog("MAP007_OPEN2", force: true)
                     GameLog.log("SPEAKER OPEN dialog MAP007_OPEN2 stage=MAP007")
                     if !dialogActive { finishSpeakerDialog("MAP007_OPEN2") }
+                }
+            }
+        case 7:   // Speaker_OPEN state 9: pan to (1363,951), then floor change + state 10 key spawns
+            if panCamera(to: centre(1363, 951), speedX: 2, speedY: 2) { speakerPhase = 8; speakerT = 0 }
+        case 8:   // state 10: Piano_WAY keys at counters 0/40/75/105/130/150, until counter > 300
+            speakerT += 1
+            bridgeKeysShown = [0, 40, 75, 105, 130, 150].filter { speakerT > $0 }.count
+            updateBridgeKeys()
+            if speakerT > 300 { speakerPhase = 9; speakerT = 0 }
+        case 9:   // state 11: pan back to (1000,951), wait >70, then state 12 dialog
+            if panCamera(to: centre(1000, 951), speedX: 2, speedY: 2) {
+                speakerT += 1
+                if speakerT > 70 {
+                    speakerPhase = 0; speakerT = 0
+                    startDialog("MAP007_OPEN4", force: true)
+                    GameLog.log("SPEAKER OPEN dialog MAP007_OPEN4 stage=MAP007")
+                    if !dialogActive { finishSpeakerDialog("MAP007_OPEN4") }
                 }
             }
         default:
@@ -1697,6 +1732,11 @@ final class ArenaScene: SKScene {
         case "MAP007_PASSWD": // -> repeat state (DS:0x7bcf is never cleared; see reset note)
             speakerPasswdRepeat = true; camOverride = nil
             GameLog.log("SPEAKER PASSWD password taught stage=MAP007")
+        case "MAP007_OPEN3":  // -> bridge sequence (states 9-11), camera stays overridden
+            speakerPhase = 7; speakerT = 0; speakerPanel = "OPEN"; return
+        case "MAP007_OPEN4":  // bridge done: DS:0x7bc5 = 0, DS:0x7bc6 = 0 (file 0x137B18)
+            speakerBridgeDone = true; bridgeKeysShown = 6; camOverride = nil; autoSave()
+            GameLog.log("SPEAKER OPEN bridge done stage=MAP007")
         default:              // MAP007_PASSWD2 reminder
             camOverride = nil
         }
@@ -1731,6 +1771,148 @@ final class ArenaScene: SKScene {
             nodes[0].show(31); nodes[1].show(eye); nodes[2].show(31); nodes[3].show(eye)
             nodes[4].show(35)
             nodes[4].isHidden = !(active && (speakerTick / 5) % 2 == 1)
+        }
+    }
+
+    // ---- v4.178: password keypad + power switches + Piano_WAY bridge ----
+    // ControlKeyScreen (ctor file 0x1342D0) builds 14 KeyButtons (ctor file 0x133C90,
+    // process file 0x133CE0): physical floor buttons at map x 1272..1392, y 728..792,
+    // pressed by standing on them (state 1 for one tick, sound 0x4c), released by stepping
+    // off. Values 0-9, 10, 11 (dot), 12, plus ENTER. Process (file 0x1346C0) appends the
+    // value while entry count < 10; ENTER runs checkPass (file 0x134970): exactly the
+    // 7 symbols DS:0x5c60 = [4,2,4,11,8,9,2] ("424.892", taught by Speaker_PASSWD).
+    // Success: sound 0x23 twice, Elevator3 (424,968) lo 446 hi 582 frame 57 created,
+    // DS:0x7bd5 = 0, state 2. Failure: state 1, entry cleared after >200 ticks.
+    // Show (file 0x134820): BACKST7 panel frame 12, entered symbols frame 43+value,
+    // cursor frame 56, fail frames 38/39, success frames 40/41.
+    private struct KeypadButton { let value: Int; let x: CGFloat; let y: CGFloat; let w: CGFloat; let h: CGFloat }
+    private static let keypadButtons: [KeypadButton] = [
+        KeypadButton(value: 0, x: 1272, y: 776, w: 56, h: 16), KeypadButton(value: 1, x: 1272, y: 760, w: 24, h: 16),
+        KeypadButton(value: 2, x: 1304, y: 760, w: 24, h: 16), KeypadButton(value: 3, x: 1336, y: 760, w: 24, h: 16),
+        KeypadButton(value: 4, x: 1280, y: 744, w: 16, h: 16), KeypadButton(value: 5, x: 1304, y: 744, w: 24, h: 16),
+        KeypadButton(value: 6, x: 1336, y: 744, w: 24, h: 16), KeypadButton(value: 7, x: 1280, y: 728, w: 24, h: 16),
+        KeypadButton(value: 8, x: 1312, y: 728, w: 16, h: 16), KeypadButton(value: 9, x: 1336, y: 728, w: 16, h: 16),
+        KeypadButton(value: 10, x: 1360, y: 728, w: 24, h: 16), KeypadButton(value: 11, x: 1336, y: 776, w: 24, h: 16),
+        KeypadButton(value: 12, x: 1368, y: 744, w: 16, h: 16), KeypadButton(value: -1, x: 1368, y: 760, w: 24, h: 32),
+    ]
+    private static let keypadPassword = [4, 2, 4, 11, 8, 9, 2]   // DS:0x5c60
+
+    private func stepKeypad() {
+        let my = sceneY(py)
+        let near = px > 1180 && px < 1480 && my > 660 && my < 860
+        updateKeypadDisplay(near: near)
+        if keypadState == 1 {
+            keypadT += 1
+            if keypadT > 200 { keypadState = 0; keypadEntry = []; keypadT = 0 }
+            return
+        }
+        guard keypadState == 0, !playerDead, jumpT < 0, fallT < 0 else { return }
+        var now: Set<Int> = []
+        for (i, b) in Self.keypadButtons.enumerated() where px >= b.x && px < b.x + b.w && my >= b.y && my < b.y + b.h {
+            now.insert(i)
+            guard !keypadPressed.contains(i) else { continue }   // KeyButton state 1 = the press tick only
+            Sfx.playSound(76)   // KeyButton::process playSoundStereo(0x4c) = KEYBOARD
+            if b.value < 0 { checkKeypad() }
+            else if keypadEntry.count < 10 {
+                keypadEntry.append(b.value)
+                GameLog.log("KEYPAD entry=\(keypadEntry) stage=MAP007")
+            }
+        }
+        keypadPressed = now
+    }
+
+    private func checkKeypad() {
+        if keypadEntry == Self.keypadPassword {
+            keypadState = 2; speakerPasswordSolved = true
+            Sfx.playSound(35)   // exe playSound(0x23) twice = ITEMSELC
+            for i in elevs.indices where elevs[i].x == 424 && elevs[i].y == 968 { elevs[i].active = true }
+            autoSave()
+            GameLog.log("KEYPAD success elevator424 active stage=MAP007")
+        } else {
+            keypadState = 1; keypadT = 0
+            GameLog.log("KEYPAD fail entry=\(keypadEntry) stage=MAP007")
+        }
+    }
+
+    /// Display overlay while near the keypad (exe show draws the panel in the world at
+    /// (1269,225), far above the buttons; the port pins it to the camera so the entry is
+    /// readable while stepping on the buttons — deviation, documented in ARENA.md).
+    private func updateKeypadDisplay(near: Bool) {
+        if keypadNodes.isEmpty {
+            for _ in 0..<12 {
+                let n = ActorNode(set: "BACKST7"); n.zPosition = 7100; n.isHidden = true
+                cam.addChild(n); keypadNodes.append(n)
+            }
+        }
+        for n in keypadNodes { n.isHidden = !near }
+        guard near else { return }
+        keypadNodes[0].show(12); keypadNodes[0].position = CGPoint(x: -190, y: 95)
+        for i in 0..<10 {
+            let n = keypadNodes[1 + i]
+            n.position = CGPoint(x: -132 + CGFloat(i * 6), y: 54)
+            if i < keypadEntry.count { n.show(43 + keypadEntry[i]) }
+            else if i == keypadEntry.count && keypadState == 0 && (speakerTick / 4) % 2 == 1 { n.show(56) }
+            else { n.isHidden = true }
+        }
+        let status = keypadNodes[11]
+        status.position = CGPoint(x: -186, y: 38)
+        if keypadState == 1 && (speakerTick / 16) % 2 == 1 { status.show(38) }
+        else if keypadState == 2 && (speakerTick / 16) % 2 == 1 { status.show(40) }
+        else { status.isHidden = true }
+    }
+
+    /// Power_Switch (ctor file 0x137DF0) builds three Stage2Switches (ctor file 0xB7390)
+    /// at (128,944)/(168,944)/(208,944), height 590, BACKST7 frame 64; stepping on one
+    /// (x-4..x+20, y 944..959) latches it (process file 0xB7420, sound 0x35 = BUTTON).
+    /// All three latched: Power_Switch::process (file 0x137EB0) plays sound 0x23 twice,
+    /// clears DS:0x7bc9 (auxiliary power ON) and deletes itself. Speaker_OPEN then runs
+    /// its bridge dialog on the next panel trigger.
+    private func stepPowerSwitches() {
+        if powerSwitchNodes.isEmpty {
+            for x in [128, 168, 208] {
+                let n = ActorNode(set: "BACKST7")
+                n.position = CGPoint(x: CGFloat(x), y: sceneY(944))
+                n.zPosition = 2000 - sceneY(944)
+                addChild(n); powerSwitchNodes.append(n)
+            }
+        }
+        let my = sceneY(py)
+        for i in 0..<3 {
+            powerSwitchNodes[i].show(64)
+            powerSwitchNodes[i].isHidden = powerSwitches[i]   // Stage2Switch::show draws only while unpressed
+            guard !powerSwitches[i], !playerDead, jumpT < 0, fallT < 0 else { continue }
+            let x = CGFloat([128, 168, 208][i])
+            if px >= x - 4 && px < x + 20 && my >= 944 && my < 960 {
+                powerSwitches[i] = true
+                Sfx.playSound(53)   // playSound(0x35) = BUTTON
+                GameLog.log("POWERSWITCH latch \(i) count=\(powerSwitches.filter { $0 }.count) stage=MAP007")
+                if powerSwitches.allSatisfy({ $0 }) && !speakerPowerOn {
+                    speakerPowerOn = true
+                    Sfx.playSound(35)   // exe playSound(0x23) twice
+                    autoSave()
+                    GameLog.log("POWERSWITCH auxiliary power ON stage=MAP007")
+                }
+            }
+        }
+    }
+
+    /// Piano_WAY bridge keys (ctor file 0x137F20): six floor keys x 1488..1568 step 16,
+    /// y 1088, BACKST7 frame 68 (69 while stepped on, piano sound). The floor height
+    /// change itself is in applyOverrides.
+    private func updateBridgeKeys() {
+        if bridgeNodes.isEmpty {
+            for i in 0..<6 {
+                let n = ActorNode(set: "BACKST7")
+                n.position = CGPoint(x: CGFloat(1488 + i * 16), y: sceneY(1088))
+                n.zPosition = 2000 - sceneY(1088)
+                addChild(n); bridgeNodes.append(n)
+            }
+        }
+        let my = sceneY(py)
+        for i in 0..<6 {
+            bridgeNodes[i].isHidden = i >= bridgeKeysShown
+            let on = px >= CGFloat(1488 + i * 16) && px < CGFloat(1504 + i * 16) && my >= 1088 && my < 1144 && jumpT < 0
+            bridgeNodes[i].show(on ? 69 : 68)
         }
     }
 
@@ -2021,6 +2203,12 @@ final class ArenaScene: SKScene {
             speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
             speakerPhase = 0; speakerPanel = ""; speakerT = 0; speakerDialogDone = []; speakerPasswdRepeat = false   // v4.177: Speaker controls are recreated per MAP007 load (createObjects7, file 0x109CC0); PASSWD full dialog replays on re-entry because DS:0x7bcf is never cleared in the exe
             for n in speakerEyeNodes { n.removeFromParent() }; speakerEyeNodes = []
+            keypadEntry = []; keypadState = speakerPasswordSolved ? 2 : 0; keypadT = 0; keypadPressed = []   // v4.178: ControlKeyScreen ctor arg (createObjects7: DS:0x7bd5 ? 0 : 2)
+            for n in keypadNodes { n.removeFromParent() }; keypadNodes = []
+            powerSwitches = speakerPowerOn ? [true, true, true] : [false, false, false]
+            for n in powerSwitchNodes { n.removeFromParent() }; powerSwitchNodes = []
+            bridgeKeysShown = speakerBridgeDone ? 6 : 0
+            for n in bridgeNodes { n.removeFromParent() }; bridgeNodes = []
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
@@ -2115,7 +2303,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted())
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -2137,6 +2325,7 @@ final class ArenaScene: SKScene {
         // 2-segment remnants + opened cells, so a continue into MAP006 stays open.
         snowBomb1Done = s.snowBomb1Done; snowBomb2Done = s.snowBomb2Done
         pickedKeyDisks = Set(s.pickedKeyDisks)   // v4.168: before buildStage/reset — rebuildItems and the quest elevators read it
+        speakerPasswordSolved = s.speakerPasswordSolved; speakerPowerOn = s.speakerPowerOn; speakerBridgeDone = s.speakerBridgeDone   // v4.178: before buildStage — Elevator3 gating reads it
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
         if stage == s.stage { buildStage(); reset(); syncBgm() } else { stage = s.stage }  // didSet: buildStage + reset + syncBgm (+ autoSave, suppressed)
@@ -2161,6 +2350,7 @@ final class ArenaScene: SKScene {
     func resetProgressForNewGame() {
         snowBomb1Done = false; snowBomb2Done = false
         warpActive = []; specialRoomDone = false; pickedKeyDisks = []
+        speakerPasswordSolved = false; speakerPowerOn = false; speakerBridgeDone = false   // v4.178
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -2355,7 +2545,10 @@ final class ArenaScene: SKScene {
         "MAP007_OPEN2": ("TALK7X", [DLine(x: 146, y: 158, a: 228, b: 246, sp: 5), DLine(x: 146, y: 158, a: 248, b: 260, sp: 5), DLine(x: 93, y: 120, a: 262, b: 281, sp: 5), DLine(x: 93, y: 120, a: 283, b: 306, sp: 5), DLine(x: 93, y: 120, a: 308, b: 328, sp: 5), DLine(x: 146, y: 158, a: 330, b: 350, sp: 5), DLine(x: 146, y: 158, a: 352, b: 362, sp: 5), DLine(x: 93, y: 120, a: 364, b: 377, sp: 5), DLine(x: 93, y: 120, a: 379, b: 413, sp: 5), DLine(x: 93, y: 120, a: 415, b: 419, sp: 5), DLine(x: 146, y: 158, a: 421, b: 426, sp: 5), DLine(x: 93, y: 120, a: 428, b: 463, sp: 5), DLine(x: 93, y: 120, a: 465, b: 479, sp: 5), DLine(x: 146, y: 158, a: 481, b: 496, sp: 5)]),
         "MAP007_KEY": ("TALK7X", [DLine(x: 150, y: 110, a: 500, b: 511, sp: 5), DLine(x: 90, y: 180, a: 513, b: 538, sp: 5), DLine(x: 90, y: 180, a: 540, b: 551, sp: 5), DLine(x: 150, y: 110, a: 553, b: 579, sp: 5), DLine(x: 150, y: 110, a: 581, b: 603, sp: 5), DLine(x: 150, y: 110, a: 605, b: 616, sp: 5)]),
         "MAP007_PASSWD": ("TALK7X", [DLine(x: 173, y: 114, a: 620, b: 626, sp: 5), DLine(x: 173, y: 114, a: 628, b: 640, sp: 5), DLine(x: 86, y: 153, a: 642, b: 652, sp: 5), DLine(x: 86, y: 153, a: 654, b: 673, sp: 5), DLine(x: 173, y: 114, a: 675, b: 689, sp: 5), DLine(x: 86, y: 153, a: 691, b: 704, sp: 5), DLine(x: 86, y: 153, a: 706, b: 723, sp: 5), DLine(x: 173, y: 114, a: 725, b: 740, sp: 5), DLine(x: 173, y: 114, a: 742, b: 768, sp: 5)]),
-        "MAP007_PASSWD2": ("TALK7X", [DLine(x: 173, y: 114, a: 746, b: 768, sp: 5)])]
+        "MAP007_PASSWD2": ("TALK7X", [DLine(x: 173, y: 114, a: 746, b: 768, sp: 5)]),
+        // v4.178: Speaker_OPEN after power-on (process file 0x136330 states 8/12, show file 0x137B70).
+        "MAP007_OPEN3": ("TALK7X", [DLine(x: 146, y: 158, a: 801, b: 812, sp: 5), DLine(x: 93, y: 120, a: 814, b: 832, sp: 5), DLine(x: 146, y: 158, a: 834, b: 844, sp: 5), DLine(x: 146, y: 158, a: 846, b: 865, sp: 5), DLine(x: 93, y: 120, a: 867, b: 884, sp: 5)]),
+        "MAP007_OPEN4": ("TALK7X", [DLine(x: 93, y: 120, a: 886, b: 906, sp: 5), DLine(x: 93, y: 120, a: 908, b: 924, sp: 5), DLine(x: 146, y: 158, a: 926, b: 930, sp: 5), DLine(x: 93, y: 120, a: 932, b: 951, sp: 5), DLine(x: 93, y: 120, a: 953, b: 971, sp: 5), DLine(x: 93, y: 120, a: 973, b: 987, sp: 5)])]
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
     private var dlgNode: ActorNode?
     private var dlgSeen: Set<String> = []
@@ -3148,6 +3341,7 @@ final class ArenaScene: SKScene {
             + sunks.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: true) }
             + hqFloorOverrides   // v4.153: ControlEvent1_2 changeBlockZHeight writes (sealed entrance + raised row)
             + snowFloorOverrides   // v4.161: SnowBomb1/2 changeBlockZHeight walls / opened path
+            + (stage == "MAP007" && bridgeKeysShown > 0 ? [(x0: 1488, y0: 1088, x1: 1584, y1: 1144, h: 332, mask: false)] : [])   // v4.178: Speaker_OPEN state 9 changeBlockZHeight (file 0x1375B0)
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
