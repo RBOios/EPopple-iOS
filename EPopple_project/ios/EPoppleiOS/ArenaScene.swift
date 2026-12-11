@@ -190,6 +190,23 @@ final class ArenaScene: SKScene {
     private var lastGood = CGPoint(x: 120, y: 110)
     private var dropT = -1, dropZ: CGFloat = 0    // revive drop-in (state 0x41): z starts above the screen top, falls 1,2,3.. (cap 35) per tick until grounded
     private var dropHalf = false                 // v4.147: stage-entry drop (state 0x42): half-speed fall table[counter/2] + entrance frames, vs revive (0x41) full-speed + frame 0
+    // v4.151: EffectQuake (ctor file 0x58C70, process file 0x58CD0). The exe's blit (bltViewPagePTR, file
+    // 0x16AE0) copies the 320x200 view starting at buffer row EffectViewX, so the whole screen shifts UP
+    // by the table value (0..3 px) and the quake's process pre-paints the exposed bottom rows with
+    // palette index 0x68 — near-black #040404 in every stage palette (STAGE*.PAL / MAPOCK.PAL /
+    // BOSS*.PAL all read (1,1,1)). Type 0: 7 ticks, type 1: 13, type 2: 17; the last value is 0, so
+    // the view is back to normal when the effect despawns. The port's scene units are DOS map units
+    // (1:1), so the table values are used as-is for the camera shift and the band height.
+    private static let quakeTables: [[Int]] = [
+        [0, 0, 1, 0, 2, 1, 0],
+        [0, 0, 0, 0, 2, 2, 0, 0, 2, 1, 0, 1, 0],
+        [0, 0, 1, 0, 2, 3, 3, 0, 0, 2, 2, 0, 2, 1, 0, 1, 0],
+    ]
+    private var quakeT = -1            // -1 = no quake; else the tick index into quakeTables[quakeType]
+    private var quakeType = 1
+    private var quakeShift: CGFloat = 0   // current upward shift in scene px (table value)
+    private var quakeBand: SKSpriteNode?   // near-black band at the bottom edge, height = quakeShift
+    private var camBase = CGPoint(x: 240, y: 135)   // camera position before the quake shift (refreshPlayer writes it)
     private var spawnPoint = CGPoint(x: 120, y: 110)    // exe Player +0x8a/+0x8e: the position the player was created at; A_DecideDead respawns there
     private var pHP = 50, maxHP = 50
     private var invuln = 0
@@ -1305,7 +1322,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
-        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeBand?.isHidden = true; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -1612,7 +1629,46 @@ final class ArenaScene: SKScene {
         player.facingLeft = false; walkTick += 1
     }
 
+    /// EffectQuake trigger: (re)starts the screen shake. The exe spawns a separate EffectQuake object
+    /// per trigger; the port keeps one slot — the triggers can never overlap in practice (the entry
+    /// drop lands before any fight starts; a Motor lands at most once per reaction/death).
+    private func startQuake(_ type: Int) {
+        quakeType = min(max(type, 0), 2)
+        quakeT = 0
+        quakeShift = CGFloat(Self.quakeTables[quakeType][0])
+        cam.position = CGPoint(x: camBase.x, y: camBase.y - quakeShift)
+        updateQuakeBand()
+    }
+
+    /// EffectQuake::process (file 0x58CD0): each tick writes EFFECTQUAKE[type][counter] to EffectViewX
+    /// (the blit offset) and pre-paints that many bottom rows; counter past the table end despawns the
+    /// effect with the view back at 0. Runs at the top of step() so it keeps ticking while the world
+    /// is frozen (dialog/warp/boss-walk) — the exe's effect list is independent of the world freeze,
+    /// and the entry-drop quake would otherwise never advance (the stage dialog starts on landing).
+    private func stepQuake() {
+        guard quakeT >= 0 else { return }
+        quakeT += 1
+        let table = Self.quakeTables[quakeType]
+        if quakeT >= table.count { quakeT = -1; quakeShift = 0 } else { quakeShift = CGFloat(table[quakeT]) }
+        cam.position = CGPoint(x: camBase.x, y: camBase.y - quakeShift)
+        updateQuakeBand()
+    }
+
+    /// The exposed bottom rows (exe: 320-wide, table-value rows of palette index 0x68 = #040404).
+    /// A cam child, so it stays glued to the bottom edge while the camera scrolls.
+    private func updateQuakeBand() {
+        guard quakeShift > 0 else { quakeBand?.isHidden = true; return }
+        if quakeBand == nil {
+            let b = SKSpriteNode(color: SKColor(red: 4 / 255, green: 4 / 255, blue: 4 / 255, alpha: 1), size: CGSize(width: size.width, height: 1))
+            b.zPosition = 6500; cam.addChild(b); quakeBand = b
+        }
+        quakeBand?.isHidden = false
+        quakeBand?.size = CGSize(width: size.width, height: quakeShift)
+        quakeBand?.position = CGPoint(x: 0, y: -size.height / 2 + quakeShift / 2)
+    }
+
     private func step() {
+        stepQuake()   // v4.151: the quake is a screen effect — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
@@ -1627,7 +1683,7 @@ final class ArenaScene: SKScene {
             dropZ -= CGFloat(min(dropHalf ? (dropT - 1) / 2 + 1 : dropT, 35)); invuln = max(invuln, 2)
             if dropZ <= 0 {
                 dropZ = 0; dropT = -1; invuln = max(invuln, 200)   // landing: +0x13e = 0xc8 = the invincibility/blink timer (process 0x5e063: decremented per tick, blink every 4)
-                if dropHalf { dropHalf = false; GameLog.log("ENTRY landed stage=\(stage) invuln=200"); startDialog() }   // landing quake (EffectQuake ctor, file 0x58C70) not ported — no quake infra in the port
+                if dropHalf { dropHalf = false; GameLog.log("ENTRY landed stage=\(stage) invuln=200"); startQuake(1); startDialog() }   // v4.151: landing quake (EffectQuake ctor, file 0x58C70, arg 1) — A_EntranceSpecial, file 0x94FC0 (FAN: file 0x9F380). The revive (0x41, file 0x94F50) has no quake on landing, so only the entry drop quakes.
                 else { GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") }
             }
         }
@@ -2212,14 +2268,15 @@ final class ArenaScene: SKScene {
     /// moves by the frame-record velocity, and — for heavy (7) — bounces on the frame-record z delta. The hold counter
     /// (mHold, exe +0x6e) freezes the state tick t (the walk tail's t++ is cancelled) while the sprite shakes (see the
     /// node-position loop). Ends at the exe duration -> bs=0 (back to the generic chase, state 0x0a in the exe).
-    /// canFall -> state 0x0b (falling) is not ported: the port has no enemy falling.
+    /// canFall -> state 0x0b (falling) is not ported: the port has no enemy falling. The landing quake at
+    /// frame 1298 (type 1) is ported (v4.151) — the exe quakes when the z bounce returns to 0 and canFall is 0.
     private func stepMotorReaction(_ i: Int) {
         let bs = enemies[i].bs
         guard bs == 5 || bs == 6 || bs == 7 || bs == 0x11 else { enemies[i].bs = 0; enemies[i].fr = nil; return }
         let f = Self.motorReactionFrame(state: bs, t: enemies[i].bt)
         let isNew = enemies[i].fr != f
         enemies[i].fr = f
-        if isNew { motorReactionImpulse(i) }
+        if isNew { motorReactionImpulse(i); if bs == 7 && f == 1298 { startQuake(1) } }   // v4.151: heavy reaction lands at frame 1298 (Motor::process, file 0xD7240)
         // exe: the exit check uses t before the walk tail's t++; the hold freezes t (t-- cancels t++).
         if enemies[i].bt >= Self.motorReactionDuration(state: bs) {
             enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].lift = 0; enemies[i].mHold = 0; enemies[i].m7a = 0
@@ -2259,8 +2316,8 @@ final class ArenaScene: SKScene {
     /// enemies), hold [0x6e] freezes the frame counter while the sprite shakes (see the node-position loop),
     /// and each new frame applies the MOTORX frame-record impulse (x velocity via lunge, z bounce from e[3]:
     /// lift peaks +29, back to 0 by frame 1299). At frame >= 1293 the exe settles the height (setCurHeight);
-    /// at frame >= 1298 it falls (canFall -> state 0x0b) or quakes (EffectQuake) — both not ported (no enemy
-    /// falling / no quake infra in the port). At t>=105 (dying 0) it plays ENEMYDIE (41), spawns
+    /// at frame >= 1298 it falls (canFall -> state 0x0b, not ported — the port has no enemy falling) or
+    /// quakes (EffectQuake type 1, v4.151). At t>=105 (dying 0) it plays ENEMYDIE (41), spawns
     /// EffectEnemyDie (see playMotorDieEffect) and drops the gems/items (processItemCreate), then despawns.
     private func stepMotorDeath(_ i: Int) {
         enemies[i].dying -= 1
@@ -2279,6 +2336,7 @@ final class ArenaScene: SKScene {
         if enemies[i].fr != f {
             enemies[i].fr = f
             motorReactionImpulse(i)   // new-frame impulse: x velocity + z bounce (bs 0x51, see below)
+            if f == 1298 { startQuake(1) }   // v4.151: death lands at frame 1298 (Motor::process state 0x51, file 0xD8F6F)
         }
         enemies[i].anim += 1
     }
@@ -2748,7 +2806,7 @@ final class ArenaScene: SKScene {
         if inStage {
             let cx = mapW <= size.width ? mapW / 2 : max(size.width / 2, min(mapW - size.width / 2, px))     // small map (special room 336x240): centred
             let cy = mapH <= size.height ? mapH / 2 : max(size.height / 2, min(mapH - size.height / 2, py + 40))
-            cam.position = CGPoint(x: cx, y: cy)
+            camBase = CGPoint(x: cx, y: cy); cam.position = CGPoint(x: cx, y: cy - quakeShift)   // v4.151: the quake shifts the view up (see stepQuake)
         }
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1
