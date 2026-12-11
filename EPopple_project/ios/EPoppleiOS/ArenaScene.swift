@@ -1017,7 +1017,10 @@ final class ArenaScene: SKScene {
 
     /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
-    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 450, 330, 150, 340), "MAPOCK": ("Ocking2", 323, 169, 165, 169)]   // v4.140: MAPOCK spawns were wrong (boss 350,220 / player 60,320) — exe initViewPlayerBossOck spawns the player at (165,169) and the OckStageControl ctor puts the boss at (323,169). The wrong spawns left every player-speaking line's tail pointing at empty space (tail-tip gap 165-167 vs 44-55 in DOS) and opened the fight 307 apart instead of 158.
+    /// v4.141: all four player starts were guesses and all were wrong — exe initViewPlayerBoss1/2/4/Ock spawn the player at
+    /// (94,284)/(31,374)/(241,288)/(165,169); MAPBOSS4's boss was also wrong (450,330 -> 378,319, initBoss4Stage writes
+    /// [this+0]=0x17a, [this+4]=0x13f to the MegatronBoss object, HP 600 at +0x3a). MAPBOSS1/2 bosses were already right.
+    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 31, 374), "MAPBOSS1": ("Boss1", 340, 306, 94, 284), "MAPBOSS4": ("Megatron", 378, 319, 241, 288), "MAPOCK": ("Ocking2", 323, 169, 165, 169)]   // v4.140: MAPOCK spawns were wrong (boss 350,220 / player 60,320) — exe initViewPlayerBossOck spawns the player at (165,169) and the OckStageControl ctor puts the boss at (323,169). The wrong spawns left every player-speaking line's tail pointing at empty space (tail-tip gap 165-167 vs 44-55 in DOS) and opened the fight 307 apart instead of 158.
     private var bossClearTimer = 0
     /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
     /// does not re-fire onEnding every tick while the ending is showing (or after
@@ -1051,7 +1054,7 @@ final class ArenaScene: SKScene {
         if let g = Library.spawns(stage).first(where: { $0.cls == "StageGate" }) {
             return CGPoint(x: CGFloat(g.x) + 40, y: sceneY(CGFloat(g.y)))
         }
-        if stage == "MAPBOSS3" { return CGPoint(x: 45, y: sceneY(260)) }   // Boss 3 corridor: no gate, start at the left end
+        if stage == "MAPBOSS3" { return CGPoint(x: 94, y: sceneY(254)) }   // v4.141: was (45,260), guessed — exe initViewPlayerBoss3 spawns the player at (94,254) (initPosition, file 0x5ADE0). Boss 3 corridor: no gate, start at the left end
         return CGPoint(x: 120, y: sceneY(mapH - 100))
     }
 
