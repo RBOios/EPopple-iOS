@@ -112,6 +112,16 @@ struct SaveData: Codable, Equatable {
     /// 0/false so older saves decode (both events replay once).
     var map002KidStage: Int = 0
     var map002PlatDone: Bool = false
+    /// v4.195: MAP004 Control3 TelephoneCard chain: 0 = release pending
+    /// (exe DS:0x7b4d = Stage4SAVE+0x01, cleared file 0xEC799 when the
+    /// player crosses x > 1240), 1 = card out (DS:0x7b4e = +0x02), 2 =
+    /// picked (flagPtr cleared). map004PuzzleDone = Control5 letter
+    /// puzzle complete (DS:0x7b51 = Stage4SAVE+0x05 cleared, file
+    /// 0xED2F0; the SunkBlock pair then exists). Defaults 0/false so
+    /// older saves decode (card/puzzle replay once; a card already
+    /// picked pre-v4.195 can be picked one duplicate time).
+    var map004CardStage: Int = 0
+    var map004PuzzleDone: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {

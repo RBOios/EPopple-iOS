@@ -682,7 +682,8 @@ final class ArenaScene: SKScene {
             let active = isE3 ? speakerPasswordSolved : (quest == nil || pickedKeyDisks.contains(quest!.id))
             return Elev(x: j.x, y: j.y, lo: j.lo, hi: j.hi, period: max(1, j.period), h: j.lo, dir: 1, t: 0, frame: j.frame, base: j.base ?? j.y + j.hi, set: Self.backSetFor(stage), extra: isE3 ? 0 : (stage == "MAP007" || stage == "MAP001" ? 27 : 23), node: nil, actor: nil, active: active)
         }
-        sunks = Library.sunk(stage).map { j in Sunk(x: j.x, y: j.y, lo: j.lo, hi: j.hi, h: j.cur, frame: j.frame ?? (stage == "MAP007" ? 109 : 13), base: j.base ?? j.y + (stage == "MAP007" ? 306 : 302), set: Self.backSetFor(stage), node: nil) }
+        sunks = Library.sunk(stage).filter { !(stage == "MAP004" && !map004PuzzleDone && $0.y == 1656 && ($0.x == 368 || $0.x == 440)) }   // v4.195: Control5 creates this pair only when the letter puzzle completes (DS:0x7b51)
+            .map { j in Sunk(x: j.x, y: j.y, lo: j.lo, hi: j.hi, h: j.cur, frame: j.frame ?? (stage == "MAP007" ? 109 : 13), base: j.base ?? j.y + (stage == "MAP007" ? 306 : 302), set: Self.backSetFor(stage), node: nil) }
         applyOverrides()
         mapW = CGFloat(f.w * 8); mapH = CGFloat(f.h * 8)
         buildElevSunkNodes()
@@ -1724,7 +1725,7 @@ final class ArenaScene: SKScene {
         guard inStage else { return }
         var cardSeen = false
         for sp in Library.spawns(stage) where Self.itemAnim[sp.cls] != nil || (sp.cls == "KeyDisk" && keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) != nil) {
-            if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true }   // event copies of the same card sit on top of it
+            if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true; if stage == "MAP004", map004CardStage != 1 { continue } }   // event copies of the same card sit on top of it; v4.195: Control3 releases it only after x > 1240, pickup clears the flag
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
             if sp.cls == "SpecialKey", stage == "MAP002", map002KidStage != 1 { continue }   // v4.194: the kid's key exists only after the Event1 dialog and until picked (exe DS:0x7b00/0x7b01 chain, Event2 collapsed)
             if sp.cls == "KeyDisk", stage == "MAP002", sp.x == 1965, sp.y == 854 { continue }   // v4.156: disk 59 is held by ControlKey1Stage2's KeyPlace (1965,860), released after the ambush — not a stage-start item
@@ -1764,7 +1765,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemTimeWatch1" { freezeTimer = 1000 }
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
-            else if it.cls == "TelephoneCard" { cards += 1 }
+            else if it.cls == "TelephoneCard" { cards += 1; if stage == "MAP004" { map004CardStage = 2; autoSave() } }   // v4.195: flagPtr DS:0x7b4e cleared, card never respawns
             else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared)
             else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
@@ -3096,6 +3097,341 @@ final class ArenaScene: SKScene {
         }
     }
 
+    // v4.195: MAP004 Control1~5Stage4 + ControlMist (all mechanics, no dialog).
+    // Exe evidence (file = symbols.json addr + 0x36600; createObjects4 file
+    // 0xE9C00): ControlMist (ctor file 0xF01B0, call file 0xE9C14),
+    // Control1Stage4 (ctor file 0xEC480, call file 0xE9C33) and
+    // Control2Stage4 (inline vtable 0xb4d50, file 0xE9C52) are created
+    // unconditionally; Control3Stage4 (inline vtable 0xb4d60, file
+    // 0xE9E81) only while DS:0x7b4d == 1 (Stage4SAVE+0x01, check file
+    // 0xE9E69), else the TelephoneCard is built directly while DS:0x7b4e
+    // == 1 (file 0xE9E98); Control4Stage4 (inline ctor file 0xEA93D:
+    // +0x0c = 0, +0x0d = +0x0e = 1, +0x0f = 6) unconditionally;
+    // Control5Stage4 (ctor file 0xECBA0, call file 0xEA554) only while
+    // DS:0x7b51 == 1 (Stage4SAVE+0x05, check file 0xEA53C), else the plain
+    // SunkBlock pair (368,1656)/(440,1656) is built (calls file
+    // 0xEA59F/0xEA5E5).
+    // Control1 (process file 0xEC530): one Gcpu per live player (ctor file
+    // 0xEB430; CPU period 250 / timer 160, FAN 260/160, respawn timer
+    // 240/255); each tick it sets Gcpu +0x8d (active) from the view row
+    // DS:0x5d76 in (1170, 1720). Gcpu (process file 0xEB4E0, show file
+    // 0xEB9B0, scanAttack file 0xEBA00): state 0 copies the player's
+    // x/y/z/facing, frame 23 (empty), unhittable (+0x35 = 4); when active,
+    // timer % period == 0 and the player is grounded it materialises
+    // 30 px behind the player (state 1, frame 39+t, sound 0x41, 59
+    // ticks), then decides: player outside y+-30 / z-20..+50 -> state 5
+    // (frame 98-t, dematerialise, timer = period-2); player more than
+    // 90 px away in x -> state 3 (run 4 px/tick, frame t%23) into state 4
+    // (dash, frame 137+t, scanAttack(12) at t 5..13, 52 ticks); else
+    // state 2 (jump, ActGCPUJUMPZ DS:0x558c = the player jump table,
+    // scanAttack(8) while falling, 31 ticks). A landed hit resets the
+    // timer to 1. Leaving the active view band forces state 5.
+    // setAttacked (file 0xEBF70) always returns 0 — normal attacks cannot
+    // hurt the ghost; only setThunderAttacked (file 0xEBF80) sends it to
+    // state 0x4b, and the port player has no thunder attack (v4.192), so
+    // the ghost is a pure periodic hazard here, as in 1P DOS without the
+    // thunder item. GCPUX frames are already in game2.pack (217 frames,
+    // HD in hd4); no pack change.
+    // Control2 (process file 0xEC640): death zone — while view x < 400
+    // and view row > 1850, a hittable player with z < 490 and x in
+    // [160,256) or [328,424) is set to state 0x37 with HP (+0x36) = 0.
+    // Control3 (process file 0xEC740): when the player crosses x > 1240
+    // it spawns the TelephoneCard at (1164,2226) (flagPtr DS:0x7b4e),
+    // plays sound 0x23, clears DS:0x7b4d and deletes. The card therefore
+    // appears only after the crossing and, once picked (flagPtr clear),
+    // never respawns.
+    // Control4 (process file 0xEC810): when view x > 420 and view row
+    // < 790 it spawns the wave (EnemyInfo 6..11): ControlTrans1
+    // (442,1355) delay 36 / (824,1240) delay 26, ControlStander1
+    // (557,1342) 46 / (578,1272) 26 / (406,1248) 56, ControlMotor
+    // (696,1304) 66 (delays = 15001 - ctor counter arg 14965/14975/
+    // 14955/14975/14945/14935). When the Motor (index 11) dies, two more
+    // Trans1 appear at the same spots; when the (578,1272) Stander1
+    // (index 9) dies, two Motors appear at (656,1324)/(406,1248); then
+    // the control deletes. Session-only (recreated per MAP004 load).
+    // Control5 (ctor file 0xECBA0, process file 0xECD70): three
+    // Stage2Switch floor switches (ctor file 0xB7390, process file
+    // 0xB7420, show file 0xB7540: BACKST4 sprite 8 at (203,1560)/
+    // (240,1601)/(168,1601), z 757; a grounded player in x-4..x+20,
+    // y..y+15 presses it: sound 0x35, floor cells drop to z-10, sprite
+    // hidden). Each press spawns an active Gcpu (periods 200/150/100;
+    // active while view row < 1100). When all three are pressed the
+    // letter puzzle arms (+0x89 = 1): eight pads in a ring (x table
+    // +0x0c [200,264,288,264,200,136,112,136], y table +0x2c
+    // [1536,1552,1584,1616,1632,1616,1584,1552], floor z 767) must be
+    // stepped on in ring order starting anywhere (isInFirst file
+    // 0xEDA10, then isIn file 0xEDB50 for the next pad); each correct
+    // pad places a LetterStage4 (show file 0xEDCC0, BACKST4 sprite
+    // 16+count) + EffectItem + sound 0x27. Dropping below z 767 resets
+    // the sequence (+0x89 = 1, letters killed). The eighth pad creates
+    // the SunkBlock pair (368,1656)/(440,1656), clears DS:0x7b51 and
+    // runs a palette fade (+0x8a states, VGA DAC writes — not ported).
+    // ControlMist (ctor file 0xF01B0, process file 0xF0310): six Mist
+    // particles (ctor file 0xF06A0, process file 0xF0750, show file
+    // 0xF0810 via showBackFrameMist file 0x3C260) at view offsets,
+    // BACKST4 frames 124..126, drifting +-0.12..0.53 px/tick, dying
+    // outside view x-150..x+470 / row-100..row+300; the control tops
+    // the count back up (cap 5 in 1P, MultiScroll == 1 raises it to 9).
+    // Port deviations: the exe view row DS:0x5d76 is screen-row space
+    // (map y - z + 302); the port approximates it from the camera top
+    // row minus the player's z + 302. Mist alpha is a flat 0.45
+    // (putFrameSpriteMist blending not decoded) and the top-up cadence
+    // is simplified to one per 40 ticks below the cap. The Gcpu dash
+    // step uses a flat 5 px/tick (exe reads frame-record byte +5) and
+    // scanAttack is a box test. Heights-OFF: pad/switch/death-zone z
+    // checks read the baked floor height instead of the player's z.
+    private var map004CardStage = 0    // persisted: 0 Control3 pending, 1 card out, 2 picked
+    private var map004PuzzleDone = false   // persisted: DS:0x7b51 clear (SunkBlock pair exists)
+    private struct Ghost { var node: ActorNode; var state = 0; var t = 0; var timer = 0; var period = 250
+        var x: CGFloat = 0; var my: CGFloat = 0; var z: CGFloat = 0; var groundZ: CGFloat = 0
+        var facingLeft = false; var hit = false; var hold = 0; var puzzle = false }
+    private var ghosts: [Ghost] = []
+    private struct MistP { var node: ActorNode; var x: CGFloat; var my: CGFloat; var vx: CGFloat }
+    private var mists: [MistP] = []
+    private var mistT = 0
+    private var wave4Phase = -1   // -1 off, 0 armed, 1 fighting, 2 done (session)
+    private var wave4TransDone = false, wave4MotorDone = false
+    private var switchPressed = [false, false, false]
+    private var switchNodes: [ActorNode] = []
+    private var letterNodes: [ActorNode] = []
+    private var letterCount = 0, letterNext = -1
+    private static let switchSpots: [(CGFloat, CGFloat)] = [(203, 1560), (240, 1601), (168, 1601)]
+    private static let letterCells: [(CGFloat, CGFloat)] = [(200, 1536), (264, 1552), (288, 1584), (264, 1616), (200, 1632), (136, 1616), (112, 1584), (136, 1552)]
+
+    /// (Re)create the MAP004 control actors on stage entry (reset()).
+    private func buildMap004Actors() {
+        for g in ghosts { g.node.removeFromParent() }; ghosts = []
+        for m in mists { m.node.removeFromParent() }; mists = []; mistT = 0
+        for n in switchNodes { n.removeFromParent() }; switchNodes = []
+        for n in letterNodes { n.removeFromParent() }; letterNodes = []
+        switchPressed = [false, false, false]; letterCount = 0; letterNext = -1
+        wave4Phase = stage == "MAP004" ? 0 : -1; wave4TransDone = false; wave4MotorDone = false
+        guard stage == "MAP004" else { return }
+        let node = ActorNode(set: "GCPUX"); node.show(23); addChild(node)
+        ghosts.append(Ghost(node: node, timer: 160, period: 250))
+        let viewX = camBase.x - size.width / 2, viewTop = sceneY(camBase.y + size.height / 2)
+        for (dx, dy) in [(-30, 50), (160, 150), (0, 180), (100, 200), (40, 0), (180, 20)] as [(CGFloat, CGFloat)] {
+            spawnMist(x: viewX + dx, my: viewTop + dy)
+        }
+        if !map004PuzzleDone {
+            for (sx, sy) in Self.switchSpots {
+                let n = ActorNode(set: "BACKST4"); n.showSprite(8)
+                n.position = CGPoint(x: sx - 8, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
+                addChild(n); switchNodes.append(n)
+            }
+        }
+        GameLog.log("MAP004 controls armed cardStage=\(map004CardStage) puzzleDone=\(map004PuzzleDone)")
+    }
+
+    private func spawnMist(x: CGFloat, my: CGFloat) {
+        let n = ActorNode(set: "BACKST4")
+        n.show(124 + Int.random(in: 0..<3, using: &rng))
+        n.alpha = 0.45; n.zPosition = 3000
+        let mag = CGFloat(30 + 30 * Int.random(in: 0..<4, using: &rng) + Int.random(in: 0..<16, using: &rng)) / 256
+        let vx = Int.random(in: 0..<4, using: &rng) == 0 ? -mag : mag   // exe: 1-in-4 negative (rand & 3 == 0)
+        n.position = CGPoint(x: x, y: sceneY(my))
+        addChild(n); mists.append(MistP(node: n, x: x, my: my + CGFloat(Int.random(in: -15...15, using: &rng)), vx: vx))
+    }
+
+    private func stepMap004Controls() {
+        guard stage == "MAP004" else { return }
+        let viewX = camBase.x - size.width / 2
+        let viewTop = sceneY(camBase.y + size.height / 2)
+        let playerZ = heights ? zAbs : CGFloat(floorH(px, py))
+        let viewRow = viewTop - playerZ + 302   // exe DS:0x5d76 screen-row space (approximation)
+        let pmy = sceneY(py)
+        let grounded = jumpT < 0 && fallT < 0 && dropT < 0
+        // ControlMist top-up + drift.
+        mistT += 1
+        if mists.count < 5, mistT % 40 == 0 {
+            let spots: [(CGFloat, CGFloat)] = [(-90, 50), (400, 150), (140, -40), (250, 220), (-60, 180), (320, 20)]
+            let s = spots[(mistT / 40) % spots.count]
+            spawnMist(x: viewX + s.0, my: viewTop + s.1)
+        }
+        for i in mists.indices.reversed() {
+            mists[i].x += mists[i].vx
+            let m = mists[i]
+            if m.x < viewX - 150 || m.x > viewX + 470 || m.my < viewTop - 100 || m.my > viewTop + 300 {
+                m.node.removeFromParent(); mists.remove(at: i)
+            } else { m.node.position = CGPoint(x: m.x, y: sceneY(m.my)) }
+        }
+        // Gcpu ghosts (Control1 + Control5 switch ghosts).
+        for i in ghosts.indices {
+            let active = ghosts[i].puzzle ? viewRow < 1100 : (viewRow > 1170 && viewRow < 1720)
+            stepGhost(i, active: active, grounded: grounded, pmy: pmy, playerZ: playerZ, viewX: viewX)
+        }
+        guard !locked else { return }   // death zone/card/wave/puzzle wait out cutscenes (mist + ghosts above keep running, as in the exe control list)
+        // Control2 death zone.
+        if viewX < 400, viewRow > 1850, !playerDead, invuln == 0, godTimer == 0, dropT < 0,
+           playerZ < 490, (px >= 160 && px < 256) || (px >= 328 && px < 424) {
+            pHP = 0; pstate = .dead; invuln = 0
+            Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell")
+            GameLog.log("DEAD cause=control2 pos=(\\(Int(px)),\\(Int(pmy))) z=\\(Int(playerZ)) stage=MAP004")
+        }
+        // Control3 TelephoneCard release.
+        if map004CardStage == 0, px > 1240, !playerDead {
+            map004CardStage = 1; Sfx.playSound(0x23); rebuildItems(); autoSave()
+            GameLog.log("CARD released pos=(1164,2226) stage=MAP004")
+            onStatus?("A TelephoneCard appeared")
+        }
+        // Control4 wave.
+        if wave4Phase == 0, viewX > 420, viewRow < 790, !playerDead {
+            wave4Phase = 1
+            pending.append((36, "Trans1", 442, sceneY(1355), nil, nil, 0, 15, 0, 0, false))
+            pending.append((26, "Trans1", 824, sceneY(1240), nil, nil, 0, 15, 0, 0, false))
+            pending.append((46, "Stander1", 557, sceneY(1342), [32, 54], nil, 0, 15, 0, 0, false))
+            pending.append((26, "Stander1", 578, sceneY(1272), [48, 96], nil, 0, 14, 0, 0, false))
+            pending.append((56, "Stander1", 406, sceneY(1248), [20, 40], nil, 0, 15, 0, 0, false))
+            pending.append((66, "Motor", 696, sceneY(1304), nil, nil, 0, 13, 0, 0, false))
+            GameLog.log("WAVE4 spawn stage=MAP004")
+        } else if wave4Phase == 1 {
+            if !wave4TransDone, !pending.contains(where: { $0.tag == 13 }), !enemies.contains(where: { $0.tag == 13 && !$0.dead }) {
+                wave4TransDone = true
+                pending.append((26, "Trans1", 442, sceneY(1355), nil, nil, 0, 15, 0, 0, false))
+                pending.append((26, "Trans1", 824, sceneY(1240), nil, nil, 0, 15, 0, 0, false))
+                GameLog.log("WAVE4 motor dead, Trans1 pair stage=MAP004")
+            }
+            if !wave4MotorDone, !pending.contains(where: { $0.tag == 14 }), !enemies.contains(where: { $0.tag == 14 && !$0.dead }) {
+                wave4MotorDone = true
+                pending.append((26, "Motor", 656, sceneY(1324), nil, nil, 0, 15, 0, 0, false))
+                pending.append((26, "Motor", 406, sceneY(1248), nil, nil, 0, 15, 0, 0, false))
+                GameLog.log("WAVE4 stander dead, Motor pair stage=MAP004")
+            }
+            if wave4TransDone && wave4MotorDone { wave4Phase = 2; GameLog.log("WAVE4 done stage=MAP004") }
+        }
+        // Control5 switches + letter pads.
+        if !map004PuzzleDone {
+            for i in Self.switchSpots.indices where !switchPressed[i] {
+                let (sx, sy) = Self.switchSpots[i]
+                guard grounded, !playerDead, px >= sx - 4, px <= sx + 20, pmy >= sy, pmy <= sy + 15 else { continue }
+                switchPressed[i] = true
+                if i < switchNodes.count { switchNodes[i].isHidden = true }
+                Sfx.playSound(0x35)
+                let node = ActorNode(set: "GCPUX"); node.show(23); addChild(node)
+                let period = [200, 150, 100][i]
+                ghosts.append(Ghost(node: node, timer: period, period: period, puzzle: true))
+                GameLog.log("SWITCH4 pressed idx=\\(i) ghostPeriod=\\(period) stage=MAP004")
+                if switchPressed.allSatisfy({ $0 }) { onStatus?("The letter pads are awake") }
+            }
+            if switchPressed.allSatisfy({ $0 }) { stepLetterPads(grounded: grounded, pmy: pmy) }
+        }
+    }
+
+    private func stepLetterPads(grounded: Bool, pmy: CGFloat) {
+        guard grounded, !playerDead else { return }
+        let fh = floorH(px, py)
+        let onPad = Self.letterCells.firstIndex { px >= $0.0 && px < $0.0 + 24 && pmy >= $0.1 && pmy < $0.1 + 16 }
+        if letterCount > 0, letterCount < 8, onPad == nil, fh < 760 {
+            for n in letterNodes { n.removeFromParent() }; letterNodes = []
+            letterCount = 0; letterNext = -1
+            GameLog.log("LETTER4 reset floorH=\\(fh) stage=MAP004")
+            return
+        }
+        guard fh == 767, let cell = onPad else { return }
+        if letterCount == 0 || cell == letterNext {
+            let (cx, cy) = Self.letterCells[cell]
+            let n = ActorNode(set: "BACKST4"); n.showSprite(16 + letterCount)
+            n.position = CGPoint(x: cx + 9, y: sceneY(cy)); n.zPosition = 2000 - sceneY(cy)
+            addChild(n); letterNodes.append(n)
+            Sfx.playSound(0x27)
+            letterCount += 1; letterNext = (cell + 1) % 8
+            GameLog.log("LETTER4 pad=\\(cell) count=\\(letterCount) stage=MAP004")
+            if letterCount == 8 {
+                map004PuzzleDone = true
+                Sfx.playSound(0x23); Sfx.playSound(0x23)
+                for (sx, base) in [(368, 1958), (440, 1958)] where !sunks.contains(where: { $0.x == sx && $0.y == 1656 }) {
+                    var s = Sunk(x: sx, y: 1656, lo: 690, hi: 747, h: 690, frame: 13, base: base, set: "BACKST4", node: nil)
+                    if let (tex, size) = Library.partTexture(set: "BACKST4", index: 13) {
+                        let sn = SKSpriteNode(texture: tex, size: size); sn.anchorPoint = CGPoint(x: 0, y: 1)
+                        sn.zPosition = 2000 - 1656; addChild(sn); s.node = sn
+                    }
+                    sunks.append(s)
+                }
+                applyOverrides(); layoutSunk(); autoSave()
+                onStatus?("SunkBlocks appeared")
+                GameLog.log("LETTER4 complete, SunkBlock pair stage=MAP004")
+            }
+        }
+    }
+
+    private func stepGhost(_ i: Int, active: Bool, grounded: Bool, pmy: CGFloat, playerZ: CGFloat, viewX: CGFloat) {
+        ghosts[i].timer += 1
+        if ghosts[i].hold > 0 { ghosts[i].hold -= 1; drawGhost(i); return }
+        if !active, ghosts[i].state != 0, ghosts[i].state != 5 { ghosts[i].state = 5; ghosts[i].t = 0 }
+        switch ghosts[i].state {
+        case 0:
+            ghosts[i].x = px; ghosts[i].my = pmy; ghosts[i].z = playerZ; ghosts[i].groundZ = playerZ
+            ghosts[i].facingLeft = player.facingLeft
+            if active, ghosts[i].timer > 0, ghosts[i].timer % ghosts[i].period == 0, grounded, !playerDead {
+                ghosts[i].x += ghosts[i].facingLeft ? 30 : -30
+                ghosts[i].state = 1; ghosts[i].t = 0; ghosts[i].hit = false
+                Sfx.playSound(0x41)
+                GameLog.log("GHOST materialise puzzle=\\(ghosts[i].puzzle) period=\\(ghosts[i].period) pos=(\\(Int(ghosts[i].x)),\\(Int(pmy))) stage=MAP004")
+            }
+        case 1:
+            ghosts[i].t += 1
+            if ghosts[i].t > 58 {
+                if abs(pmy - ghosts[i].my) > 30 || playerZ < ghosts[i].z - 20 || playerZ > ghosts[i].z + 50 {
+                    ghosts[i].state = 5; ghosts[i].t = 0; ghosts[i].timer = ghosts[i].period - 2
+                } else if px < ghosts[i].x - 90 {
+                    ghosts[i].state = 3; ghosts[i].t = 0; ghosts[i].facingLeft = true
+                } else if px > ghosts[i].x + 90 {
+                    ghosts[i].state = 3; ghosts[i].t = 0; ghosts[i].facingLeft = false
+                } else {
+                    ghosts[i].state = 2; ghosts[i].t = 0
+                }
+            }
+        case 2:
+            let t = ghosts[i].t
+            if t < Self.jumpDZ.count { ghosts[i].z += Self.jumpDZ[t] }
+            if t < Self.jumpDZ.count, Self.jumpDZ[t] < 0 { ghostScan(i, dmg: 8, pmy: pmy) }
+            ghosts[i].t += 1
+            if ghosts[i].t > 30 { ghosts[i].state = 0; if ghosts[i].hit { ghosts[i].timer = 1 } }
+        case 3:
+            ghosts[i].x += ghosts[i].facingLeft ? -4 : 4
+            ghosts[i].t += 1
+            if ghosts[i].x < viewX - 20 || ghosts[i].x > viewX + size.width + 20 {
+                ghosts[i].state = 0
+            } else if ghosts[i].facingLeft ? (ghosts[i].x - 54 < px) : (ghosts[i].x + 54 > px) {
+                ghosts[i].state = 4; ghosts[i].t = 0
+            }
+        case 4:
+            ghosts[i].x += ghosts[i].facingLeft ? -5 : 5
+            if ghosts[i].t >= 5, ghosts[i].t <= 13 { ghostScan(i, dmg: 12, pmy: pmy) }
+            ghosts[i].t += 1
+            if ghosts[i].t > 51 { ghosts[i].state = 0; if ghosts[i].hit { ghosts[i].timer = 1 } }
+        default:   // 5 dematerialise
+            ghosts[i].t += 1
+            if ghosts[i].t > 58 { ghosts[i].state = 0 }
+        }
+        drawGhost(i)
+    }
+
+    private func ghostScan(_ i: Int, dmg: Int, pmy: CGFloat) {
+        guard !ghosts[i].hit, !playerDead, invuln == 0, godTimer == 0,
+              abs(ghosts[i].x - px) < 36, abs(ghosts[i].my - pmy) < 16 else { return }
+        ghosts[i].hit = true; ghosts[i].hold = dmg == 8 ? 4 : 8
+        hurtPlayer(dmg)
+        GameLog.log("GHOST hit dmg=\\(dmg) stage=MAP004")
+    }
+
+    private func drawGhost(_ i: Int) {
+        let g = ghosts[i]
+        let frame: Int
+        switch g.state {
+        case 1: frame = 39 + min(g.t, 58)
+        case 2: frame = g.t < 10 ? 24 : min(15 + g.t, 37)
+        case 3: frame = g.t % 23
+        case 4: frame = 137 + min(g.t, 51)
+        case 5: frame = 98 - min(g.t, 58)
+        default: frame = 23
+        }
+        g.node.facingLeft = g.facingLeft
+        g.node.show(frame)
+        g.node.position = CGPoint(x: g.x, y: sceneY(g.my) + (g.z - g.groundZ))
+        g.node.zPosition = 2000 - sceneY(g.my)
+    }
+
     // v4.193: MAP000 ControlEvent3 + ControlEvent4 dialog cutscenes.
     // Exe evidence (file = symbols.json addr + 0x36600):
     // ControlEvent3: createObjects0 (file 0x514B0) creates it with
@@ -3953,6 +4289,7 @@ final class ArenaScene: SKScene {
             if !map000Ev4Done && map000CondenserDone { spawnE1Motor() }   // ctor state 1: motor already out
         } else { buildCondenser() }   // clears the nodes off MAP000
         buildMap002Actors()   // v4.194: kid/platform/bridge nodes (clears them off MAP002)
+        buildMap004Actors()   // v4.195: ghost/mist/switch nodes (clears them off MAP004)
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
         redAlertNode?.removeFromParent(); redAlertNode = nil
@@ -4039,7 +4376,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -4067,6 +4404,7 @@ final class ArenaScene: SKScene {
         map004HQStage = s.map004HQStage   // v4.191: before buildStage — HQ/statue/plain spawn gating reads it
         map000Ev3Stage = s.map000Event3Stage; map000Ev4Done = s.map000Event4Done; map000CondenserDone = s.map000CondenserDone   // v4.193: before buildStage — Event3/4 arming reads them
         map002KidStage = s.map002KidStage; map002PlatDone = s.map002PlatDone   // v4.194: before buildStage — kid/platform arming + key gating read them
+        map004CardStage = s.map004CardStage; map004PuzzleDone = s.map004PuzzleDone   // v4.195: before buildStage — card gating + SunkBlock pair read them
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -4098,6 +4436,7 @@ final class ArenaScene: SKScene {
         map004HQStage = 0   // v4.191
         map000Ev3Stage = 0; map000Ev4Done = false; map000CondenserDone = false   // v4.193
         map002KidStage = 0; map002PlatDone = false   // v4.194
+        map004CardStage = 0; map004PuzzleDone = false   // v4.195
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -4926,6 +5265,7 @@ final class ArenaScene: SKScene {
         if stepArena() { refreshPlayer(); return }   // v4.190: MAP002 electric-wall arena cutscene phases freeze the world (walk/pan/dialog)
         if stepMap002Events() { refreshPlayer(); return }   // v4.194: MAP002 kid cutscene freezes; platform/bridge run alongside
         stepCaveCollapse()   // v4.192: ControlCaveStage4 is a control-list actor — it runs even while the MAP004 HQ cutscene freezes the world
+        stepMap004Controls()   // v4.195: Control1~5 + ControlMist run alongside (control-list actors, no freeze)
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
