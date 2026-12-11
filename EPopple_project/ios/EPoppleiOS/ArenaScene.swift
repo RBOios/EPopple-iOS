@@ -812,7 +812,7 @@ final class ArenaScene: SKScene {
     // MARK: gems (exe: processItemCreate 0x4e920, Gem 0x4f670/0x4f770, level-up check in Player::process 0x5e2fd)
     /// Gem value of each enemy (ctor field +0x53). Unknown arena kinds use 2 (guess); Trans1 varies by variant (guess 3).
     private static let gemValue: [String: Int] = ["Disc1": 1, "Bolt1": 2, "Condens": 2, "Tracer1": 2, "WalkBomb": 2, "Monitor": 3, "Roach": 3, "Snow": 3,
-        "Key2": 4, "Nut1": 4, "Piano": 5, "Motor": 6, "Mouse": 7, "Chip1": 8, "Chip2": 8, "Enter": 8, "Trans1": 3, "MotorBoss": 7]   // v4.171: MotorBoss ctor +0x7b = 7 (file 0xE3E8F)
+        "Key2": 4, "Nut1": 4, "Piano": 5, "Motor": 6, "Mouse": 7, "Chip1": 8, "Chip2": 8, "Enter": 8, "Trans1": 3, "MotorBoss": 7, "Megatron": 7]   // v4.173: MegatronBoss ctor +0x7b = 7 (file 0x121B6F)   // v4.171: MotorBoss ctor +0x7b = 7 (file 0xE3E8F)
     /// Gems needed per level (initLevel +0x84): Lv1 50, Lv2 130, Lv3 280, Lv4 500; Lv5/Sp 100000 (never).
     private static let gemNeed: [String: Int] = ["1": 50, "2": 130, "3": 280, "4": 500, "5": 100000, "Sp": 100000]
     private static let gemOffsets: [(Int, Int)] = [(-5, 4), (3, 5), (-3, -4), (5, 3), (-2, -1), (2, 1), (1, -5), (-1, 3)]
@@ -1322,7 +1322,7 @@ final class ArenaScene: SKScene {
             r.t += 1; r.x += r.dir * 6
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
             var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
-            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
+            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
                 let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
@@ -1335,6 +1335,8 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
                 if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: r.dir < 0) }
                 if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
+                if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
+            if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
                 if motorSnd == nil && bossSnd == nil { enemies[i].stun = 14 } else if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd!) }
                 enemies[i].node.flash()
                 if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
@@ -1785,6 +1787,12 @@ final class ArenaScene: SKScene {
                 enemies[enemies.count - 1].fr = 10; node.facingLeft = false; node.show(10)
                 if let f = floorMap { let h = f.z(Int(b.x), Int(b.y)); enemies[enemies.count - 1].bZ = f.isReal(h) ? CGFloat(h) : 345 }
             }
+            if b.kind == "Megatron" {
+                // v4.173: MegatronBoss ctor (file 0x121A70): state 2, frame 10,
+                // facing left, HP 600, gems 7.
+                enemies[enemies.count - 1].bState = 2; enemies[enemies.count - 1].bTick = 0
+                enemies[enemies.count - 1].fr = 10; node.facingLeft = true; node.show(10)
+            }
             if b.kind == "Boss1" {
                 // v4.167: BossStage1Control ctor (file 0xAB060) overrides the Boss1 ctor state
                 // 0x21 with 0x17 (file 0xAB0F2): the boss stands in the 0x17 pose (frame
@@ -1928,7 +1936,7 @@ final class ArenaScene: SKScene {
     private func blast(x: CGFloat, y: CGFloat, kind: Int) -> Bool {
         let (dmg, rx, ry, type): (Int, CGFloat, CGFloat, Int) = kind == 0 ? (16, 40, 20, 0x4c) : (12, 20, 10, 0x4d)
         var any = false
-        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) {
+        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) {
             guard abs(enemies[i].x - x) < rx, abs(enemies[i].y - y) < ry else { continue }
             any = true
             var st = enemies[i].state
@@ -1942,6 +1950,8 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
+                if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
+            if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if motorSnd == nil && bossSnd == nil { enemies[i].stun = 10 }
             if let s = motorSnd { Sfx.play(s) }
             if let bs = bossSnd { Sfx.playSound(bs) }
@@ -2970,6 +2980,48 @@ final class ArenaScene: SKScene {
         return 6
     }
 
+    /// v4.173: MegatronBoss unhittable (+0x35 = 4) in transition state 9, the
+    /// 104/105 attacks and death state 118.
+    private func megatronUnhittable(_ e: Enemy) -> Bool {
+        e.kind == "Megatron" && [9, 104, 105, 118].contains(e.bState)
+    }
+
+    /// v4.173: MegatronBoss::setAttacked (file 0x1272D0) reaction choice. Combat.hit
+    /// already applied the damage (guard 1/7 -> 1, HP>400 /3, >350 /2, >300 /2 with
+    /// the one-time crossing transition, else full). Reactions: HP>400 state 6,
+    /// >350 state 7, >300 state 8, crossing below 300 first time state 9
+    /// (unhittable), HP<=300 by attack type (rocket 0x4f, bomb/mine 0x4a, catch
+    /// 0x30 -> 0x36/37, jump/run by damage tiers 0x32/33, 0x34/35, 0x36/37, melee
+    /// 0x32/33); same-facing hits flip the boss. Sounds: 45 above 300 HP, else
+    /// 4/6 by tier. The guard state 0x1d cannot be told apart from a phase
+    /// reaction here, so guard hits play the phase reaction (documented).
+    private func megatronHitReaction(_ i: Int, attackType: Int, dmg: Int, attackerFacingLeft: Bool) -> Int {
+        enemies[i].stun = 0; enemies[i].bTick = 0; enemies[i].bHitCount += 1
+        let same = attackerFacingLeft == enemies[i].node.facingLeft
+        if same { enemies[i].node.facingLeft.toggle() }
+        let hp = enemies[i].state.hp
+        if hp <= 0 { enemies[i].bState = 118; return 6 }
+        if hp > 400 { enemies[i].bState = 6; return 45 }
+        if hp > 350 { enemies[i].bState = 7; return 45 }
+        if hp > 300 { enemies[i].bState = 8; return 45 }
+        if enemies[i].state.megatronTransitionDone && !enemies[i].bTransformed {
+            enemies[i].bTransformed = true; enemies[i].bState = 9
+            GameLog.log("BOSS4 transition state 9 hp=\(hp)")
+            return 45
+        }
+        switch attackType {
+        case 0x4f: enemies[i].bState = 0x4f; return 6
+        case 0x4c, 0x4d: enemies[i].bState = 0x4a; return 4
+        case 0x30: enemies[i].bState = same ? 0x37 : 0x36; enemies[i].mHold = 15; return 6
+        case 0x28...0x2b:
+            if dmg < 10 { enemies[i].bState = same ? 0x33 : 0x32; enemies[i].mHold = 5; return 4 }
+            if dmg < 15 { enemies[i].bState = same ? 0x35 : 0x34; enemies[i].mHold = 15; return 6 }
+            enemies[i].bState = same ? 0x37 : 0x36; enemies[i].mHold = 15; return 6
+        default:
+            enemies[i].bState = same ? 0x33 : 0x32; enemies[i].mHold = 5; return 4
+        }
+    }
+
     /// v4.163: Boss1::setAttacked (file 0xA9790) pending-state choice. Attack type 0x32 (melee
     /// Attack1-3) and 0x4E (rocket) -> reaction 0x32/0x33; 0x4C/0x4D (bomb/mine) -> 0x36/0x37
     /// (attack #3); otherwise by damage: < 4 -> 0x32/0x33 with a 6-tick hold, 4...6 -> 0x34/0x35
@@ -3005,7 +3057,7 @@ final class ArenaScene: SKScene {
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
-        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
+        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -3029,6 +3081,7 @@ final class ArenaScene: SKScene {
             if e.kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if e.kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }   // v4.171: also on the killing hit (death state)
             if e.kind == "Cooler" { bossSnd = coolerHitReaction(i) }   // v4.172
+            if e.kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }   // v4.173
             if motorSnd == nil && bossSnd == nil {
                 enemies[i].stun = 10
                 enemies[i].x += player.facingLeft ? -6 : 6
@@ -3040,7 +3093,7 @@ final class ArenaScene: SKScene {
                 hurtPlayer(0)
             }
             e.node.flash()
-            if st.hp > 0 || e.kind == "MotorBoss" || e.kind == "Cooler" { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
+            if st.hp > 0 || e.kind == "MotorBoss" || e.kind == "Cooler" || e.kind == "Megatron" { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
             if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
         }
     }
@@ -3385,6 +3438,7 @@ final class ArenaScene: SKScene {
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
             if enemies[i].kind == "MotorBoss" { stepMotorBoss(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Megatron" { stepMegatron(i, dx: dx, dy: dy); continue }   // v4.173
             if enemies[i].kind == "Ocking2" {
                 if enemies[i].bs == 1 { stepOckVolley(i) } else { stepOck(i, dx: dx, dy: dy) }
                 enemies[i].node.facingLeft = dx < 0
@@ -3727,6 +3781,12 @@ final class ArenaScene: SKScene {
             // sounds, then the node is removed. No gem drop in the exe.
             score += 1
             GameLog.log("BOSS3 cooler destroyed pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
+            return
+        }
+        if enemies[i].kind == "Megatron" {
+            // v4.173: death state 118 (0x76) in stepMegatron; gems 7, then removal.
+            score += 1
+            GameLog.log("BOSS4 hp<=0 death state 118")
             return
         }
         if enemies[i].kind == "Motor" { startMotorDeath(i); return }
@@ -4412,6 +4472,118 @@ final class ArenaScene: SKScene {
                 } else { boss1Idle(i) }
             } else { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
         }
+    }
+
+    /// MegatronBoss (v4.173): ctor file 0x121A70 (state 2, frame 10, facing left,
+    /// HP 600, gems 7, home (246,357)); process file 0x121E30 (jump table file
+    /// 0x121C4C, states 1..121); setAttacked file 0x1272D0; scanAttack/scanAttack2
+    /// files 0x126830/0x126B70. Idle state 1: frame 400+t%98, decision every 25
+    /// ticks (file 0x121EDE): rand%100 -> state 28; |dy|<10 and 10<|dx|<70 ->
+    /// rand%3 state 101, rand%5 state 105, rand%3 state 25; 70<|dx|<110 ->
+    /// rand%3 state 101, rand%3 state 104, rand%3 state 28, rand%5 state 105,
+    /// rand%3 state 25; otherwise rand%70 gate -> rand%50 state 30 (walk),
+    /// rand%7 state 2, rand%7 state 4, rand%7 state 5, rand%4 state 10.
+    /// Attacks: 101 frame 1272+t (scan 6 at 1278..1285), 102 frame 1291+t
+    /// (6 at 1304..1309), 103 frame 1316+t (12 at 1333..1338), 25 frame 1565+t
+    /// (9 at 1569..1590), 28 frame 2870+t, 29 frame 2905+t (10 at 2913..2930),
+    /// 104 frame 2800+t unhittable, 105 frame 2739+t unhittable. Reactions
+    /// 6/7/8 frames 847/891/935+t; transition 9 frame 3068+t unhittable; death
+    /// 118. Deviations: dash/throw/thunder states (20/21/50s/70s/106..121) and
+    /// ControlBoss4Event1/2 dialogue are approximated by walk/attack states;
+    /// scan boxes approximated (|dx|<70, |dy|<14); guard reaction not distinct.
+    private func stepMegatron(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        if enemies[i].mHold > 0 { enemies[i].mHold -= 1 }
+        let t = enemies[i].bTick
+        func setState(_ s: Int) { enemies[i].bState = s; enemies[i].bTick = 0 }
+        func scan(_ dmg: Int) {
+            if abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(dmg) }
+        }
+        func walk(_ speed: CGFloat) {
+            enemies[i].node.facingLeft = dx < 0
+            let nx = enemies[i].x + (abs(dx) > 20 ? (dx > 0 ? speed : -speed) : 0)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            let ny = enemies[i].y + (abs(dy) > 2 ? (dy > 0 ? 0.5 : -0.5) : 0)
+            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+        }
+        switch enemies[i].bState {
+        case 1:
+            enemies[i].fr = 400 + t % 98
+            enemies[i].node.facingLeft = dx < 0
+            if t > 0 && t % 25 == 0 {
+                if Int.random(in: 0..<100, using: &rng) == 0 { setState(28) }
+                else if abs(dy) < 10 && abs(dx) > 10 && abs(dx) < 70 {
+                    if Int.random(in: 0..<3, using: &rng) == 0 { setState(101) }
+                    else if Int.random(in: 0..<5, using: &rng) == 0 { setState(105) }
+                    else if Int.random(in: 0..<3, using: &rng) == 0 { setState(25) }
+                } else if abs(dx) > 70 && abs(dx) < 110 {
+                    if Int.random(in: 0..<3, using: &rng) == 0 { setState(101) }
+                    else if Int.random(in: 0..<3, using: &rng) == 0 { setState(104) }
+                    else if Int.random(in: 0..<3, using: &rng) == 0 { setState(28) }
+                    else if Int.random(in: 0..<5, using: &rng) == 0 { setState(105) }
+                    else if Int.random(in: 0..<3, using: &rng) == 0 { setState(25) }
+                } else if Int.random(in: 0..<70, using: &rng) == 0 {
+                    if Int.random(in: 0..<50, using: &rng) == 0 { setState(30) }
+                    else if Int.random(in: 0..<7, using: &rng) == 0 { setState(2) }
+                    else if Int.random(in: 0..<7, using: &rng) == 0 { setState(4) }
+                    else if Int.random(in: 0..<7, using: &rng) == 0 { setState(5) }
+                    else if Int.random(in: 0..<4, using: &rng) == 0 { setState(10) }
+                }
+            }
+        case 2: enemies[i].fr = 499 + t % 41; walk(1); if t > 80 { setState(1) }
+        case 3: enemies[i].fr = 541 + t % 46; walk(1); if t > 90 { setState(1) }
+        case 4: enemies[i].fr = 588 + t % 46; walk(1); if t > 90 { setState(1) }
+        case 5: enemies[i].fr = 817 + t % 27; walk(1.5); if t > 60 { setState(1) }
+        case 30: enemies[i].fr = t % 24; walk(1); if t > 120 { setState(1) }
+        case 31: enemies[i].fr = 25 + t % 18; walk(1); if t > 60 { setState(1) }
+        case 10: enemies[i].fr = 1646 + t; if t > 40 { setState(1) }
+        case 101:
+            enemies[i].fr = 1272 + t; lunge(i, frame: 1272 + t)
+            if (1278...1285).contains(1272 + t) { scan(6) }
+            if t >= 18 { setState(102) }
+        case 102:
+            enemies[i].fr = 1291 + t; lunge(i, frame: 1291 + t)
+            if (1304...1309).contains(1291 + t) { scan(6) }
+            if t >= 24 { setState(103) }
+        case 103:
+            enemies[i].fr = 1316 + t; lunge(i, frame: 1316 + t)
+            if (1333...1338).contains(1316 + t) { scan(12) }
+            if t >= 29 { setState(1) }
+        case 25:
+            enemies[i].fr = 1565 + t; lunge(i, frame: 1565 + t)
+            if (1569...1590).contains(1565 + t) { scan(9) }
+            if t >= 37 { setState(1) }
+        case 28:
+            enemies[i].fr = 2870 + t; lunge(i, frame: 2870 + t)
+            if t >= 34 { setState(29) }
+        case 29:
+            enemies[i].fr = 2905 + t; lunge(i, frame: 2905 + t)
+            if (2913...2930).contains(2905 + t) { scan(10) }
+            if t >= 26 { setState(1) }
+        case 104:
+            enemies[i].fr = 2800 + t; lunge(i, frame: 2800 + t)
+            if (2810...2830).contains(2800 + t) { scan(10) }
+            if t >= 40 { setState(1) }
+        case 105:
+            enemies[i].fr = 2739 + t; lunge(i, frame: 2739 + t)
+            if (2750...2770).contains(2739 + t) { scan(10) }
+            if t >= 40 { setState(1) }
+        case 6: enemies[i].fr = 847 + t; if t > 30 { setState(1) }
+        case 7: enemies[i].fr = 891 + t; if t > 30 { setState(1) }
+        case 8: enemies[i].fr = 935 + t; if t > 30 { setState(1) }
+        case 9: enemies[i].fr = 3068 + t; if t > 60 { setState(1) }
+        case 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x4a, 0x4f:
+            enemies[i].fr = 847 + t; if t > 25 { setState(1) }
+        case 118:
+            enemies[i].fr = 1646 + min(t, 40)
+            if t == 1 { startQuake(2); Sfx.playSound(17) }
+            if t == 30 { spawnPang(x: enemies[i].x, y: enemies[i].y) }
+            if t == 60 { dropGems(i, force: true) }
+            if t > 90 { enemies[i].dead = true; enemies[i].dying = 0; enemies[i].node.removeFromParent() }
+        default:
+            setState(1)
+        }
+        enemies[i].bTick += 1
+        enemies[i].age += 1
     }
 
     /// Boss3 (v4.172): Boss3::process (file 0xE22D0), Cooler ctor/process/show/

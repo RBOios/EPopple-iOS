@@ -49,7 +49,7 @@ enum Combat {
             } else {
                 state.hp -= damage
             }
-        case "MegatronBoss":
+        case "MegatronBoss", "Megatron":   // v4.173: Arena kind is "Megatron"; the phase rules were never applied before
             if Int.random(in: 0..<7, using: &rng) == 0 { state.hp -= 1; break }
             let hp = state.hp
             if hp > 400 {
