@@ -234,7 +234,7 @@ final class ArenaScene: SKScene {
     private var bg: SKSpriteNode?
     private var floorMap: FloorMap?
     private var mapW: CGFloat = 480, mapH: CGFloat = 270
-    private var stageSpawns: [(cls: String, x: CGFloat, y: CGFloat, done: Bool, sp: [Int]?)] = []
+    private var stageSpawns: [(cls: String, x: CGFloat, y: CGFloat, done: Bool, sp: [Int]?, tag: Int)] = []
     private var arenaFloor: SKShapeNode?
     private static let eventGroups = Library.load([String: [EventGroupJSON]].self, "Data/_event_groups.json") ?? [:]
     private var eventDone: [Bool] = []
@@ -459,7 +459,17 @@ final class ArenaScene: SKScene {
         eventDone = Array(repeating: false, count: Self.eventGroups[stage]?.count ?? 0)
         pending = []
         stageSpawns = Library.spawns(stage).filter { kinds.contains($0.cls) }
-            .map { (cls: $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp) }
+            .map { (cls: $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: 0) }
+        // v4.169: Stage6Control3 guard Snow x7 (ctor file 0x11F990) — created with SnowBomb1
+        // while DS:0x7baa is pending, so absent on a MAP006 entry after completion. Snow ctor
+        // (file 0x113190): HP 86, gems 3, speeds (+0x60/+0x64) and facing (+0x14) per guard,
+        // initial state 0x67 (last ctor arg 1); tag 2 marks them for stepEnemies.
+        if stage == "MAP006", !snowBomb1Done {
+            let guards: [(CGFloat, CGFloat, [Int])] = [(1092, 1460, [128, 80, 0]), (1269, 1448, [192, 124, 1]),
+                (1368, 1464, [100, 64, 1]), (991, 1504, [140, 90, 0]), (1202, 1589, [110, 100, 1]),
+                (1390, 1536, [170, 70, 0]), (638, 1505, [170, 70, 0])]
+            for g in guards { stageSpawns.append((cls: "Snow", x: g.0, y: sceneY(g.1), done: false, sp: g.2, tag: 2)) }
+        }
     }
 
     // DiskSaw floor trap (exe 0x379F0 ctor / 0x37A60 process / 0x37BC0 scan; set KEY2X, frames 0xa2e..0xa44). Cycle: hidden (wait) -> emerge (frames 0xa2e+t/div,
@@ -553,8 +563,8 @@ final class ArenaScene: SKScene {
     // 27 cells around (760..856, 1328..1360) drop 1999 -> 916/896. Port deviations: the port has no
     // PowerAttack / jump-attack states, so a grounded ATTACK hit shrinks (count > 2) or kills (count 2)
     // and hits during the shrink/shake are ignored; the remnant shake keeps the exe 200 ticks / sound 69;
-    // completion flags persist in the save (v4.166; exe Stage6SAVE+0x0e/+0x11..+0x13); snowfall intensity (DS:0x8d14) and the
-    // Stage6Control3 guard Snow enemies are not ported. Pang map-y = exe visual y + 582 (the punches'
+    // completion flags persist in the save (v4.166; exe Stage6SAVE+0x0e/+0x11..+0x13); snowfall intensity (DS:0x8d14),
+    // the Stage6Control3 guard Snow and the per-segment shake offsets are ported in v4.169 (see below). Pang map-y = exe visual y + 582 (the punches'
     // z 884 minus the 302 screen-row constant), matching the port's flat map-row drawing.
     private struct SnowPunch {
         let x: CGFloat, y: CGFloat          // scene coords (y = sceneY(mapY))
@@ -571,6 +581,16 @@ final class ArenaScene: SKScene {
     private var snowBomb1Done = false, snowBomb2Done = false   // exe DS:0x7baa / 0x7bad..0x7baf inverted; persisted v4.166 (SaveData.snowBomb1/2Done)
     private var sb1T = -1, sb2T = -1                          // event counters; -1 = not running, 0 = trigger tick
     private var snowPangs: [(node: ActorNode, t: Int)] = []
+    /// v4.169 snowfall: Snow_Control (ctor file 0x11D830, arg 0 from createObjects6 file
+    /// 0xF18E3) owns DS:0x8d14 intensity; SnowBomb1 sets it to 2 at counter 50 (file
+    /// 0x11E67B), then Snow_Control::process (file 0x11D870) re-rolls it to
+    /// (counter % 3) + 1 every 200 ticks with 1/20 probability while DS:0x7baa is clear,
+    /// and spawns a Snow_St6 flake (ctor file 0x11CA80) every 30 ticks at intensity 1,
+    /// else every 5. Flake process (file 0x11CB20): intensity 1 drifts down slowly,
+    /// 2 blows left 1-3 px/tick by type, 3 blows right; show (file 0x11CCB0) plots
+    /// pixels (slot 14). Port: white dots around the camera with the same rates/motion.
+    private var snowIntensity = 0, snowT = 0
+    private var snowFlakes: [(node: SKShapeNode, x: CGFloat, y: CGFloat, type: Int, t: Int)] = []
     private var snowFloorOverrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
     /// changeBlockZHeight cells: (x, y, height while pending, height after the event).
     private static let sb1Cells: [(Int, Int, Int, Int)] = [(560, 1496, 999, 644), (552, 1504, 999, 644), (544, 1512, 999, 644), (536, 1520, 999, 644)]
@@ -595,6 +615,7 @@ final class ArenaScene: SKScene {
         for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }
         snowPunches = []; sb1T = -1; sb2T = -1
         for p in snowPangs { p.node.removeFromParent() }; snowPangs = []
+        for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0
         snowFloorOverrides = []
         guard stage == "MAP006" else { applyOverrides(); return }
         // (mapX, mapY, event, pending segment count) — SnowBomb1/2 ctor call sites.
@@ -622,15 +643,27 @@ final class ArenaScene: SKScene {
     private func layoutSnowPunches() {
         for p in snowPunches {
             // State 3 (shrink): the exe shifts segments above the second by the counter for t < 17 and
-            // drops the old top segment; state 2 (shake) wobbles the stack (exe per-segment offsets).
-            let shake: CGFloat = p.state == 2 ? [0, -2, 2, -1, 1, 0][(p.t / 8) % 6] : 0
+            // drops the old top segment. State 2 (shake, process file 0x11DCF9): each segment i has a
+            // fixed-point offset accumulated per tick at rates +60i,-60i,+50i,-50i,+40i,-40i,+30i,
+            // -30i,+20i,-20i in 20-tick phases (200 total, net zero); show (file 0x11DF5B) draws it at
+            // x +/- offset/256 (sign flips with +0x75 per phase pair and the attacker facing +0x14)
+            // and y + offset/(5*256), so the stack bends, top segment up to ~37 px.
             for i in p.nodes.indices {
                 let n = p.nodes[i]
                 if i < p.count {
                     n.isHidden = false
                     n.show(i == p.count - 1 ? p.topFrame : 0)
-                    let dx = shake + (p.state == 3 && p.t < 17 && i > 1 ? CGFloat(p.t) * (p.faceLeft ? -1 : 1) : 0)
-                    n.position = CGPoint(x: p.x + dx, y: p.y + CGFloat(i * 17))
+                    var dx: CGFloat = 0, dy: CGFloat = 0
+                    if p.state == 2 {
+                        let rates = [60, -60, 50, -50, 40, -40, 30, -30, 20, -20]
+                        var raw = 0, left = min(p.t, 200)
+                        for r in rates { let take = min(left, 20); raw += r * take; left -= take; if left <= 0 { break } }
+                        let phasePair = min(p.t, 199) / 40
+                        let sign: CGFloat = (phasePair % 2 == 0) != p.faceLeft ? 1 : -1
+                        dx = sign * CGFloat(raw * i) / 256; dy = CGFloat(raw * i) / 1280
+                    }
+                    if p.state == 3 && p.t < 17 && i > 1 { dx += CGFloat(p.t) * (p.faceLeft ? -1 : 1) }
+                    n.position = CGPoint(x: p.x + dx, y: p.y + CGFloat(i * 17) + dy)
                 } else if i == p.count, p.state == 3, p.t < 33 {
                     n.isHidden = false; n.show(0)   // the falling segment
                     n.position = CGPoint(x: p.x + CGFloat(p.t) * (p.faceLeft ? -1 : 1), y: p.y + CGFloat(p.count * 17) - CGFloat(p.t * p.t) / 8)
@@ -677,7 +710,7 @@ final class ArenaScene: SKScene {
             }
         }
         layoutSnowPunches()
-        stepSnowBomb1(); stepSnowBomb2()
+        stepSnowBomb1(); stepSnowBomb2(); stepSnowfall()
         for i in snowPangs.indices { snowPangs[i].t += 1; snowPangs[i].node.show(604 + snowPangs[i].t / 2) }
         snowPangs.removeAll { if $0.t > 12 { $0.node.removeFromParent(); return true }; return false }
     }
@@ -697,6 +730,7 @@ final class ArenaScene: SKScene {
         if [20, 27, 30, 34, 38, 50].contains(c) { startQuake(1) }
         let sounds = [20: 2, 27: 1, 30: 2, 34: 1, 38: 2, 50: 1][c] ?? 0
         for _ in 0..<sounds { Sfx.playSound(0x11) }
+        if c == 50 { snowIntensity = 2; GameLog.log("SNOWFALL intensity=2 (SnowBomb1 counter 50)") }   // v4.169: DS:0x8d14 = 2 (file 0x11E67B)
         if c < 25 { overlay(.white, CGFloat(4 * c) / 100) }              // fadeInOutWhite(4c)
         else if c < 50 { overlay(.white, CGFloat(100 - 4 * (c - 25)) / 100) }
     }
@@ -717,6 +751,42 @@ final class ArenaScene: SKScene {
         let sounds = [5: 1, 10: 3, 15: 2, 20: 1, 25: 1, 30: 2][c] ?? 0
         for _ in 0..<sounds { Sfx.playSound(0x11) }
         spawnSnowPangs(c)
+    }
+    /// v4.169: Snow_Control + Snow_St6 (see snowIntensity). Spawn position mirrors the exe:
+    /// around the view centre / player, direction cycling every spawn; type 0-2 by height.
+    private func stepSnowfall() {
+        guard stage == "MAP006", snowIntensity > 0 else { return }
+        snowT += 1
+        if snowBomb1Done, snowT % 200 == 0, Int.random(in: 0..<20, using: &rng) == 0 {
+            snowIntensity = snowT % 3 + 1
+            GameLog.log("SNOWFALL intensity=\(snowIntensity) t=\(snowT)")
+        }
+        let interval = snowIntensity == 1 ? 30 : 5
+        if snowT % interval == 0 {
+            let dir = (snowT / interval) % 4
+            let ox = CGFloat(Int.random(in: 0..<50, using: &rng) * 6) * (dir % 2 == 0 ? -1 : 1)
+            let oy = CGFloat(Int.random(in: 0..<25, using: &rng) * 2) * (dir < 2 ? 1 : -1)
+            let x = camBase.x + ox, y = py + oy + 120
+            let type = oy > 15 ? 2 : (oy < -8 ? 0 : 1)
+            let n = SKShapeNode(circleOfRadius: CGFloat(type + 1))
+            n.fillColor = .white; n.strokeColor = .clear; n.alpha = 0.85
+            n.position = CGPoint(x: x, y: y); n.zPosition = 3000; addChild(n)
+            snowFlakes.append((n, x, y, type, 0))
+        }
+        for i in snowFlakes.indices {
+            snowFlakes[i].t += 1
+            let type = snowFlakes[i].type
+            switch snowIntensity {
+            case 1: if snowFlakes[i].t % (3 - type) == 0 { snowFlakes[i].y -= 1 }
+            case 2: snowFlakes[i].x -= CGFloat(type + 1); snowFlakes[i].y -= CGFloat(type + 1)
+            default: snowFlakes[i].x += CGFloat(type + 1); snowFlakes[i].y -= CGFloat(type + 1)
+            }
+            snowFlakes[i].node.position = CGPoint(x: snowFlakes[i].x, y: snowFlakes[i].y)
+        }
+        snowFlakes.removeAll { f in
+            if f.y < camBase.y - 160 || abs(f.x - camBase.x) > 320 { f.node.removeFromParent(); return true }
+            return false
+        }
     }
     private func spawnSnowPangs(_ c: Int) {
         for (x, vy) in Self.sb2Pangs[c] ?? [] {
@@ -1650,7 +1720,7 @@ final class ArenaScene: SKScene {
         hqDlgNode?.removeFromParent(); hqDlgNode = nil
         for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
         stage7ExitState = 0; stage7ExitT = 0   // v4.160: Control2Stage7 is recreated on every MAP007 load; a reset cancels any run (camOverride cleared above, fade overlay removed below)
-        if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = [] }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
+        if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -1662,7 +1732,7 @@ final class ArenaScene: SKScene {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
             speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
-            stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
+            stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
         } else { px = 120; py = 110 }
@@ -3130,6 +3200,17 @@ final class ArenaScene: SKScene {
                 continue
             }
             if freezeTimer > 0 { continue }   // TimeWatch
+            // v4.169: Stage6Control3 guard Snow (tag 2) sits in state 0x67 (frame 1571, process
+            // file 0x115DF3) until SnowBomb1 completes; Stage6Control3::process (file 0x11FB50)
+            // then queues state 0x66 on all seven — wake frames 1573 + (t/2) % 11 for 20 ticks
+            // (file 0x115E52) — before normal Snow AI (state 1).
+            if enemies[i].tag == 2 {
+                if !snowBomb1Done { enemies[i].fr = 1571; continue }
+                enemies[i].bt += 1
+                if enemies[i].bt <= 20 { enemies[i].fr = 1573 + (enemies[i].bt / 2) % 11; continue }
+                enemies[i].tag = 0; enemies[i].fr = nil; enemies[i].bt = 0
+                GameLog.log("SNOWGUARD awake pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
+            }
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
@@ -3300,6 +3381,8 @@ final class ArenaScene: SKScene {
             nextID += 1
             enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: s.cls, stage: stage, k: k)), x: s.x, y: s.y, strong: false))
             let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            enemies[enemies.count - 1].tag = s.tag   // v4.169: 2 = Stage6Control3 guard Snow
+            if s.tag == 2 { enemies[enemies.count - 1].fr = 1571; node.facingLeft = (s.sp?.count ?? 0) > 2 && s.sp![2] == 1; node.show(1571) }
             if s.cls == "Motor" { enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.146: heavy-hit threshold follows the HP variant (spawnHP)
         }
     }
