@@ -125,7 +125,7 @@ final class ArenaScene: SKScene {
         var anim = 0
         var dying = 0
         var s60 = 0, s64 = 0   // exe ctor speeds (+0x60, +0x64)
-        var bs = 0, bt = 0     // MotorBoss approximate AI: state (0 idle, 1 show, 2 walk, 3 attack) and tick
+        var bs = 0, bt = 0     // generic enemy sub-state/tick (MotorBoss uses bState/bTick since v4.171)
         var age = 0            // ticks since spawn (exe +0x10 object counter; Piano attack gate)
         var hq8b = 0           // HighQuality +0x8b counter (state-1 timeouts)
         var fr: Int? = nil     // frame override
@@ -145,6 +145,9 @@ final class ArenaScene: SKScene {
         var bFallRet = 0       // Boss1 +0x97: fall return state (0x0d suppresses the +0x8b increment)
         var bTransformed = false   // v4.167: Boss1 +0x99 (set by the HP<30 state-0x14 transform, file 0xA68D8)
         var bFrameOff = 0      // v4.167: Boss1 +0x87 frame offset (0 pre-transform, 1100 after, file 0xA68C8)
+        var bArea = 0, bPhase = 0   // v4.171: MotorBoss IsInArea result (+0x86) and state-105 phase (+0x87)
+        var bTargetX: CGFloat = 246, bTargetY: CGFloat = 357   // v4.171: MotorBoss target (+0x98/+0x9c, map coords)
+        var bZ: CGFloat = 0    // v4.171: MotorBoss absolute z (+0x2d); lift is derived against the floor
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -809,7 +812,7 @@ final class ArenaScene: SKScene {
     // MARK: gems (exe: processItemCreate 0x4e920, Gem 0x4f670/0x4f770, level-up check in Player::process 0x5e2fd)
     /// Gem value of each enemy (ctor field +0x53). Unknown arena kinds use 2 (guess); Trans1 varies by variant (guess 3).
     private static let gemValue: [String: Int] = ["Disc1": 1, "Bolt1": 2, "Condens": 2, "Tracer1": 2, "WalkBomb": 2, "Monitor": 3, "Roach": 3, "Snow": 3,
-        "Key2": 4, "Nut1": 4, "Piano": 5, "Motor": 6, "Mouse": 7, "Chip1": 8, "Chip2": 8, "Enter": 8, "Trans1": 3]
+        "Key2": 4, "Nut1": 4, "Piano": 5, "Motor": 6, "Mouse": 7, "Chip1": 8, "Chip2": 8, "Enter": 8, "Trans1": 3, "MotorBoss": 7]   // v4.171: MotorBoss ctor +0x7b = 7 (file 0xE3E8F)
     /// Gems needed per level (initLevel +0x84): Lv1 50, Lv2 130, Lv3 280, Lv4 500; Lv5/Sp 100000 (never).
     private static let gemNeed: [String: Int] = ["1": 50, "2": 130, "3": 280, "4": 500, "5": 100000, "Sp": 100000]
     private static let gemOffsets: [(Int, Int)] = [(-5, 4), (3, 5), (-3, -4), (5, 3), (-2, -1), (2, 1), (1, -5), (-1, 3)]
@@ -824,10 +827,10 @@ final class ArenaScene: SKScene {
         gemDrops.append((x, y, v, 0, n))
     }
     /// processItemCreate: 33% a random item (cascade below), else gems worth the enemy's value.
-    private func dropGems(_ i: Int) {
+    private func dropGems(_ i: Int, force: Bool = false) {
         // Motor gem variant (ctor +0x53): MAP004's HP-100 variant drops 4 gems, the normal HP-147 one drops 6 (v4.129)
         let g = enemies[i].gem > 0 ? enemies[i].gem : (enemies[i].kind == "Motor" && stage == "MAP004" ? 4 : (Self.gemValue[enemies[i].kind] ?? 2)), x = enemies[i].x, y = enemies[i].y
-        if Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(x, y); return }
+        if !force && Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(x, y); return }
         if g < 5 { addGem(x, y, g); return }
         addGem(x, y, 4)
         var spots = Self.gemOffsets.map { CGPoint(x: x + CGFloat($0.0), y: y - CGFloat($0.1)) }
@@ -1319,7 +1322,7 @@ final class ArenaScene: SKScene {
             r.t += 1; r.x += r.dir * 6
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
             var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
-            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
+            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
                 let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
@@ -1330,6 +1333,7 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: 0x4e, dmg: dmg) }
                 var bossSnd: Int? = nil
                 if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
+                if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: r.dir < 0) }
                 if motorSnd == nil && bossSnd == nil { enemies[i].stun = 14 } else if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd!) }
                 enemies[i].node.flash()
                 if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
@@ -1685,6 +1689,8 @@ final class ArenaScene: SKScene {
     private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 31, 374), "MAPBOSS1": ("Boss1", 340, 306, 94, 284), "MAPBOSS4": ("Megatron", 378, 319, 241, 288), "MAPOCK": ("Ocking2", 323, 169, 165, 169)]   // v4.140: MAPOCK spawns were wrong (boss 350,220 / player 60,320) — exe initViewPlayerBossOck spawns the player at (165,169) and the OckStageControl ctor puts the boss at (323,169). The wrong spawns left every player-speaking line's tail pointing at empty space (tail-tip gap 165-167 vs 44-55 in DOS) and opened the fight 307 apart instead of 158.
     private static let entryDropZ: [String: Int] = ["MAPOCK": 180, "MAPBOSS1": 150, "MAPBOSS3": 180]   // v4.147: stage-entry drop heights = exe z (480/450/480) minus floor 300 at the spawn point (FLOOROCK/FLOORBS1/FLOORBS3 all read 300 there). MAPBOSS2 stands, MAPBOSS4 arrives by warp (state 0x50), regular stages spawn on the ground.
     private var bossClearTimer = 0
+    private var boss2EndPhase = 0   // v4.171: ControlMotorBoss end script (0 = fight, 1 = SpecialKey out, 2 = key taken, exit timer running)
+    private var boss2EndT = 0
     /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
     /// does not re-fire onEnding every tick while the ending is showing (or after
     /// it, until a new stage resets it).
@@ -1752,7 +1758,7 @@ final class ArenaScene: SKScene {
         // locked by dropT (see `locked`). The stage dialog starts on landing (below), because
         // step() returns early while a dialog is active and the drop would freeze behind it.
         if inStage, let h = Self.entryDropZ[stage] { dropZ = CGFloat(h); dropT = 0; dropHalf = true; GameLog.log("ENTRY drop stage=\(stage) dropZ=\(h)") }
-        enemies = []; bossClearTimer = 0; endingFired = false
+        enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
@@ -1763,6 +1769,14 @@ final class ArenaScene: SKScene {
             node.position = CGPoint(x: b.x, y: sceneY(b.y))
             node.zPosition = 2000 - sceneY(b.y)
             node.show(k.walkBase)
+            if b.kind == "MotorBoss" {
+                // v4.171: MotorBoss ctor (file 0xE3D90) starts in state 20 (frame 10, facing
+                // right, target home (246,357), z from getZHeight); ControlMotorBoss then
+                // poses it 21 -> 4/2 through the intro dialog (see motorBossDialogPose).
+                enemies[enemies.count - 1].bState = 20; enemies[enemies.count - 1].bTick = 0
+                enemies[enemies.count - 1].fr = 10; node.facingLeft = false; node.show(10)
+                if let f = floorMap { let h = f.z(Int(b.x), Int(b.y)); enemies[enemies.count - 1].bZ = f.isReal(h) ? CGFloat(h) : 345 }
+            }
             if b.kind == "Boss1" {
                 // v4.167: BossStage1Control ctor (file 0xAB060) overrides the Boss1 ctor state
                 // 0x21 with 0x17 (file 0xAB0F2): the boss stands in the 0x17 pose (frame
@@ -1905,7 +1919,7 @@ final class ArenaScene: SKScene {
     private func blast(x: CGFloat, y: CGFloat, kind: Int) -> Bool {
         let (dmg, rx, ry, type): (Int, CGFloat, CGFloat, Int) = kind == 0 ? (16, 40, 20, 0x4c) : (12, 20, 10, 0x4d)
         var any = false
-        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) {
+        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) {
             guard abs(enemies[i].x - x) < rx, abs(enemies[i].y - y) < ry else { continue }
             any = true
             var st = enemies[i].state
@@ -1917,6 +1931,7 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: type, dmg: dmg) }
             var bossSnd: Int? = nil
             if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if motorSnd == nil && bossSnd == nil { enemies[i].stun = 10 }
             if let s = motorSnd { Sfx.play(s) }
             if let bs = bossSnd { Sfx.playSound(bs) }
@@ -1953,6 +1968,18 @@ final class ArenaScene: SKScene {
                 let hit = enemies.contains { !$0.dead && abs($0.x - b.x) < 40 && abs($0.y - b.y) < 20 }
                 if hit || b.t >= 40 || !walkable(b.x, b.y) {
                     _ = blast(x: b.x, y: b.y, kind: 0); b.node.removeFromParent(); planted.remove(at: i)
+                }
+                continue
+            }
+            if planted[i].kind == 2 {
+                // v4.171: MotorBoss enemy bomb — detonates after 40 ticks, hurting only
+                // the player (16 damage, bomb scan box dx<40, depth<20).
+                let b = planted[i]
+                b.node.show(225 + (b.t / 8) % 3)
+                if b.t >= 40 {
+                    Sfx.play("EXPLODE")
+                    if abs(px - b.x) < 40 && abs(py - b.y) < 20 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(16) }
+                    b.node.removeFromParent(); planted.remove(at: i)
                 }
                 continue
             }
@@ -2007,6 +2034,12 @@ final class ArenaScene: SKScene {
         "MAPSPCL": ("TALKSPX", [DLine(x: 106, y: 190, a: 300, b: 312, sp: 5), DLine(x: 106, y: 190, a: 314, b: 327, sp: 5), DLine(x: 106, y: 190, a: 329, b: 337, sp: 5), DLine(x: 106, y: 190, a: 339, b: 355, sp: 5), DLine(x: 106, y: 190, a: 357, b: 360, sp: 5)]),
         // State 12 (post-level-up): "놀래라..." / "메가트론이 말했던 전설의 강한힘이 이걸지도 모르겠어."
         "MAPSPCL2": ("TALKSPX", [DLine(x: 106, y: 190, a: 362, b: 368, sp: 5), DLine(x: 106, y: 190, a: 370, b: 394, sp: 5)]),
+        // v4.171: Boss2 intro/end dialog. loadBoss2Stage (file 0xE2F90) loads da3[72]
+        // TALKMSX.MFM + da4[76] FNTMSX.PSP (Korean); ControlMotorBoss process (file
+        // 0xE8510) state 5 pages 0..181 and state 9 pages 183..379, typewriter sp 5,
+        // show (file 0xE9810) at (135,160) for the boss and (56,175) for the player.
+        "MAPBOSS2": ("TALKMSX", [DLine(x: 135, y: 160, a: 0, b: 19, sp: 5), DLine(x: 56, y: 175, a: 21, b: 34, sp: 5), DLine(x: 56, y: 175, a: 36, b: 45, sp: 5), DLine(x: 135, y: 160, a: 47, b: 66, sp: 5), DLine(x: 135, y: 160, a: 68, b: 86, sp: 5), DLine(x: 135, y: 160, a: 88, b: 103, sp: 5), DLine(x: 56, y: 175, a: 105, b: 113, sp: 5), DLine(x: 56, y: 175, a: 115, b: 132, sp: 5), DLine(x: 135, y: 160, a: 134, b: 146, sp: 5), DLine(x: 135, y: 160, a: 148, b: 163, sp: 5), DLine(x: 56, y: 175, a: 165, b: 181, sp: 5)]),
+        "MAPBOSS2_END": ("TALKMSX", [DLine(x: 135, y: 160, a: 183, b: 213, sp: 5), DLine(x: 56, y: 175, a: 215, b: 229, sp: 5), DLine(x: 135, y: 160, a: 231, b: 260, sp: 5), DLine(x: 135, y: 160, a: 262, b: 292, sp: 5), DLine(x: 56, y: 175, a: 294, b: 303, sp: 5), DLine(x: 135, y: 160, a: 305, b: 335, sp: 5), DLine(x: 56, y: 175, a: 337, b: 354, sp: 5), DLine(x: 56, y: 175, a: 356, b: 379, sp: 5)]),
         // v4.155: set is TALKHDX (loadBoss1Stage file 0xB5A40 loads da3[66] TALKHDX.MFM + da4[70] FNTHDX.PSP for Korean);
         // the 20 lines/positions/speeds are the BossStage1Control TalkBox ctor args (file 0xB13C5..0xB1A7B) — previously
         // rendered from TALK1X, whose frames 0..352 are unrelated stage-1/HQ text. TALKHDX is already in the packs.
@@ -2030,6 +2063,7 @@ final class ArenaScene: SKScene {
         dlgNode?.removeFromParent(); dlgNode = nil
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
         boss1DialogPose()   // v4.167: BossStage1Control boss-pose choreography for this line
+        motorBossDialogPose()   // v4.171: ControlMotorBoss boss-pose choreography for this line
         let l = d.lines[dlgIdx]
         let n = ActorNode(set: d.set); n.zPosition = 7000
         // v4.140: DLine (x,y) are DOS 320x200 screen coords, but the scene viewport is 480x270 —
@@ -2054,6 +2088,8 @@ final class ArenaScene: SKScene {
         if dlgIdx >= d.lines.count {
             showDialogLine()
             if dlgKey == "MAPBOSS1" { finishBoss1Intro() }   // v4.167: control state 26 (file 0xABA95)
+            if dlgKey == "MAPBOSS2" { finishMotorBossIntro() }   // v4.171: control state 6 (file 0xE8E33)
+            if dlgKey == "MAPBOSS2_END" { finishMotorBossEndDialog() }   // v4.171: control states 10-12 (file 0xE96CB)
             return
         }
         showDialogLine()
@@ -2124,6 +2160,58 @@ final class ArenaScene: SKScene {
         armBoss1TransPair([(240, 310), (260, 360)], gems: 3)
         boss1Teleport(i)
         GameLog.log("BOSS1 intro end: state 0x12 teleport + Trans1 pair (240,310),(260,360)")
+    }
+
+    // ---- Boss2 intro / end dialog poses (v4.171) ----
+    // ControlMotorBoss (ctor file 0xE8440, process file 0xE8510, show file 0xE9810):
+    // intro state 5 sets the boss pending state 4 on boss-speaking pages (sub 0/3/8)
+    // and 2 on player-speaking pages (sub 1/6/10); pages without a pending write keep
+    // the previous pose. End state 9: sub 0 -> 25, sub 1 -> 26, sub 2 -> 25, sub 4
+    // waits in 28 -> 101 (no page), sub 6 -> 100, sub 7 -> 81. State 6 (file
+    // 0xE8E33) starts the fight with boss state 30; state 10 (file 0xE96CB) waits
+    // for state 81, restores the player and spawns the SpecialKey at (250,357);
+    // state 11 waits for the key to be taken, state 12 waits 150 ticks and exits.
+    private func motorBossDialogPose() {
+        guard dlgKey == "MAPBOSS2" || dlgKey == "MAPBOSS2_END",
+              let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" && !$0.dead }) else { return }
+        let pose: Int?
+        if dlgKey == "MAPBOSS2" {
+            switch dlgIdx { case 0, 3, 8: pose = 4; case 1, 6, 10: pose = 2; default: pose = nil }
+        } else {
+            switch dlgIdx { case 0, 2: pose = 25; case 1: pose = 26; case 4: pose = 101; case 5: pose = 100; case 6: pose = 81; default: pose = nil }
+        }
+        if let p = pose, enemies[i].bState != p { enemies[i].bState = p; enemies[i].bTick = 0 }
+    }
+    /// Animate a MotorBoss dialog pose one tick (frame formulas from the state
+    /// handlers in MotorBoss::process, file 0xE4110). The world is frozen by the
+    /// dialog, so only the frame advances; state 81's gem/energy drops are issued
+    /// by stepMotorBoss when the pose runs there, not here.
+    private func stepMotorBossPose() {
+        guard dlgKey == "MAPBOSS2" || dlgKey == "MAPBOSS2_END",
+              let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" && !$0.dead }) else { return }
+        let t = enemies[i].bTick
+        switch enemies[i].bState {
+        case 2: enemies[i].fr = 70 + (t / 2) % 67
+        case 4: enemies[i].fr = 140 + (t / 2) % 64
+        case 25: enemies[i].fr = 1090 + (t / 2) % 64
+        case 26: enemies[i].fr = 1090
+        case 100: enemies[i].fr = 1323 + (t / 2) % 65
+        case 101: enemies[i].fr = 1333
+        case 81: enemies[i].fr = 1280 + (t / 2) % 28
+        default: return
+        }
+        enemies[i].bTick += 1
+        if let f = enemies[i].fr { enemies[i].node.show(f) }
+    }
+    private func finishMotorBossIntro() {
+        guard let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" && !$0.dead }) else { return }
+        enemies[i].bState = 30; enemies[i].bTick = 0; enemies[i].lift = 0
+        GameLog.log("BOSS2 intro end: state 30 walk")
+    }
+    private func finishMotorBossEndDialog() {
+        boss2EndPhase = 1; boss2EndT = 0
+        dropItem("SpecialKey", n: 1, x: 250, y: sceneY(357))
+        GameLog.log("BOSS2 end dialog done: SpecialKey at (250,357)")
     }
 
     // MARK: loop
@@ -2514,7 +2602,7 @@ final class ArenaScene: SKScene {
         if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
-        if dialogActive { if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
+        if dialogActive { stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
@@ -2542,10 +2630,23 @@ final class ArenaScene: SKScene {
            abs(CGFloat(h.x) - px) < 80, abs(sceneY(CGFloat(h.y)) - py) < 100 { startDialog(stage) }   // HintMan/Video/Denser: talk when the player walks up to the NPC
         if inStage, stage == "MAP007", px > 1700, px < 1800 { startDialog("MAP007") }
         if inStage, Self.bossStages[stage] != nil {
-            if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
-            if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
-            if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
-            if bossClearTimer > 240 && !dialogActive { finishBoss() }
+            if stage == "MAPBOSS2" {
+                // v4.171: ControlMotorBoss states 10-12 — the stage ends only after the
+                // end dialog, the SpecialKey pickup and a further 150 ticks.
+                if boss2EndPhase == 1, !dialogActive, !items.contains(where: { $0.cls == "SpecialKey" }) {
+                    boss2EndPhase = 2; boss2EndT = 0
+                    if let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" }) { enemies[i].dead = true; enemies[i].dying = 0; enemies[i].node.removeFromParent() }
+                    GameLog.log("BOSS2 SpecialKey taken, exit in 150 ticks")
+                } else if boss2EndPhase == 2 {
+                    boss2EndT += 1
+                    if boss2EndT > 150 { finishBoss() }
+                }
+            } else {
+                if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
+                if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
+                if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
+                if bossClearTimer > 240 && !dialogActive { finishBoss() }
+            }
         } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
@@ -2812,6 +2913,43 @@ final class ArenaScene: SKScene {
         e.kind == "Boss1" && (e.bs == 11 || e.bs == 12 || e.bs == 14 || e.bState == 0x12 || e.bState == 0x0c || e.bState == 0x14)   // v4.167: state 0x14 also refuses damage in setAttacked (file 0xA97AE)
     }
 
+    /// v4.171: MotorBoss hittability follows exe +0x35: 4 (unhittable) in the death/end
+    /// states 25/26/27/28/29/81/100/101, 0 in the strong reaction 52/53, 1 elsewhere.
+    private func motorBossUnhittable(_ e: Enemy) -> Bool {
+        e.kind == "MotorBoss" && [25, 26, 27, 28, 29, 52, 53, 73, 81, 100, 101].contains(e.bState)
+    }
+
+    /// v4.171: MotorBoss::setAttacked (file 0xE7BF0) + process tail (file 0xE7362).
+    /// HP drops by the full damage (Combat.hit already did that). Damage < 6: sound 4,
+    /// hold 4; grounded -> state 18 (facing flips when attacker and boss face the same
+    /// way), airborne -> 51 (same facing) / 50. Damage >= 6: sound 6, hold 12, state
+    /// 53 (same facing, flips first) / 52. The tail then overrides: HP <= 0 -> death
+    /// state 53/52 by the same facing test; otherwise, once six strong reactions have
+    /// run (state 52 increments +0xa4 at t == 0, file 0xE721A), the next hit forces
+    /// the state-17 counterattack and resets the counter. Returns the hit-sound id.
+    private func motorBossHitReaction(_ i: Int, dmg: Int, attackerFacingLeft: Bool) -> Int {
+        let sameFacing = attackerFacingLeft == enemies[i].node.facingLeft
+        let airborne = [5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 22, 23, 24, 50, 51, 105].contains(enemies[i].bState)
+        enemies[i].stun = 0; enemies[i].bTick = 0
+        enemies[i].mHold = dmg < 6 ? 4 : 12
+        enemies[i].m7a = dmg < 6 ? 1 : 2
+        if enemies[i].state.hp <= 0 {
+            enemies[i].bState = sameFacing ? 53 : 52
+        } else if enemies[i].bHitCount > 5 {
+            enemies[i].bState = 17; enemies[i].bHitCount = 0
+            GameLog.log("BOSS2 counterattack state 17 after 6 strong reactions")
+        } else if dmg < 6 {
+            if airborne { enemies[i].bState = sameFacing ? 51 : 50 }
+            else {
+                enemies[i].bState = 18
+                if sameFacing { enemies[i].node.facingLeft.toggle() }
+            }
+        } else {
+            enemies[i].bState = sameFacing ? 53 : 52
+        }
+        return dmg < 6 ? 4 : 6
+    }
+
     /// v4.163: Boss1::setAttacked (file 0xA9790) pending-state choice. Attack type 0x32 (melee
     /// Attack1-3) and 0x4E (rocket) -> reaction 0x32/0x33; 0x4C/0x4D (bomb/mine) -> 0x36/0x37
     /// (attack #3); otherwise by damage: < 4 -> 0x32/0x33 with a 6-tick hold, 4...6 -> 0x34/0x35
@@ -2847,7 +2985,7 @@ final class ArenaScene: SKScene {
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
-        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
+        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -2869,6 +3007,7 @@ final class ArenaScene: SKScene {
             // v4.163: a surviving Boss1 enters its exe reaction state instead of the generic stun/knockback.
             var bossSnd: Int? = nil
             if e.kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if e.kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }   // v4.171: also on the killing hit (death state)
             if motorSnd == nil && bossSnd == nil {
                 enemies[i].stun = 10
                 enemies[i].x += player.facingLeft ? -6 : 6
@@ -2880,7 +3019,7 @@ final class ArenaScene: SKScene {
                 hurtPlayer(0)
             }
             e.node.flash()
-            if st.hp > 0 { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
+            if st.hp > 0 || e.kind == "MotorBoss" { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
             if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
         }
     }
@@ -3224,7 +3363,7 @@ final class ArenaScene: SKScene {
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
             if enemies[i].stun > 0 { enemies[i].stun -= 1; continue }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
-            if enemies[i].kind == "MotorBoss" { stepMotor(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "MotorBoss" { stepMotorBoss(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Ocking2" {
                 if enemies[i].bs == 1 { stepOckVolley(i) } else { stepOck(i, dx: dx, dy: dy) }
                 enemies[i].node.facingLeft = dx < 0
@@ -3281,7 +3420,7 @@ final class ArenaScene: SKScene {
             // v4.146: Motor hit-reaction shake (Motor::show, file 0xD9380): while the hold counter [0x6e] runs, the sprite
             // is drawn offset by +/-[0x7a] px, alternating with the counter's parity and the facing. Render-only: e.x is untouched.
             var nx = e.x
-            if e.kind == "Motor" && e.mHold > 0 {
+            if (e.kind == "Motor" || e.kind == "MotorBoss") && e.mHold > 0 {   // v4.171: MotorBoss::show (file 0xE7490) shakes on +0x6e too
                 nx += ((e.mHold & 1) == 1) == e.node.facingLeft ? CGFloat(e.m7a) : -CGFloat(e.m7a)
             }
             e.node.position = CGPoint(x: nx, y: e.y + e.lift)
@@ -3552,6 +3691,16 @@ final class ArenaScene: SKScene {
     /// Motor: the exe death state 0x51 (see startMotorDeath) — the sound and gems are deferred to the
     /// end of the ~114-tick animation, so only the score is taken here.
     private func killEnemy(_ i: Int) {
+        if enemies[i].kind == "MotorBoss" {
+            // v4.171: HP <= 0 does not kill the boss node. The process tail (file
+            // 0xE7362) routes it through reaction 52/53 -> 29 (fly home) -> 27 -> 26,
+            // then ControlMotorBoss runs the end dialog and the SpecialKey exit; the
+            // node is only removed once the key is taken (see the MAPBOSS2 clear
+            // branch). Gems/energy come from state 81, not a generic drop.
+            score += 1
+            GameLog.log("BOSS2 hp<=0 state=\(enemies[i].bState) pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
+            return
+        }
         if enemies[i].kind == "Motor" { startMotorDeath(i); return }
         enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i)
     }
@@ -3604,36 +3753,304 @@ final class ArenaScene: SKScene {
         enemies[i].anim += 1
     }
 
-    /// MotorBoss, APPROXIMATE (docs/BOSS_MOTOR.md): idle frame 60 for 50 ticks, then a show animation (state 20/21, frame 30+(t/2)%28)
-    /// or a walk toward the player (frame 350+t%12); attack state 17 = frame 530+t%62 with hit scans at t=20 and t=25 (7 damage).
-    /// Walk speed, the choice weights and the hit box are guesses; the exe's full branch table is not decoded yet.
-    private func stepMotor(_ i: Int, dx: CGFloat, dy: CGFloat) {
-        enemies[i].bt += 1
-        let t = enemies[i].bt
-        enemies[i].node.facingLeft = dx < 0
-        switch enemies[i].bs {
-        case 0:
-            enemies[i].fr = 60
-            if t > 50 {
-                enemies[i].bt = 0
-                enemies[i].bs = Int.random(in: 0..<4, using: &rng) == 0 ? 1 : 2
-            }
-        case 1:
-            enemies[i].fr = 30 + (t / 2) % 28
-            if t > 110 { enemies[i].bt = 0; enemies[i].bs = 0 }
-        case 2:
-            enemies[i].fr = 350 + t % 12
-            let vx: CGFloat = 2, vy: CGFloat = 0.5   // guess (exe: +0x60/3 and +0x64 in 24.8 per tick looks too slow to be the whole story)
-            let nx = enemies[i].x + (abs(dx) > 40 ? (dx > 0 ? vx : -vx) : 0)
-            let ny = enemies[i].y + (abs(dy) > 4 ? (dy > 0 ? vy : -vy) : 0)
-            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
-            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
-            if (abs(dx) <= 60 && abs(dy) <= 6) || t > 150 { enemies[i].bt = 0; enemies[i].bs = abs(dx) <= 80 ? 3 : 0 }
-        default:
-            enemies[i].fr = 530 + t % 62
-            if (t == 20 || t == 25) && abs(dx) < 80 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(7) }
-            if t >= 62 { enemies[i].bt = 0; enemies[i].bs = 0 }
+    /// MotorBoss state machine (v4.171): MotorBoss::process (file 0xE4110, jump table
+    /// file 0xE3F64), setAttacked (file 0xE7BF0), scanAttack (file 0xE78A0),
+    /// IsInArea (file 0xE7CA0), show (file 0xE7490). bState/bTick are the exe state
+    /// (+0x42) and counter; bZ is the absolute z (+0x2d), lift is bZ above the floor.
+    /// Frame-record bytes: e[2] x velocity, e[3] z delta (z -= e[3] per tick).
+    /// No HP phase/transform exists; the only low-HP behaviour is the death chain.
+    /// Deviations: no enemy falling (state 19 collapses to landing + return state),
+    /// floor probes approximated with walkable(), scanAttack box approximated
+    /// (|dx| < 80, |dy| < 14, |z diff| < 40), boss bombs are enemy bombs that only
+    /// hurt the player, Diod variants share the port Diod kind.
+    private func stepMotorBoss(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        let mapY = mapH - enemies[i].y
+        let playerMapY = mapH - py
+        let floorZ: CGFloat = {
+            guard let f = floorMap else { return 345 }
+            let h = f.z(Int(enemies[i].x), Int(mapY))
+            return f.isReal(h) ? CGFloat(h) : enemies[i].bZ
+        }()
+        func setState(_ s: Int) { enemies[i].bState = s; enemies[i].bTick = 0 }
+        func ground() { enemies[i].bZ = floorZ; enemies[i].lift = 0 }
+        func syncLift() { enemies[i].lift = max(0, enemies[i].bZ - floorZ) }
+        func frameByte(_ idx: Int) -> Int {
+            guard let f = enemies[i].fr, let k = cfg?.enemies["MotorBoss"],
+                  let fs = Library.frameSet(k.set), f >= 0, f < fs.frames.count,
+                  let e = fs.frames[f].e, e.count > idx else { return 0 }
+            return e[idx] > 127 ? e[idx] - 256 : e[idx]
         }
+        func scan(_ dmg: Int) {
+            let pzAbs = floorH(px, py) > 0 ? CGFloat(floorH(px, py)) + pz : pz
+            if abs(dx) < 80 && abs(dy) < 14 && abs(enemies[i].bZ - pzAbs) < 40
+                && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(dmg) }
+        }
+        func facePlayer() { enemies[i].node.facingLeft = dx < 0 }
+        func moveToward(_ tx: CGFloat, _ tyMap: CGFloat, _ sx: CGFloat, _ sy: CGFloat) {
+            let ddx = tx - enemies[i].x, ddy = tyMap - mapY
+            if abs(ddx) > 1 { enemies[i].x += ddx > 0 ? min(sx, ddx) : max(-sx, ddx) }
+            if abs(ddy) > 0.5 { enemies[i].y -= ddy > 0 ? min(sy, ddy) : max(-sy, ddy) }
+        }
+        if enemies[i].mHold > 0 { enemies[i].mHold -= 1 }   // +0x6e shake only; process keeps running
+        let t = enemies[i].bTick
+        switch enemies[i].bState {
+        case 1:   // idle, frame 60; after 50 ticks the sequential rolls (file 0xE4135)
+            enemies[i].fr = 60; ground()
+            if t > 50 {
+                if Int.random(in: 0..<7, using: &rng) == 0 { setState(30) }
+                else if Int.random(in: 0..<6, using: &rng) == 0 { setState(20) }
+                else if Int.random(in: 0..<5, using: &rng) == 0 { setState(21) }
+                else { setState(5) }
+            }
+        case 20:   // show (also the ctor state), frame 30+(t/2)%28, >110 -> walk
+            enemies[i].fr = 30 + (t / 2) % 28; ground()
+            if t > 110 { setState(30) }
+        case 21:   // show, frame 70+(t/2)%67, >130 -> walk
+            enemies[i].fr = 70 + (t / 2) % 67; ground()
+            if t > 130 { setState(30) }
+        case 2:   // dialog pose, frame 70+(t/2)%67, >130 -> 3
+            enemies[i].fr = 70 + (t / 2) % 67; ground()
+            if t > 130 { setState(3) }
+        case 3:   // dialog pose, frame 30+(t/2)%28, >110 -> 2
+            enemies[i].fr = 30 + (t / 2) % 28; ground()
+            if t > 110 { setState(2) }
+        case 4:   // dialog pose, frame 140+(t/2)%64, no self-exit
+            enemies[i].fr = 140 + (t / 2) % 64; ground()
+        case 30:   // walk, frame t%24; x 1/tick (|dx|>25), y 0.5/tick (file 0xE667B)
+            enemies[i].fr = t % 24; ground(); facePlayer()
+            let nx = enemies[i].x + (abs(dx) > 25 ? (dx > 0 ? 1 : -1) : 0)
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            let ny = enemies[i].y + (abs(dy) > 1 ? (dy > 0 ? 0.5 : -0.5) : 0)
+            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+            if abs(dy) <= 6 && abs(dx) < 50 { setState(24) }
+            else if abs(dx) < 180 && Int.random(in: 0..<20, using: &rng) == 0 { setState(102) }
+            else if t > 200 { setState(5) }
+        case 5:   // jump, frame 210+t, z -= e[3]/2, >105 -> 10
+            enemies[i].fr = 210 + t
+            enemies[i].bZ -= CGFloat(frameByte(3)) / 2; syncLift()
+            if t > 105 { setState(10) }
+        case 6:   // fall, frame 400+t%12, z-1/tick, land -> 7
+            enemies[i].fr = 400 + t % 12
+            enemies[i].bZ -= 1
+            if enemies[i].bZ <= floorZ { ground(); setState(7) } else { syncLift() }
+        case 7:   // landing, frame 833+t, >18 -> idle
+            enemies[i].fr = 833 + t; ground()
+            if t > 18 { setState(1) }
+        case 10:   // rise, frame 320+t, z -= e[3], >21 -> 11 (target z = player z+70, cap 400)
+            enemies[i].fr = 320 + t
+            enemies[i].bZ -= CGFloat(frameByte(3)); syncLift()
+            if t > 21 { setState(11) }
+        case 11:   // airborne chase, frame 350+t%12 (file 0xE4F74)
+            enemies[i].fr = 350 + t % 12; facePlayer()
+            if abs(dx) > 45 { enemies[i].x += dx > 0 ? 2 : -2 }
+            if abs(dy) > 1 { enemies[i].y += dy > 0 ? 0.5 : -0.5 }
+            let pzAbs = CGFloat(floorH(px, py)) + pz
+            let tz = min(470, pzAbs + (pzAbs > 400 ? 10 : 70))
+            if enemies[i].bZ < tz { enemies[i].bZ += 1 } else if enemies[i].bZ > tz { enemies[i].bZ -= 1 }
+            syncLift()
+            if abs(dx) < 50 && abs(dy) <= 6 && abs(enemies[i].bZ - pzAbs) < 25 { setState(22) }
+            else if t > 300 { setState(13) }
+        case 12:   // airborne reposition to the mirrored point, frame 350+t%12 (file 0xE5199)
+            enemies[i].fr = 350 + t % 12
+            if t == 0 { enemies[i].bTargetX = 2 * enemies[i].x - px; enemies[i].bTargetY = 2 * mapY - playerMapY }
+            moveToward(enemies[i].bTargetX, enemies[i].bTargetY, 2, 0.5); syncLift()
+            if t > 50, let area = motorBossArea() { enemies[i].bArea = area; enemies[i].bPhase = 0; setState(105) }
+            else if t > 150 { setState(13) }
+        case 13:   // descend, frame 370+t, z -= e[3], >26 -> 14
+            enemies[i].fr = 370 + t
+            enemies[i].bZ -= CGFloat(frameByte(3)); syncLift()
+            if t > 26 { setState(14) }
+        case 14:   // guard/decision, frame 400+t%13 (file 0xE5534)
+            enemies[i].fr = 400 + t % 13; facePlayer()
+            enemies[i].bZ -= CGFloat(frameByte(3)); syncLift()
+            if Int.random(in: 0..<10, using: &rng) == 0, let area = motorBossArea() {
+                enemies[i].bArea = area; enemies[i].bPhase = 0; setState(105)
+            } else if t <= 70 {
+                let pzAbs = CGFloat(floorH(px, py)) + pz
+                if abs(dx) < 50 && abs(dy) <= 6 && abs(enemies[i].bZ - pzAbs) < 25 { setState(23) }
+            } else {
+                if Int.random(in: 0..<7, using: &rng) == 0 { setState(15) }
+                else if Int.random(in: 0..<6, using: &rng) == 0 { setState(16) }
+                else if Int.random(in: 0..<5, using: &rng) == 0 { setState(17) }
+                else if Int.random(in: 0..<4, using: &rng) == 0 { setState(6) }
+            }
+        case 15:   // Diod summon, frame 420+t%49; spawn at frame 454 (file 0xE5712)
+            enemies[i].fr = 420 + t % 49
+            enemies[i].bZ -= CGFloat(frameByte(2)); syncLift()
+            if t % 49 == 34 {
+                let s: CGFloat = enemies[i].node.facingLeft ? -1 : 1
+                let (ox, oy): (CGFloat, CGFloat) = t < 50 ? (15, 0) : (t < 100 ? (57, -15) : (85, 15))
+                spawnBossMinion("Diod", x: enemies[i].x + s * ox, mapY: mapY + oy)
+            }
+            if t > 150 { setState(10) }
+        case 16:   // bomb attack, frame 470+t%57; bombs at frames 496/515 (file 0xE5A7D)
+            enemies[i].fr = 470 + t % 57
+            enemies[i].bZ -= CGFloat(frameByte(2)); syncLift()
+            if t % 57 == 26 || t % 57 == 45 {
+                let s: CGFloat = enemies[i].node.facingLeft ? -1 : 1
+                spawnEnemyBomb(x: enemies[i].x + s * 30, y: enemies[i].y)
+            }
+            if t > 110 { setState(10) }
+        case 17:   // counterattack/summon, frame 530+t%62, >120 -> 10 (file 0xE5D02)
+            enemies[i].fr = 530 + t % 62
+            enemies[i].bZ -= CGFloat(frameByte(2)); syncLift()
+            let f = 530 + t % 62
+            if f >= 544 && f <= 564 { scan(7) }
+            if [550, 555, 560, 565].contains(f) {
+                let s: CGFloat = enemies[i].node.facingLeft ? -1 : 1
+                spawnEnemyBomb(x: enemies[i].x + s * 30, y: enemies[i].y)
+                spawnBossMinion("Diod", x: enemies[i].x + s * 40, mapY: mapY)
+            }
+            if t > 120 { setState(10) }
+        case 22:   // frame 1020+t, scan 7 at 1024..1030, >13 -> 14
+            enemies[i].fr = 1020 + t; syncLift()
+            if (1024...1030).contains(1020 + t) { scan(7) }
+            if t > 13 { setState(14) }
+        case 23:   // frame 1040+t, scan 7 at 1048..1053, >16 -> 14
+            enemies[i].fr = 1040 + t; syncLift()
+            if (1048...1053).contains(1040 + t) { scan(7) }
+            if t > 16 { setState(14) }
+        case 24:   // frame 1060+t, scan 7 at 1068..1076, >22 -> idle
+            enemies[i].fr = 1060 + t; ground()
+            if (1068...1076).contains(1060 + t) { scan(7) }
+            if t > 22 { setState(1) }
+        case 102:   // heavy attack, frame 1390+t%36, scan 13 from frame 1419, >34 -> 103
+            enemies[i].fr = 1390 + t % 36; ground()
+            if 1390 + t % 36 >= 1419 { scan(13) }
+            if t > 34 { setState(103) }
+        case 103:   // frame 1425 hold, >140 -> 104
+            enemies[i].fr = 1425; ground()
+            if t > 140 { setState(104) }
+        case 104:   // frame 1431+t%36, >34 -> 11
+            enemies[i].fr = 1431 + t % 36; ground()
+            if t > 34 { setState(11) }
+        case 105:   // area chase (IsInArea file 0xE7CA0, handler file 0xE6275)
+            enemies[i].fr = 350 + t % 12
+            let area = enemies[i].bArea
+            let phase1: [Int: (CGFloat, CGFloat)] = [1: (110, 446), 2: (205, 448), 3: (295, 455), 4: (390, 454)]
+            let phase0X: [Int: CGFloat] = [1: 180, 2: 220, 3: 240, 4: 320]
+            if enemies[i].bPhase == 0 {
+                let tx = phase0X[area] ?? 246
+                moveToward(tx, 340, 2, 1)
+                if enemies[i].bZ < 400 { enemies[i].bZ += 2 } else if enemies[i].bZ > 400 { enemies[i].bZ -= 2 }
+                if abs(enemies[i].x - tx) <= 2 && abs(mapY - 340) <= 2 && abs(enemies[i].bZ - 400) <= 4 { enemies[i].bPhase = 1 }
+            } else if enemies[i].bPhase == 1 {
+                let (tx, tz) = phase1[area] ?? (246, 450)
+                moveToward(tx, 295, 2, 1)
+                if enemies[i].bZ < tz { enemies[i].bZ += 2 } else if enemies[i].bZ > tz { enemies[i].bZ -= 2 }
+                if abs(enemies[i].x - tx) <= 2 && abs(mapY - 295) <= 2 && abs(enemies[i].bZ - tz) <= 4 { enemies[i].bPhase = 2 }
+            } else {
+                enemies[i].node.facingLeft = area >= 3
+                setState(102)
+            }
+            syncLift()
+            let pzAbs = CGFloat(floorH(px, py)) + pz
+            if enemies[i].bState == 105 && abs(dx) < 50 && abs(dy) <= 6 && abs(enemies[i].bZ - pzAbs) < 25 { setState(22) }
+        case 18:   // grounded light reaction, frame 740+t, >11 -> idle
+            enemies[i].fr = 740 + t; ground()
+            if t > 11 { setState(1) }
+        case 50:   // airborne light reaction, frame 660+t, >42 -> 14
+            enemies[i].fr = 660 + t; syncLift()
+            if t > 42 { setState(14) }
+        case 51:   // airborne light reaction, frame 710+t, >27 -> 14
+            enemies[i].fr = 710 + t; syncLift()
+            if t > 27 { setState(14) }
+        case 52:   // strong reaction, frame 760+t, unhittable (file 0xE71C4)
+            enemies[i].fr = 760 + t; syncLift()
+            if t == 0 { enemies[i].bHitCount += 1 }
+            if 760 + t == 770 && enemies[i].state.hp <= 0 { setState(29) }
+            else if t > 41 { enemies[i].node.facingLeft.toggle(); setState(12) }
+        case 53:   // flip, then 52
+            enemies[i].node.facingLeft.toggle(); setState(52)
+        case 73:   // frame 600+t, >50 -> 14 (entry source unconfirmed)
+            enemies[i].fr = 600 + t; syncLift()
+            if t > 50 { setState(14) }
+        case 29:   // death: fly home (246,357,z 457), frame 350+t%12 (file 0xE4B06)
+            enemies[i].fr = 350 + t % 12
+            if t == 0 {
+                for j in enemies.indices where enemies[j].kind == "Diod" && !enemies[j].dead {
+                    enemies[j].dead = true; enemies[j].dying = 12
+                }
+                GameLog.log("BOSS2 death state 29, Diods cleared")
+            }
+            enemies[i].node.facingLeft = enemies[i].x > 246
+            moveToward(246, 357, 1.0 / 3.0, 0.5)
+            if enemies[i].bZ < 457 { enemies[i].bZ += 1 } else if enemies[i].bZ > 457 { enemies[i].bZ -= 1 }
+            syncLift()
+            if abs(enemies[i].x - 246) <= 1 && abs(mapY - 357) <= 1 && abs(enemies[i].bZ - 457) <= 1 {
+                enemies[i].x = 246; enemies[i].y = sceneY(357); setState(27)
+            }
+        case 27:   // death pose, frame 1160+(t/2)%87, >170 -> 26
+            enemies[i].fr = 1160 + (t / 2) % 87; syncLift()
+            if t > 170 { setState(26) }
+        case 26:   // death/end pose, frame 1090; ControlMotorBoss state 8 starts the end dialog
+            enemies[i].fr = 1090; syncLift()
+            if boss2EndPhase == 0 && !dialogActive && enemies[i].state.hp <= 0 {
+                px = 31; py = sceneY(374); pz = 0; jumpT = -1; fallT = -1
+                enemies[i].node.facingLeft = true
+                startDialog("MAPBOSS2_END")
+                if !dialogActive { setState(81); finishMotorBossEndDialog() }   // dialog already seen this session: skip to the key
+                GameLog.log("BOSS2 end dialog start")
+            }
+        case 25:   // end-dialog pose, frame 1090+(t/2)%64
+            enemies[i].fr = 1090 + (t / 2) % 64; syncLift()
+        case 28:   // frame 1250+(t/2)%29, >56 -> 101
+            enemies[i].fr = 1250 + (t / 2) % 29; syncLift()
+            if t > 56 { setState(101) }
+        case 101:   // frame 1333 hold
+            enemies[i].fr = 1333; syncLift()
+        case 100:   // frame 1323+(t/2)%65
+            enemies[i].fr = 1323 + (t / 2) % 65; syncLift()
+        case 81:   // reward pose, frame 1280+(t/2)%28 (file 0xE496A)
+            enemies[i].fr = 1280 + (t / 2) % 28; syncLift()
+            if t == 57 { dropGems(i, force: true) }   // gem value 7 from gemValue (ctor +0x7b)
+            if t == 225 { dropItem("ItemEnergy2", n: 1, x: enemies[i].x, y: enemies[i].y) }
+        default:
+            setState(1)
+        }
+        enemies[i].bTick += 1
+        enemies[i].age += 1
+        // Airborne rotor sound: process tail (file 0xE7362) plays sound 80 every 60
+        // age ticks while airborne (not in state 81).
+        if enemies[i].age % 60 == 0 && enemies[i].lift > 0 && enemies[i].bState != 81 { Sfx.playSound(80) }
+    }
+
+    /// MotorBoss::IsInArea (file 0xE7CA0): the player is high (z > 440), above
+    /// y 310, and inside one of four x bands. Returns the area 1...4 or nil.
+    private func motorBossArea() -> Int? {
+        let pzAbs = CGFloat(floorH(px, py)) + pz
+        let my = mapH - py
+        guard pzAbs > 440, my < 310 else { return nil }
+        switch px {
+        case 273...318: return 1
+        case 369...423: return 2
+        case 81...135: return 3
+        case 186...230: return 4
+        default: return nil
+        }
+    }
+
+    /// Direct minion spawn for boss summons (the pending machinery only runs in
+    /// stage mode, so boss rooms spawn at once).
+    private func spawnBossMinion(_ kind: String, x: CGFloat, mapY: CGFloat) {
+        guard let k = cfg?.enemies[kind] else { return }
+        let node = ActorNode(set: k.set)
+        node.position = CGPoint(x: x, y: sceneY(mapY)); node.zPosition = 2000 - sceneY(mapY)
+        addChild(node)
+        nextID += 1
+        enemies.append(Enemy(id: nextID, kind: kind, node: node, state: Combat.State(hp: k.hp.first ?? 10), x: x, y: sceneY(mapY), strong: false))
+        let sv = speeds(kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        GameLog.log("BOSS2 summon \(kind) at (\(Int(x)),\(Int(mapY)))")
+    }
+
+    /// Enemy bomb (MotorBoss states 16/17): an ItemBomb that only hurts the player.
+    /// Planted kind 2; stepPlanted detonates it after 40 ticks (timing approximated —
+    /// ItemBomb process file 0x783B0 was not fully decoded).
+    private func spawnEnemyBomb(x: CGFloat, y: CGFloat) {
+        let node = ActorNode(set: "ITEM17"); node.show(224)
+        node.position = CGPoint(x: x, y: y); node.zPosition = 2000 - y
+        addChild(node)
+        planted.append(Planted(node: node, x: x, y: y, t: 0, kind: 2, dir: 0))
     }
 
     /// Per-frame x velocity of an attack animation: signed byte e[2] of the frame record (exe: table[frame*7+5] << 8 in 24.8 = px per tick),
