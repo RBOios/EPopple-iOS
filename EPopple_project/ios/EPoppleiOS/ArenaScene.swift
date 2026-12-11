@@ -1108,7 +1108,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) }   // v4.191: MAP004 HQ cutscene   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || caveWait >= 0 }   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -2173,6 +2173,30 @@ final class ArenaScene: SKScene {
         GameLog.log("SPEAKER disk released id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=MAP007")
     }
 
+    /// v4.192: ControlCaveStage4 (ctor file 0xEFE70, process file 0xEFE80), created by
+    /// createObjects4 (call file 0xEB0E6) only when DS:0x7aac == 3 — StartPoint 3, the
+    /// return from Boss 3 (ControlEndBoss3 -> MAP004 start point 3). Counter +0x04:
+    /// every 10 ticks EffectQuake(1) (call file 0xEFEAD); EffectPang pairs at counters
+    /// 0/5/10/20/30 with x 760/780, 738/770, 778/778, 730/780, 728/770 (the other
+    /// EffectPang args are z 1000, 604, 7 and type 1/2/3 — the port pang is 2D, drawn
+    /// at the gate row y 887); playSound(0x11) every tick; after counter > 90 each
+    /// player's pending energy delta (+0x3a) drops by current HP (+0x36) / 3 and the
+    /// control deletes. Port: sound throttled to the quake ticks, HP/3 applied at once
+    /// (never lethal: HP - HP/3), no input lock (the exe control does not lock either).
+    private func stepCaveCollapse() {
+        guard caveCollapseT >= 0 else { return }
+        let t = caveCollapseT
+        if t % 10 == 0 { startQuake(1); Sfx.playSound(0x11) }
+        let pangsAt: [Int: [CGFloat]] = [0: [760, 780], 5: [738, 770], 10: [778, 778], 20: [730, 780], 30: [728, 770]]
+        if let xs = pangsAt[t] { for x in xs { spawnPang(x: x, y: sceneY(887)) } }
+        if t > 90 {
+            caveCollapseT = -1
+            if !playerDead { let dmg = pHP / 3; pHP -= dmg; GameLog.log("CAVE collapse end MAP004 hpDmg=\(dmg) pHP=\(pHP)") }
+            return
+        }
+        caveCollapseT += 1
+    }
+
     // NextStage codes (table at ds 0x32b0): 2 Stage0, 3 Stage1, 4 Stage2, 6 Stage3, 7 Stage4, 10 Stage6, 12 Stage7 (others are boss / event / warp screens not in the port)
     private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 13: "MAPBOSS4", 15: "MAPOCK", 10: "MAP006", 12: "MAP007", 11: "MAP003EV"]   // v4.186: code 11 = loadStage3Event (loader table DS:0x32B4, file 0x1538B4)
     private static let gateTable = Library.load([String: [GateJSON]].self, "Data/_gates.json") ?? [:]
@@ -2181,11 +2205,21 @@ final class ArenaScene: SKScene {
     private var carry = false
 
     private var caveT = 0
+    private var caveWait = -1   // v4.192: CaveGate state 5 (process file 0x5FC50): after the 60-count the gate quakes (EffectQuake(1), call file 0x5FE9F) and the stage change waits for the counter to pass 40
+    private var caveCollapseT = -1   // v4.192: ControlCaveStage4 counter (process file 0xEFE80), armed on MAP004 entry from Boss 3
     private func stepGates() {
         if gateGrace > 0 { gateGrace -= 1; return }
-        if stage == "MAP004" {   // CaveGate (0x39650/0x39ab0): stand in x (744,784), map y (887,896) for 60 ticks -> NextStage 8 (Boss 3)
-            if px > 744, px < 784, sceneY(py) > 880, sceneY(py) < 900, jumpT < 0 { caveT += 1 } else { caveT = 0 }
-            if caveT > 60 { caveT = 0; arrivedFromCode = 7; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); GameLog.log("GATE cave MAP004 -> MAPBOSS3 nextCode=8 fromCode=7"); return }
+        if stage == "MAP004" {   // CaveGate (ctor file 0x5FBF0, process file 0x5FC50, IsInArea file 0x600B0): stand in x (744,784), map y (887,896); state 2 counts +0x26 every other tick to > 60, state 4 locks the player, state 5 counts down to 1 -> EffectQuake(1) (call file 0x5FE9F) + dust + sound 0x42, then counter > 40 -> NextStage 8 (Boss 3). Leaving the area early (state 3) counts +0x26 down and quakes (EffectQuake(1), call file 0x6000E) + sound 0x42 when it passes 0.
+            if caveWait >= 0 {
+                caveWait += 1
+                if caveWait > 40 { caveWait = -1; arrivedFromCode = 7; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); GameLog.log("GATE cave MAP004 -> MAPBOSS3 nextCode=8 fromCode=7"); return }
+            } else if px > 744, px < 784, sceneY(py) > 880, sceneY(py) < 900, jumpT < 0 {
+                caveT += 1
+                if caveT > 60 { caveT = 0; caveWait = 0; startQuake(1); Sfx.playSound(0x42, stage: stage); GameLog.log("GATE cave quake state5 MAP004") }
+            } else {
+                if caveT >= 10 { startQuake(1); Sfx.playSound(0x42, stage: stage); GameLog.log("GATE cave abort quake state3 caveT=\(caveT) MAP004") }   // v4.192: exe quakes after the state-3 countdown; port quakes on exit (caveT >= 10 avoids boundary flicker)
+                caveT = 0
+            }
         }
         if stage == "MAP006", specialKey > 0, doorT == 0, spclT == 0, jumpT < 0, abs(px - 303) < 40, abs(sceneY(py) - 1550) < 30 {
             specialKey -= 1; doorT = 1; spclReturn = CGPoint(x: px, y: py); onStatus?("SpecialKey used"); GameLog.log("DOOR key used stage=MAP006 keys=\(specialKey) pos=(303,1550)")   // ControlSpecialOpenDoor (0xF9E50): key door, players locked
@@ -3144,6 +3178,7 @@ final class ArenaScene: SKScene {
         // The event HQ/statue themselves are (re)created below, after enemies=[].
         statueNode?.removeFromParent(); statueNode = nil
         hq4Phase = stage == "MAP004" && map004HQStage < 2 ? 0 : -1; hq4T = 0; hq4FightSpawned = false
+        caveT = 0; caveWait = -1; caveCollapseT = stage == "MAP004" && arrivedFromCode == 8 ? 0 : -1   // v4.192: createObjects4 (file 0xEB0CC) creates ControlCaveStage4 only when DS:0x7aac == 3 (StartPoint 3, the Boss 3 return)
         if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
@@ -4128,6 +4163,7 @@ final class ArenaScene: SKScene {
         if bossWalk { stepBossWalk(); return }
         if speakerPhase != 0, stepSpeakerCutscene() { return }   // v4.177: ControlSpeaker_ST7 camera pan / eye-open / OPEN cliff pan
         if stepArena() { refreshPlayer(); return }   // v4.190: MAP002 electric-wall arena cutscene phases freeze the world (walk/pan/dialog)
+        stepCaveCollapse()   // v4.192: ControlCaveStage4 is a control-list actor — it runs even while the MAP004 HQ cutscene freezes the world
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
@@ -6553,7 +6589,7 @@ final class ArenaScene: SKScene {
         case 10:                                                      // fall (exe 0x21): frame 0x4ae, z -= t each tick until it lands
             enemies[i].fr = 1198
             enemies[i].lift = max(0, enemies[i].lift - CGFloat(t))
-            if enemies[i].lift <= 0 { go(11) }
+            if enemies[i].lift <= 0 { startQuake(1); go(11) }   // v4.192: Ocking::process (file 0x13A720) state 0x21 fall -> canStandGround -> EffectQuake(1) (call file 0x13BA1C) -> state 0x14
         case 11:                                                      // after landing (exe 0x14): frame 0x4ae + t for 69 ticks
             enemies[i].fr = 1198 + min(t, 68)
             if t > 69 { go(12) }
