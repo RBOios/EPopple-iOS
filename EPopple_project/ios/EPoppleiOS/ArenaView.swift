@@ -37,6 +37,10 @@ struct ArenaStartRequest: Equatable {
 /// v4.209: the swap button shows the other character's idle sprite at
 /// their stored level/form (the select/portrait_*.png files it used before
 /// are purple decoration shapes, not portraits).
+/// v4.211: all four round buttons use a white 50% fill (user request,
+/// replacing the teal/red/green/dark fills) with dark labels for contrast,
+/// and the swap button shrinks its sprite so the 교대 label sits inside
+/// the circle like the other buttons' labels.
 /// v4.206: overlay state pushed by the scene on change (swap character,
 /// item counts/selection). A class so the scene callback can write it.
 final class ArenaControlModel: ObservableObject {
@@ -117,9 +121,9 @@ struct ArenaView: View {
                     Spacer()
                     itemButton(diameter: btn)
                     actionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
-                                 diameter: btn, color: .red) { scene.attackPressed() }
+                                 diameter: btn) { scene.attackPressed() }
                     actionButton("점프", frame: 158,
-                                 diameter: btn, color: .green) { scene.jumpPressed() }
+                                 diameter: btn) { scene.jumpPressed() }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -130,27 +134,30 @@ struct ArenaView: View {
     /// Character swap: shows the character you will become — their idle
     /// sprite (CPU frame 62 / FAN frame 30, the _arena.json idle frames)
     /// in their stored level/form set, via the same Library.frameImage
-    /// path as the attack/jump buttons. Tap swaps in place. Falls back
-    /// to the 교대 label if the frame is missing.
+    /// path as the attack/jump buttons. Tap swaps in place.
+    /// v4.211: sprite shrunk to the upper part of the circle with the 교대
+    /// label inside at the bottom, matching the attack/jump buttons'
+    /// internal layout; white 50% fill with a dark label.
     private func swapButton(diameter: CGFloat) -> some View {
         let other = controls.state.character == "FAN" ? "CPU" : "FAN"
         return Button { scene.swapPressed() } label: {
-            ZStack {
-                Circle().fill(Color.black.opacity(0.35))
+            VStack(spacing: 0) {
                 if let img = formImage(character: other, level: controls.state.otherLevel,
                                        frame: other == "FAN" ? 30 : 62) {
                     Image(uiImage: img)
                         .resizable()
                         .interpolation(.none)
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: diameter * 0.82, height: diameter * 0.82)
+                        .frame(width: diameter * 0.66, height: diameter * 0.55)
                         .opacity(0.95)
-                } else {
-                    Text("교대").font(Font.caption.bold()).foregroundColor(.white.opacity(0.9))
                 }
-                Circle().stroke(Color.white.opacity(0.7), lineWidth: 2)
+                Text("교대")
+                    .font(Font.caption.bold())
+                    .foregroundColor(.black.opacity(0.85))
             }
             .frame(width: diameter, height: diameter)
+            .background(Circle().fill(Color.white.opacity(0.5)))
+            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
         }
         .accessibilityLabel("캐릭터 교대")
     }
@@ -158,8 +165,9 @@ struct ArenaView: View {
     /// Item button: selected item's pickup sprite (ITEM17 frames, the same
     /// art as the in-world pickups) over a small name+count label; tap uses
     /// it, long-press cycles bomb -> mine -> rocket -> card. Count 0 dims
-    /// the sprite/label/background so the button reads as empty but stays
-    /// recognisable (and cyclable). Selection/counts arrive via
+    /// the sprite (greyscale + faded), label, and border so the button
+    /// reads as empty but stays recognisable (and cyclable); the white
+    /// 50% fill (v4.211) is the same either way. Selection/counts arrive via
     /// ArenaControlState, so pickup auto-select, cycling, using the last
     /// one, and character swap (shared selection) all refresh the image.
     private func itemButton(diameter: CGFloat) -> some View {
@@ -184,11 +192,10 @@ struct ArenaView: View {
                 }
                 Text("\(names[sel]) \(counts[sel])")
                     .font(Font.caption.bold())
-                    .foregroundColor(.white.opacity(empty ? 0.45 : 0.98))
-                    .shadow(color: .black.opacity(0.85), radius: 1, x: 0, y: 1)
+                    .foregroundColor(.black.opacity(empty ? 0.35 : 0.85))
             }
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(Color.blue.opacity(empty ? 0.18 : 0.4)))
+            .background(Circle().fill(Color.white.opacity(0.5)))
             .overlay(Circle().stroke(Color.white.opacity(empty ? 0.35 : 0.7), lineWidth: 2))
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
@@ -214,11 +221,11 @@ struct ArenaView: View {
     }
 
     /// Attack/jump button with the current character's sprite over a small
-    /// Korean label. The label is white with a dark shadow rather than the
-    /// Android screenshot's red text, which would disappear on the red
-    /// attack button. Button geometry and the SwiftUI Button action are
-    /// unchanged from v4.206, preserving simultaneous attack+jump input.
-    private func actionButton(_ label: String, frame: Int, diameter: CGFloat, color: Color, action: @escaping () -> Void) -> some View {
+    /// Korean label. v4.211: white 50% fill (was red/green) with a dark
+    /// label for contrast on the light fill. Button geometry and the
+    /// SwiftUI Button action are unchanged from v4.206, preserving
+    /// simultaneous attack+jump input.
+    private func actionButton(_ label: String, frame: Int, diameter: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 0) {
                 if let img = actionButtonImage(frame: frame) {
@@ -230,11 +237,10 @@ struct ArenaView: View {
                 }
                 Text(label)
                     .font(Font.caption.bold())
-                    .foregroundColor(.white.opacity(0.98))
-                    .shadow(color: .black.opacity(0.85), radius: 1, x: 0, y: 1)
+                    .foregroundColor(.black.opacity(0.85))
             }
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(color.opacity(0.4)))
+            .background(Circle().fill(Color.white.opacity(0.5)))
             .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
         }
         .accessibilityLabel(label)
