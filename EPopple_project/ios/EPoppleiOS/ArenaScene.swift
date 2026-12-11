@@ -643,10 +643,11 @@ final class ArenaScene: SKScene {
         let n: String
         if stage.hasPrefix("MAPBOSS") { n = "FLOORBS" + String(stage.dropFirst(7)) }
         else if stage == "MAPSPCL" { n = "FLOORSP" }   // special room: MAPSPCL.png + FLOORSP.DAT (336x240)
+        else if stage == "MAP003EV" { n = "FLOORE3" }   // v4.186: loadStage3Event (file 0xF3090) loadMap(0x12)=MAP003EV.DAT + loadTile(0x22)=MAP003EV.PTL; floor is FLOORE3.DAT (240x50 cells, base 600)
         else if let k = Int(tail) { n = "FLOOR\(k)" }
         else { n = "FLOOR" + tail }
         guard let f = FloorMap(name: n) else { return }
-        f.bridgeGap = stage.hasPrefix("MAPBOSS") || stage == "MAPOCK" ? 0 : (stage == "MAP004" ? 100 : 48)   // MAP004: rooms are 96 px apart (guess: SunkBlock/jump route)
+        f.bridgeGap = stage.hasPrefix("MAPBOSS") || stage == "MAPOCK" || stage == "MAP003EV" ? 0 : (stage == "MAP004" ? 100 : 48)   // v4.186: MAP003EV pits are the glass puzzle — no bridgeGap crossing   // MAP004: rooms are 96 px apart (guess: SunkBlock/jump route)
         // v4.183: ConveyerController belt strips (ctor file 0x5EBC0 args from the
         // createObjects0/1/2 call sites; changeAttrConvey file 0x3D660, dir 3 = +x+y).
         // The exe clears the strip in the ctor and rewrites it after 70 in-view
@@ -2152,7 +2153,7 @@ final class ArenaScene: SKScene {
     }
 
     // NextStage codes (table at ds 0x32b0): 2 Stage0, 3 Stage1, 4 Stage2, 6 Stage3, 7 Stage4, 10 Stage6, 12 Stage7 (others are boss / event / warp screens not in the port)
-    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 13: "MAPBOSS4", 15: "MAPOCK", 10: "MAP006", 12: "MAP007"]
+    private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 13: "MAPBOSS4", 15: "MAPOCK", 10: "MAP006", 12: "MAP007", 11: "MAP003EV"]   // v4.186: code 11 = loadStage3Event (loader table DS:0x32B4, file 0x1538B4)
     private static let gateTable = Library.load([String: [GateJSON]].self, "Data/_gates.json") ?? [:]
     private var arrivedFromCode = 0
     private var gateGrace = 0
@@ -2172,6 +2173,14 @@ final class ArenaScene: SKScene {
             let my = Int(mapH - py)
             if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpTarget = "MAPBOSS4"; warpTargetCode = 10; warpT = 1; onStatus?("WARP -> Boss 4"); GameLog.log("WARP start stage=MAP006 pad x=590..635 y=1145..1165 floor=1311 -> MAPBOSS4") }
         }
+        if stage == "MAP003", pickedKeyDisks.contains(62), jumpT < 0, abs(px - 1088) < 24, abs(sceneY(py) - 1000) < 20 {
+            arrivedFromCode = 6; carry = true; GameLog.log("GATE event door MAP003 -> MAP003EV code=11 disk=62")
+            stage = "MAP003EV"; onStageChange?("MAP003EV"); return
+        }   // v4.186: exe door opens by using KeyDisk 62 (ItemSelectScreen::process2 file 0xAE5B0, type 0x3e -> door state 1, file 0xAEDF5) after the DS:0x7b2f cutscene chain creates it (createObjects3 file 0x56753); port pickup==use (v4.143) and the cutscene chain is v4.188, so picked disk 62 + door proximity is the entry for now
+        if stage == "MAP003EV", glassDone, px >= 1580 {
+            arrivedFromCode = 11; carry = true; GameLog.log("GATE event exit MAP003EV -> MAP003 code=6 (shell exit, v4.187 replaces with fight win)")
+            stage = "MAP003"; onStageChange?("MAP003"); return
+        }   // v4.186 shell exit only: exe exit is Control2EventStage3 win -> DS:0x8c45=1 -> NextStage 6 (playStage3Event file 0xF3A70), ported in v4.187
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
             guard let code = g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
@@ -2184,6 +2193,86 @@ final class ArenaScene: SKScene {
             onStageChange?(target)
             return
         }
+    }
+
+    // v4.186: MAP003EV glass-floor room (CtrRoom_St3 ctor file 0xF3B40, process file
+    // 0xF3C30). Pattern table DS:0x55c4 (file 0x155BC4), 9x7 colours; tile origins
+    // x = 32+64c (DS:0x5604), y = 140+40r (DS:0x5628); each nonzero tile is a 32x24
+    // glass block raised to height 600 by changeGlassFloor (file 0xF5650) over pit
+    // floor. Expected colour starts at 2 and cycles 2->3->1; landing (z was > 600
+    // airborne, then grounded) on a different cell of the wrong colour breaks it
+    // (height 1), landing on the expected colour plays sound 98 and sparkles the
+    // neighbouring nonzero tiles. Goal rect x 286..336, map y 101..140 grounded
+    // (process file 0xF52F6) fades and teleports the player to (1430,390), view
+    // (1080,200), then Event3control1 starts (v4.187). Port: air->ground transition
+    // is the landing trigger (heights OFF: pz > 0 airborne; ON: zAbs > 600);
+    // broken tiles restore when the player next jumps (exe restores the current
+    // tile while airborne — approximated to all broken tiles).
+    private static let glassPattern: [[Int]] = [[0,0,2,3,3,3,1,0,0],[0,0,1,1,1,2,1,0,0],[0,3,0,0,0,0,0,3,0],[1,2,2,1,3,1,2,1,1],[3,1,3,3,2,1,3,2,3],[2,2,1,1,2,2,1,2,1],[2,3,2,3,1,3,1,3,2]]
+    private var glassExpect = 2
+    private var glassCell = (4, 6)
+    private var glassBroken: Set<Int> = []
+    private var glassAir = false
+    private var glassDone = false
+    private var glassSparkT = -1
+    private var glassFadeT = -1
+    private var glassSparkNodes: [ActorNode] = []
+    private var evDoorNode: ActorNode?
+    private func glassOverrides() -> [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] {
+        guard stage == "MAP003EV" else { return [] }
+        var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
+        for r in 0..<7 { for c in 0..<9 where Self.glassPattern[r][c] != 0 && !glassBroken.contains(r * 9 + c) {
+            out.append((x0: 32 + 64 * c, y0: 140 + 40 * r, x1: 64 + 64 * c, y1: 164 + 40 * r, h: 600, mask: false))
+        } }
+        return out
+    }
+    private func stepGlassRoom() {
+        guard stage == "MAP003EV", !playerDead else { return }
+        if glassSparkT >= 0 {
+            glassSparkT += 1
+            for n in glassSparkNodes { n.show(556 + glassSparkT / 4 % 7) }
+            if glassSparkT > 28 { for n in glassSparkNodes { n.removeFromParent() }; glassSparkNodes = []; glassSparkT = -1 }
+        }
+        if glassFadeT >= 0 { glassFadeT -= 1; overlay(.black, max(0, CGFloat(glassFadeT) / 40 * 0.85)) }
+        let my = sceneY(py)
+        if !glassDone, jumpT < 0, px > 286, px < 336, my > 101, my < 140 {
+            glassDone = true
+            px = 1430; py = sceneY(390); spawnPoint = CGPoint(x: px, y: py)
+            if let f = floorMap { let h = f.z(Int(px), 390); zAbs = f.isReal(h) ? CGFloat(h) : 600 }
+            glassFadeT = 40; overlay(.black, 0.85)
+            GameLog.log("GLASS goal -> teleport (1430,390) stage=MAP003EV")
+            onStatus?("Event room")
+            return
+        }
+        let air = heights ? zAbs > 600 : (jumpT >= 0 || fallT >= 0 || pz > 0)
+        if air, !glassAir, !glassBroken.isEmpty { glassBroken = []; applyOverrides() }
+        if glassAir, !air, jumpT < 0 {
+            let c = Int((px - 32) / 64), r = Int((my - 140) / 40)
+            if c >= 0, c < 9, r >= 0, r < 7, px >= CGFloat(32 + 64 * c), px < CGFloat(64 + 64 * c), my >= CGFloat(140 + 40 * r), my < CGFloat(164 + 40 * r) {
+                let v = Self.glassPattern[r][c]
+                if v != 0, (c, r) != glassCell {
+                    if v == glassExpect {
+                        Sfx.playSound(98)
+                        glassExpect = glassExpect == 2 ? 3 : glassExpect == 3 ? 1 : 2
+                        for n in glassSparkNodes { n.removeFromParent() }; glassSparkNodes = []
+                        for (dc, dr) in [(1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)] {
+                            let nc = c + dc, nr = r + dr
+                            guard nc >= 0, nc < 9, nr >= 0, nr < 7, Self.glassPattern[nr][nc] != 0 else { continue }
+                            let n = ActorNode(set: "ITEM17"); n.show(556)
+                            n.position = CGPoint(x: CGFloat(48 + 64 * nc), y: sceneY(CGFloat(152 + 40 * nr)))
+                            n.zPosition = 3000; addChild(n); glassSparkNodes.append(n)
+                        }
+                        glassSparkT = 0
+                        GameLog.log("GLASS ok cell=(\(c),\(r)) colour=\(v) next=\(glassExpect)")
+                    } else {
+                        glassBroken.insert(r * 9 + c); applyOverrides()
+                        GameLog.log("GLASS break cell=(\(c),\(r)) colour=\(v) expect=\(glassExpect)")
+                    }
+                }
+                glassCell = (c, r)
+            }
+        }
+        glassAir = air
     }
 
     /// v4.160: MAP007 -> MAPOCK exit (exe Control2Stage7, ctor file 0x10C090, process file 0x1326C0;
@@ -2244,6 +2333,9 @@ final class ArenaScene: SKScene {
             if stage7ExitT > 60 { overlay(.black, CGFloat(stage7ExitT - 60) / 100) }   // fadeInOutBlack(160 - counter)
             if stage7ExitT > 159 {
                 stage7ExitState = 0; stage7ExitT = 0
+        glassExpect = 2; glassCell = (4, 6); glassBroken = []; glassAir = false; glassDone = false; glassSparkT = -1; glassFadeT = -1; for n in glassSparkNodes { n.removeFromParent() }; glassSparkNodes = []   // v4.186: CtrRoom_St3 ctor (file 0xF3B40) expected colour 2, start cell (4,6)
+        evDoorNode?.removeFromParent(); evDoorNode = nil
+        if stage == "MAP003", pickedKeyDisks.contains(62) { let n = ActorNode(set: "BACKST3"); n.show(67); n.position = CGPoint(x: 1088, y: sceneY(1000)); n.zPosition = 2000 - sceneY(1000); addChild(n); evDoorNode = n }   // v4.186: ControlEvent3OpenDoor show (file 0xC4710) putSprite(1088,888,slot14,frame 67..78); port anchors at actor (1088,1000)
                 arrivedFromCode = 12; carry = true
                 GameLog.log("STAGE7EXIT MAP007 -> MAPOCK nextCode=15 fromCode=12")
                 stage = "MAPOCK"   // didSet rebuilds + reset (clears camOverride and the fade overlay)
@@ -2393,6 +2485,8 @@ final class ArenaScene: SKScene {
     private func stageStart() -> CGPoint {
         if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
         // arrive at the gate of the new stage that leads back to the stage we came from
+        if stage == "MAP003EV" { return CGPoint(x: 300, y: sceneY(388)) }   // v4.186: initViewPlayerStage3Event (file 0x5AED0) initPosition(300,388), view (145,200)
+        if stage == "MAP003", arrivedFromCode == 11 { return CGPoint(x: 1110, y: sceneY(1050)) }   // v4.186: ControlEvent3OpenDoor fields +0x2f/+0x33 = (1110,1050) return walk target (ctor file 0xC4480)
         if stage == "MAPSPCL" { return CGPoint(x: 210, y: sceneY(220)) }   // ControlSpecialRoomEvent state 2 puts player 1 at (0xd2, 0xdc)
         if stage == "MAP006", arrivedFromCode == 14, let r = spclReturn { return r }
         if stage == "MAP004", arrivedFromCode == 8 { return CGPoint(x: 764, y: sceneY(900)) }   // back from Boss 3: beside the cave gate (exe StartPoint 3, position guessed)
@@ -3412,7 +3506,7 @@ final class ArenaScene: SKScene {
                 if bossClearTimer == 1 && stage == "MAPBOSS4" { startDialog("MAPBOSS4_END") }   // v4.176: ControlBoss4Event2
                 if bossClearTimer > 240 && !dialogActive { finishBoss() }
             }
-        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
@@ -3606,6 +3700,7 @@ final class ArenaScene: SKScene {
             + hqFloorOverrides   // v4.153: ControlEvent1_2 changeBlockZHeight writes (sealed entrance + raised row)
             + snowFloorOverrides   // v4.161: SnowBomb1/2 changeBlockZHeight walls / opened path
             + (stage == "MAP007" && bridgeKeysShown > 0 ? [(x0: 1488, y0: 1088, x1: 1584, y1: 1144, h: 332, mask: false)] : [])   // v4.178: Speaker_OPEN state 9 changeBlockZHeight (file 0x1375B0)
+            + glassOverrides()   // v4.186: CtrRoom_St3 changeGlassFloor (file 0xF5650) 32x24 blocks at height 600
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
