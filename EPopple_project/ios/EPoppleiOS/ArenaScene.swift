@@ -638,6 +638,8 @@ final class ArenaScene: SKScene {
         arenaFloor?.isHidden = false
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
         arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1   // v4.190: before applyOverrides — the SW seal reads it
+        statueNode?.removeFromParent(); statueNode = nil   // v4.191: reset() recreates it on a MAP004 entry while the fight is pending
+        hq4Phase = stage == "MAP004" && map004HQStage < 2 ? 0 : -1; hq4T = 0; hq4FightSpawned = false
         guard !stage.isEmpty else { return }
         // MAP000..MAP007 -> FLOOR0..FLOOR7 (no leading zeros), MAPBOSSn -> FLOORBSn, MAPOCK -> FLOOROCK
         let tail = String(stage.dropFirst(3))
@@ -691,6 +693,16 @@ final class ArenaScene: SKScene {
                 // v4.190: MAP002 arena spots — the ev copies are Control2Stage2's
                 // waves (stepArena spawns them) and the plain Diod x4 exist only
                 // once DS:0x7b18 is clear (createObjects2 else-branch, file 0x55738).
+                if stage == "MAP004" {
+                    // v4.191: createObjects4 (file 0xE9C00) branches on DS:0x7b58/0x7b59:
+                    // Control8 (dialog, HQ posed) -> Control9 (statue + fight) -> plain
+                    // Trans1(825,897)/Stander1(779,964)/Motor(520,998). The plain copies
+                    // and the proximity HQ exist only in the branch that owns them;
+                    // stepMap004HQ spawns the event HQ/fight itself.
+                    if s.cls == "HighQuality" { return false }
+                    if map004HQStage < 2, (s.cls == "Trans1" && s.x == 825 && s.y == 897) || (s.cls == "Stander1" && s.x == 779 && s.y == 964) || (s.cls == "Motor" && s.x == 520 && s.y == 998) { return false }
+                    return true
+                }
                 guard stage == "MAP002", Self.arenaSpots.contains(where: { Int($0.0) == s.x && Int($0.1) == s.y }) else { return true }
                 if s.ev == true { return false }
                 return !(s.cls == "Diod" && !arenaDone)
@@ -1096,7 +1108,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 }   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) }   // v4.191: MAP004 HQ cutscene   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -2455,6 +2467,266 @@ final class ArenaScene: SKScene {
             return false
         }
     }
+    // v4.191: MAP004 HighQuality/statue event (Control8Stage4 ctor file 0xEE250 /
+    // process file 0xEE350 / show file 0xEF9E0, then Control9Stage4 ctor file
+    // 0xEFB80 / process file 0xEFC10 + Statue ctor file 0x5C060 / process file
+    // 0x5C120 / show file 0x5C590). createObjects4 (file 0xE9C00) tail: while
+    // DS:0x7b58 == 1 (Stage4SAVE+0x0c, check file 0xEB1C1) it creates
+    // Control8Stage4(30) (call file 0xEB1DE); else while DS:0x7b59 == 1
+    // (+0x0d, file 0xEB1F6) Control9Stage4(15) (call file 0xEB213); else plain
+    // Trans1(825,897)/Stander1(779,964)/Motor(520,998) (calls file
+    // 0xEB25A/0xEB291/0xEB2CB). Control8's ctor spawns HighQuality at (776,935)
+    // in back/statue pose state 0x0b (EnemyInfo[30] +0x41, file 0xEE2B4) and
+    // arms trigger rect x 513..730, y 904..1016 (+0x2b/+0x33/+0x2f/+0x37) with
+    // view target (550,110) (+0x3b/+0x3f). Process states (+0x28): 1 wait for a
+    // grounded player (+0x40 == 0) with z > 1000 inside the rect, swap in the
+    // event stand/walk handlers; 2/3 auto-walk to (584,981) (+0x5b/+0x5f) and
+    // pause ~8 ticks; 4 auto-walk to (642,965) (+0x4b/+0x4f, FAN (615,999))
+    // and pause; 5 pan the view to (550,110) (x 2/tick, y 1/tick, CanScroll
+    // off); 6 dialog pages 0..28 (TALK4MX, loadStage4 file 0xDC080; advance =
+    // Enter/P1AT/P2AT, file 0xEE98B; typewriter frame = base + counter/5,
+    // counter += 100 at the clamp; pages 2/28 are waits — page 2 sets HQ
+    // state 0x0c (file 0xEEA17) and waits for the turn to reach 0x0d, page 28
+    // sets HQ runaway 0x22 (file 0xEEA48), creates EffectPang (768,873) +
+    // Statue(768,872,z 136,frame 13,item 0,count 0,flip 1) + Control9 inline
+    // (files 0xEEA9A/0xEEAD7) and waits for HQ to despawn); 7 restore handlers
+    // + CanScroll, clear DS:0x7b58, delete. Control9 state 0 waits for view
+    // x > 350, y < 180, then spawns ControlMotor(779,964) /
+    // ControlStander1(825,897, EnemyInfo 15) / ControlTrans1(708,1010) /
+    // ControlMotor(520,998) (calls file 0xEFC71/0xEFCB0/0xEFCF4/0xEFD33);
+    // state 1 waits for EnemyInfo[15] to clear (the Stander1), activates the
+    // Statue (+0x22 = 1, file 0xEFD85), clears DS:0x7b59 (file 0xEFD8B) and
+    // deletes — the Motors/Trans1 need not die. Statue ctor writes blocked
+    // floor cells (6 wide from x-24, rows y/8 and y/8+1, height ground+62
+    // with the high bit); process explodes at counters 0/10/16/20/22/25
+    // (playSoundStereo 41 + EffectEnemyDie bursts), then past 30 restores the
+    // cells, calls createItem(768,872,0,0) — type 0 has no branch in
+    // createItem (file 0x5BCB0), so no reward — and deletes. HQ pose states
+    // (process file 0x50770): 0x0a/0x0b frame 561 + (t/2) % 98 (file 0x50D89),
+    // 0x0c frame 472 + t for ~87 ticks (file 0x50DF8), 0x0f frame 306 - t for
+    // ~24 ticks (file 0x50E67), 0x0d STAND2 240..279 (file 0x50F1F).
+    private var map004HQStage = 0   // persisted (SaveData.map004HQStage): 0 dialog, 1 statue fight, 2 done
+    private var hq4Phase = -1       // -1 inactive, 0 armed, 1 walk1, 2 pause, 3 walk2, 4 pause, 5 pan, 6 dialog1, 7 turn, 8 dialog2, 9 flee, 10 fight, 11 statue explosion
+    private var hq4T = 0
+    private var hq4FightSpawned = false
+    private var statueNode: ActorNode?
+
+    /// The event HQ at its ctor spot/pose (the plain proximity spawn is suppressed in buildStage).
+    private func spawnMap004HQ() {
+        guard let k = cfg?.enemies["HighQuality"], !enemies.contains(where: { $0.kind == "HighQuality" }) else { return }
+        let node = ActorNode(set: k.set); addChild(node); nextID += 1
+        enemies.append(Enemy(id: nextID, kind: "HighQuality", node: node, state: Combat.State(hp: Self.spawnHP(kind: "HighQuality", stage: stage, k: k)), x: 776, y: sceneY(935), strong: false))
+        let sv = speeds("HighQuality", nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        enemies[enemies.count - 1].bs = 0x0B; enemies[enemies.count - 1].bt = 0; enemies[enemies.count - 1].fr = 561; enemies[enemies.count - 1].tag = 11
+        initEnemyZ(enemies.count - 1)
+        node.position = CGPoint(x: 776, y: sceneY(935)); node.zPosition = 2000 - sceneY(935)
+        node.facingLeft = true   // HQ ctor +0x14 = 1 (file 0x50630)
+        node.show(561)
+        GameLog.log("HQ4 spawn HQ pos=(776,935) stage=MAP004")
+    }
+
+    /// Statue(768,872, frame 13, flip 1): BACKST4 frame 13 (already in the packs),
+    /// drawn flipped at the map spot; the ctor's blocked cells become a floor
+    /// override (see applyOverrides) until the explosion restores them.
+    private func createStatue(pang: Bool) {
+        if statueNode == nil {
+            let n = ActorNode(set: "BACKST4"); n.show(13); n.facingLeft = true
+            n.position = CGPoint(x: 768, y: sceneY(872)); n.zPosition = 2000 - sceneY(872)
+            addChild(n); statueNode = n
+        }
+        if pang {
+            let n = ActorNode(set: "ITEM17"); n.show(556)
+            n.position = CGPoint(x: 768, y: sceneY(873)); n.zPosition = 2000 - sceneY(873)
+            addChild(n); pangs.append((n, 0))   // EffectPang (768,873), frame base 556
+        }
+        applyOverrides()
+        GameLog.log("HQ4 statue created pang=\(pang) stage=MAP004")
+    }
+
+    /// Control9 state 0 -> 1: the four fight spawns (tag 11; only the Stander1's
+    /// death activates the statue). Delay 60 = the _event_groups.json Control9
+    /// delay the port used before; pang warnings 26 ticks before arrival.
+    private func spawnMap004Fight() {
+        hq4FightSpawned = true; hq4Phase = 10; hq4T = 0
+        for (cls, x, y) in [("Motor", 779, 964), ("Stander1", 825, 897), ("Trans1", 708, 1010), ("Motor", 520, 998)] as [(String, CGFloat, CGFloat)] {
+            pending.append((60, cls, x, sceneY(y), nil, nil, 0, 11, 0, 0, false))
+            let n = ActorNode(set: "ITEM17"); n.show(556)
+            n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2000 - sceneY(y)
+            n.isHidden = true   // pang t runs -34..28 in stageSpawn: hidden until t >= 0, then shows for ~29 ticks
+            addChild(n); pangs.append((n, -34))
+        }
+        GameLog.log("HQ4 fight spawn stage=MAP004")
+        onStatus?("Statue guards")
+    }
+
+    /// HQ pose for the current MAP004_HQ2 line (exe page = line + 3): pages
+    /// 3/5/10/16/20/26 set state 0x0a, pages 4/8/13/19/25 set 0x0d, the rest
+    /// keep the previous pose. Called from showDialogLine.
+    private func map004HQDialogPose() {
+        guard dlgKey == "MAP004_HQ2", let i = enemies.firstIndex(where: { $0.kind == "HighQuality" && !$0.dead }) else { return }
+        let bs: Int
+        switch dlgIdx {
+        case 0, 2, 7, 13, 17, 23: bs = 0x0A
+        case 1, 5, 10, 16, 22: bs = 0x0D
+        default: return
+        }
+        if enemies[i].bs != bs { enemies[i].bs = bs; enemies[i].bt = 0 }
+    }
+
+    /// Tick the event HQ while the world is frozen (pose anim / turn / flee),
+    /// including node placement; a despawned HQ is removed like in stepEnemies.
+    private func stepMap004HQEnemy() {
+        guard let i = enemies.firstIndex(where: { $0.kind == "HighQuality" }) else { return }
+        refreshEnemyZ(i)
+        if enemies[i].dead { enemies[i].dying -= 1 } else { stepHighQuality(i, dx: px - enemies[i].x, dy: py - enemies[i].y) }
+        enemies[i].node.position = CGPoint(x: enemies[i].x, y: enemies[i].y + enemies[i].lift)
+        enemies[i].node.zPosition = 2000 - enemies[i].y
+        if let f = enemies[i].fr { enemies[i].node.show(f) }
+        if enemies[i].dead && enemies[i].dying <= 0 { enemies[i].node.removeFromParent(); enemies.remove(at: i) }
+    }
+
+    /// One tick of Control8Stage4/Control9Stage4. Returns true while the
+    /// cutscene phases (walk/pause/pan/dialog/turn/flee) freeze the world;
+    /// the armed/fight/explosion phases run alongside normal play.
+    private func stepMap004HQ() -> Bool {
+        guard stage == "MAP004", hq4Phase >= 0 else { return false }
+        if hq4Phase >= 1 && hq4Phase <= 9 { invuln = max(invuln, 2) }   // event handlers clear the hittable flag
+        switch hq4Phase {
+        case 0:
+            if map004HQStage == 0 {
+                // State 1 trigger (file 0xEE47D): grounded, z > 1000, inside the rect.
+                // floorH stands in for the player z (the rect floor reads 1002+).
+                let my = sceneY(py)
+                guard !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 513, px < 730, my > 904, my < 1016, floorH(px, py) > 1000 else { return false }
+                if Library.frameSet("TALK4MX") == nil {
+                    // No dialog set in the packs: skip straight to the statue fight
+                    // rather than soft-locking the stage progression.
+                    GameLog.log("HQ4 dialog skipped (TALK4MX missing) stage=MAP004")
+                    if let i = enemies.firstIndex(where: { $0.kind == "HighQuality" && !$0.dead }) { enemies[i].bs = 0x22; enemies[i].bt = 0 }
+                    createStatue(pang: true); spawnMap004Fight()
+                    return false
+                }
+                spawnMap004HQ()
+                hq4Phase = 1; hq4T = 0
+                GameLog.log("HQ4 trigger pos=(\(Int(px)),\(Int(my))) stage=MAP004")
+                return true
+            }
+            // Control9 state 0: view x > 350, y < 180 (DOS view origin). Port
+            // equivalent: camera left edge past 350 and top edge above map y 180
+            // is unreachable in the 480x270 viewport at this room, so the
+            // proximity fallback (300x220 of the statue, event-group convention)
+            // is what normally fires it on re-entry.
+            let viewX = camBase.x - size.width / 2, viewTopY = sceneY(camBase.y + size.height / 2)
+            let near = abs(px - 768) < 300 && abs(sceneY(py) - 872) < 220
+            guard !playerDead, (viewX > 350 && viewTopY < 180) || near else { return false }
+            spawnMap004Fight()
+            return false
+        case 1, 3:
+            // Auto-walk (states 2/4): (584,981) then (642,965), bossWalk speed.
+            let tx: CGFloat = hq4Phase == 1 ? 584 : 642, ty = sceneY(hq4Phase == 1 ? 981 : 965)
+            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
+            if d <= 2.5 {
+                px = tx; py = ty; walkTick = 0; hq4Phase += 1; hq4T = 0
+                GameLog.log("HQ4 arrived phase=\(hq4Phase) stage=MAP004")
+            } else {
+                px += dx / d * 2.5; py += dy / d * 2.5
+                player.facingLeft = dx < 0; walkTick += 1
+            }
+            stepMap004HQEnemy()
+            return true
+        case 2, 4:
+            // Arrival pause (states 3/4): counter > 7 in 1P.
+            hq4T += 1
+            stepMap004HQEnemy()
+            if hq4T > 7 {
+                hq4T = 0
+                if hq4Phase == 2 { hq4Phase = 3 } else { hq4Phase = 5; camOverride = camBase; player.facingLeft = false }
+            }
+            return true
+        case 5:
+            // State 5: pan to the exe view (550,110). The view y is a DOS screen
+            // row (screen_y = map_y - floor_z + 302; floor here reads 1002), so
+            // view centre (710,210) is map (710,910) — framing player (642,965),
+            // HQ (776,935) and the statue spot (768,872) in the 480x270 viewport.
+            stepMap004HQEnemy()
+            if panCamera(to: CGPoint(x: 710, y: sceneY(910)), speedX: 2, speedY: 1) {
+                hq4Phase = 6; hq4T = 0
+                startDialog("MAP004_HQ1", force: true)
+                GameLog.log("HQ4 dialog1 start stage=MAP004")
+            }
+            return true
+        case 6:
+            stepMap004HQEnemy()
+            if dialogActive { stepDialog(); return true }
+            // Page 2 wait: HQ turns 0x0c -> 0x0f -> 0x0d (file 0xEEA17).
+            if let i = enemies.firstIndex(where: { $0.kind == "HighQuality" && !$0.dead }) { enemies[i].bs = 0x0C; enemies[i].bt = 0 }
+            hq4Phase = 7; hq4T = 0
+            GameLog.log("HQ4 turn start stage=MAP004")
+            return true
+        case 7:
+            stepMap004HQEnemy()
+            hq4T += 1
+            let turned = !enemies.contains(where: { $0.kind == "HighQuality" && !$0.dead && $0.bs != 0x0D })
+            if turned || hq4T > 200 {
+                hq4Phase = 8; hq4T = 0
+                startDialog("MAP004_HQ2", force: true)
+                GameLog.log("HQ4 dialog2 start stage=MAP004")
+            }
+            return true
+        case 8:
+            stepMap004HQEnemy()
+            if dialogActive { stepDialog(); return true }
+            // Page 28: HQ flees (0x22), Statue + Control9 are created (file
+            // 0xEEA35); the fight spawns at once (the view is already past the
+            // Control9 condition), the player stays locked until HQ is gone.
+            if let i = enemies.firstIndex(where: { $0.kind == "HighQuality" && !$0.dead }) { enemies[i].bs = 0x22; enemies[i].bt = 0 }
+            createStatue(pang: true)
+            spawnMap004Fight()   // sets phase 10; the flee wait below re-locks it
+            hq4Phase = 9; hq4T = 0
+            GameLog.log("HQ4 flee + statue + fight stage=MAP004")
+            return true
+        case 9:
+            stepMap004HQEnemy()
+            // Pending fight spawns/pangs tick through stageSpawn normally, but the
+            // world is frozen here — run it so the 60-tick delay overlaps the flee.
+            stageSpawn()
+            if !enemies.contains(where: { $0.kind == "HighQuality" && !$0.dead }) {
+                // State 7: control restored, DS:0x7b58 cleared.
+                camOverride = nil; walkTick = 0
+                if map004HQStage == 0 { map004HQStage = 1; autoSave() }
+                hq4Phase = 10; hq4T = 0
+                GameLog.log("HQ4 control restored, fight continues stage=MAP004")
+            }
+            return true
+        case 10:
+            // Control9 state 1: wait for the Stander1 (EnemyInfo 15) to clear.
+            guard hq4FightSpawned else { return false }
+            let standerAlive = enemies.contains { $0.tag == 11 && $0.kind == "Stander1" && !$0.dead } || pending.contains { $0.tag == 11 && $0.cls == "Stander1" }
+            if !standerAlive {
+                if map004HQStage < 2 { map004HQStage = 2; autoSave() }   // DS:0x7b59 cleared (file 0xEFD8B)
+                hq4Phase = 11; hq4T = 0
+                GameLog.log("HQ4 stander down, statue explodes stage=MAP004")
+            }
+            return false
+        default:   // 11: Statue explosion (process file 0x5C120), counters 0/10/16/20/22/25, done past 30
+            if [0, 10, 16, 20, 22, 25].contains(hq4T) {
+                Sfx.playSound(41)   // ENEMYDIE (playSoundStereo 41)
+                let offs: [(CGFloat, CGFloat)] = [(0, 0), (-14, -30), (14, -46), (-8, -62), (10, -20), (0, -52)]
+                let o = offs[[0, 10, 16, 20, 22, 25].firstIndex(of: hq4T) ?? 0]
+                playMotorDieEffect(at: CGPoint(x: 768 + o.0, y: sceneY(872) + 30 - o.1))
+            }
+            hq4T += 1
+            if hq4T > 30 {
+                statueNode?.removeFromParent(); statueNode = nil
+                applyOverrides()   // floor cells restored (ground + high bit)
+                hq4Phase = -1; hq4T = 0
+                GameLog.log("HQ4 statue gone stage=MAP004")
+                onStatus?("Statue destroyed")
+            }
+            return false
+        }
+    }
+
     private func glassOverrides() -> [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] {
         guard stage == "MAP003EV" else { return [] }
         var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
@@ -2867,6 +3139,11 @@ final class ArenaScene: SKScene {
         for n in arenaShadowNodes { n.removeFromParent() }; arenaShadowNodes = []
         for a in arenaArcNodes { a.node.removeFromParent() }; arenaArcNodes = []
         arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1; arenaWave = 0; arenaWaveT = 0; applyOverrides()
+        // v4.191: Control8/Control9Stage4 are recreated on every MAP004 load
+        // while their Stage4SAVE bytes are pending; a reset cancels any run.
+        // The event HQ/statue themselves are (re)created below, after enemies=[].
+        statueNode?.removeFromParent(); statueNode = nil
+        hq4Phase = stage == "MAP004" && map004HQStage < 2 ? 0 : -1; hq4T = 0; hq4FightSpawned = false
         if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
@@ -2899,6 +3176,10 @@ final class ArenaScene: SKScene {
         // step() returns early while a dialog is active and the drop would freeze behind it.
         if inStage, let h = Self.entryDropZ[stage] { dropZ = CGFloat(h); dropT = 0; dropHalf = true; GameLog.log("ENTRY drop stage=\(stage) dropZ=\(h)") }
         enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0; bossBarT = 0
+        if stage == "MAP004" {   // v4.191: ctor-time actors (Control8's posed HQ / Control9's statue)
+            if map004HQStage == 0 { spawnMap004HQ() } else if map004HQStage == 1 { createStatue(pang: false) }
+            applyOverrides()
+        }
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
         redAlertNode?.removeFromParent(); redAlertNode = nil
@@ -2985,7 +3266,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -3010,6 +3291,7 @@ final class ArenaScene: SKScene {
         speakerPasswordSolved = s.speakerPasswordSolved; speakerPowerOn = s.speakerPowerOn; speakerBridgeDone = s.speakerBridgeDone   // v4.178: before buildStage — Elevator3 gating reads it
         map003EventStage = s.map003EventStage   // v4.188: before buildStage — disk 62/63 spawn gating reads it
         arenaDone = s.map002ArenaDone   // v4.190: before buildStage — arena arming + Diod spawn gating read it
+        map004HQStage = s.map004HQStage   // v4.191: before buildStage — HQ/statue/plain spawn gating reads it
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -3038,6 +3320,7 @@ final class ArenaScene: SKScene {
         speakerPasswordSolved = false; speakerPowerOn = false; speakerBridgeDone = false   // v4.178
         map003EventStage = 0; map003PendingEvent = 0   // v4.188
         arenaDone = false   // v4.190
+        map004HQStage = 0   // v4.191
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -3205,6 +3488,16 @@ final class ArenaScene: SKScene {
         // file 0xBB8A0 state 6, show file 0xBC1D0; TALK2X da3[48]/FNT2X da4[52],
         // already in packs). "뭐... 뭐야 이건?" / "갇혀 버린 건가?"
         "MAP002_ARENA": ("TALK2X", [DLine(x: 132, y: 133, a: 175, b: 184, sp: 5), DLine(x: 100, y: 139, a: 185, b: 192, sp: 5)]),
+        // v4.191: MAP004 Control8Stage4 dialog (process file 0xEE350 state 6, show
+        // file 0xEF9E0; TALK4MX da3[60]/FNT4MX da4[64] via loadStage4 file
+        // 0xDC080, already in packs, 1071 frames). Exe pages 0..28 split at the
+        // page-2 turn wait: HQ1 = pages 0-1 (HQ groaning in back pose, player
+        // calls out), HQ2 = pages 3-27 (HQ warns the player off, names the
+        // nameless mountain, flees leaving the statue guards). Bubble positions
+        // from the show function: default (120,102), player pages (120,165),
+        // HQ shout pages 3/5 (130,120). 2P variant pages omitted.
+        "MAP004_HQ1": ("TALK4MX", [DLine(x: 120, y: 102, a: 0, b: 13, sp: 5), DLine(x: 120, y: 165, a: 15, b: 29, sp: 5)]),
+        "MAP004_HQ2": ("TALK4MX", [DLine(x: 130, y: 120, a: 31, b: 42, sp: 5), DLine(x: 120, y: 165, a: 59, b: 78, sp: 5), DLine(x: 130, y: 120, a: 80, b: 96, sp: 5), DLine(x: 120, y: 102, a: 98, b: 117, sp: 5), DLine(x: 120, y: 102, a: 119, b: 129, sp: 5), DLine(x: 120, y: 165, a: 145, b: 150, sp: 5), DLine(x: 120, y: 165, a: 160, b: 171, sp: 5), DLine(x: 120, y: 102, a: 173, b: 187, sp: 5), DLine(x: 120, y: 102, a: 206, b: 227, sp: 5), DLine(x: 120, y: 102, a: 254, b: 273, sp: 5), DLine(x: 120, y: 165, a: 275, b: 293, sp: 5), DLine(x: 120, y: 165, a: 295, b: 307, sp: 5), DLine(x: 120, y: 165, a: 324, b: 336, sp: 5), DLine(x: 120, y: 102, a: 338, b: 362, sp: 5), DLine(x: 120, y: 102, a: 391, b: 405, sp: 5), DLine(x: 120, y: 102, a: 407, b: 418, sp: 5), DLine(x: 120, y: 165, a: 435, b: 451, sp: 5), DLine(x: 120, y: 102, a: 472, b: 493, sp: 5), DLine(x: 120, y: 102, a: 520, b: 541, sp: 5), DLine(x: 120, y: 102, a: 543, b: 570, sp: 5), DLine(x: 120, y: 102, a: 572, b: 596, sp: 5), DLine(x: 120, y: 102, a: 626, b: 634, sp: 5), DLine(x: 120, y: 102, a: 636, b: 655, sp: 5), DLine(x: 120, y: 102, a: 657, b: 674, sp: 5), DLine(x: 120, y: 102, a: 696, b: 716, sp: 5)]),
         "MAP004": ("TALK4MX", [DLine(x: 64, y: 118, a: 800, b: 815, sp: 5), DLine(x: 67, y: 119, a: 817, b: 833, sp: 5), DLine(x: 160, y: 118, a: 835, b: 845, sp: 5), DLine(x: 162, y: 120, a: 847, b: 855, sp: 5), DLine(x: 68, y: 119, a: 857, b: 873, sp: 5), DLine(x: 67, y: 120, a: 875, b: 887, sp: 5), DLine(x: 67, y: 121, a: 889, b: 909, sp: 5), DLine(x: 164, y: 118, a: 911, b: 924, sp: 5), DLine(x: 165, y: 120, a: 926, b: 938, sp: 5), DLine(x: 68, y: 121, a: 954, b: 965, sp: 5), DLine(x: 67, y: 120, a: 967, b: 987, sp: 5), DLine(x: 68, y: 119, a: 989, b: 999, sp: 5), DLine(x: 69, y: 120, a: 1001, b: 1021, sp: 5), DLine(x: 68, y: 118, a: 1023, b: 1035, sp: 5), DLine(x: 69, y: 117, a: 1037, b: 1049, sp: 5), DLine(x: 164, y: 118, a: 1051, b: 1068, sp: 5)]),
         "MAP007": ("TALK7X", [DLine(x: 110, y: 130, a: 770, b: 781, sp: 5), DLine(x: 93, y: 110, a: 783, b: 790, sp: 5)]),
         "MAPBOSS3": ("TALK3X", [DLine(x: 106, y: 140, a: 0, b: 13, sp: 5), DLine(x: 104, y: 143, a: 15, b: 27, sp: 5), DLine(x: 110, y: 123, a: 29, b: 30, sp: 50), DLine(x: 110, y: 123, a: 31, b: 32, sp: 50), DLine(x: 110, y: 123, a: 33, b: 34, sp: 50), DLine(x: 106, y: 143, a: 35, b: 41, sp: 5), DLine(x: 104, y: 144, a: 43, b: 57, sp: 5), DLine(x: 110, y: 123, a: 59, b: 60, sp: 50), DLine(x: 110, y: 123, a: 61, b: 62, sp: 50), DLine(x: 106, y: 143, a: 63, b: 70, sp: 10)]),
@@ -3271,6 +3564,7 @@ final class ArenaScene: SKScene {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
         boss1DialogPose()   // v4.167: BossStage1Control boss-pose choreography for this line
         motorBossDialogPose()   // v4.171: ControlMotorBoss boss-pose choreography for this line
+        map004HQDialogPose()   // v4.191: Control8Stage4 HQ pose per line (0x0a/0x0d)
         let l = d.lines[dlgIdx]
         let n = ActorNode(set: d.set); n.zPosition = 7000
         // v4.140: DLine (x,y) are DOS 320x200 screen coords, but the scene viewport is 480x270 —
@@ -3834,6 +4128,7 @@ final class ArenaScene: SKScene {
         if bossWalk { stepBossWalk(); return }
         if speakerPhase != 0, stepSpeakerCutscene() { return }   // v4.177: ControlSpeaker_ST7 camera pan / eye-open / OPEN cliff pan
         if stepArena() { refreshPlayer(); return }   // v4.190: MAP002 electric-wall arena cutscene phases freeze the world (walk/pan/dialog)
+        if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
@@ -4076,6 +4371,7 @@ final class ArenaScene: SKScene {
             + (stage == "MAP007" && bridgeKeysShown > 0 ? [(x0: 1488, y0: 1088, x1: 1584, y1: 1144, h: 332, mask: false)] : [])   // v4.178: Speaker_OPEN state 9 changeBlockZHeight (file 0x1375B0)
             + glassOverrides()   // v4.186: CtrRoom_St3 changeGlassFloor (file 0xF5650) 32x24 blocks at height 600
             + (stage == "MAP002" && !arenaDone && arenaPhase == 0 ? Self.arenaSealCells.map { (x0: $0.0, y0: $0.1, x1: $0.0 + 8, y1: $0.1 + 8, h: 999, mask: false) } : [])   // v4.190: ControlStage2Event3 ctor seals the SW diagonal (changeBlockZHeight 999, file 0xBB720); trigger unseals to the baked 803
+            + (stage == "MAP004" && statueNode != nil ? [(x0: 744, y0: 872, x1: 792, y1: 888, h: 999, mask: false)] : [])   // v4.191: Statue ctor blocked cells (6 wide from x-24, rows y/8..y/8+1, ground+62 high-bit; 999 = unwalkable here), restored after the explosion
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
@@ -4289,7 +4585,8 @@ final class ArenaScene: SKScene {
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
-        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
+        // v4.191: HQ event pose states 0x0A..0x0F are +0x35 = 4 / unhittable in the exe, like runaway 0x22.
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -4840,6 +5137,7 @@ final class ArenaScene: SKScene {
         if let groups = Self.eventGroups[stage] {
             for (gi, g) in groups.enumerated() where gi < eventDone.count && !eventDone[gi] {
                 if g.ev == "Control2Stage2" { continue }   // v4.190: the arena waves are driven by stepArena, not the proximity event group
+                if g.ev == "Control9Stage4" { continue }   // v4.191: the statue fight is driven by stepMap004HQ, not the proximity event group
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
                 guard near else { continue }
                 eventDone[gi] = true
@@ -4853,7 +5151,7 @@ final class ArenaScene: SKScene {
                 }
             }
         }
-        for i in pangs.indices { pangs[i].t += 1; pangs[i].node.show(556 + pangs[i].t / 4) }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0)
+        for i in pangs.indices { pangs[i].t += 1; pangs[i].node.isHidden = pangs[i].t < 0; if pangs[i].t >= 0 { pangs[i].node.show(556 + pangs[i].t / 4) } }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0); v4.191: negative t = delayed warning
         pangs.removeAll { if $0.t > 28 { $0.node.removeFromParent(); return true }; return false }
         for i in pending.indices { pending[i].t -= 1 }
         for p in pending where p.t <= 0 {
@@ -5546,14 +5844,17 @@ final class ArenaScene: SKScene {
     /// HighQuality state machine (process$:HighQuality 0x2A170, docs/ENEMIES.md, v4.129). bs is the exe state.
     /// No scanAttack exists: the only damage is attack state 0x14 at t==5 (4 damage, once, box |dx|<55, |dy|<20).
     /// States 1/2/0x1E are stationary waits (frames from the ActEnemy tables in docs/analysis/tables_by_class.json,
-    /// all identity tables, so frame = base + t: STAND 0..97, STAND2 240..279, SHIELD1 140..236). The +0x35=4 states
-    /// (0x0A..0x0F) are hit-reaction animations the player cannot reach, so they are not implemented. State 0x19 is the
+    /// all identity tables, so frame = base + t: STAND 0..97, STAND2 240..279, SHIELD1 140..236). State 0x19 is the
     /// shield the player triggers by hitting HQ (see applyPlayerHits).
+    /// v4.191: the +0x35=4 pose states 0x0A/0x0B (frame 561 + (t/2) % 98, file
+    /// 0x50D89), 0x0C (472 + t, ~87 ticks, file 0x50DF8), 0x0F (306 - t, ~24
+    /// ticks, file 0x50E67) and 0x0D (STAND2 240 + t % 40, file 0x50F1F) are
+    /// the Control8Stage4 dialog poses; unhittable (applyPlayerHits skips them).
     /// v4.145: state 0x22 (runaway) — trigger is the scripted ControlEvent1_2 (process file 0xB37F0), NOT an
     /// HP/distance/timer condition on HQ itself. Its step 1 waits for a grounded player inside the MAP000 rect
     /// x 2607..3200, y 1090..1200 (ctor file 0xB3780); after the scripted sequence its step-4 page 2 sets
     /// HighQualityPTR (the MAP000 HQ) to state 0x22, t=0 (file 0xB3E6A). v4.153 ports the whole cutscene
-    /// (stepHQEvent above); the MAP004 HQ has no such event and keeps fighting.
+    /// (stepHQEvent above); the MAP004 HQ is Control8Stage4's (stepMap004HQ, v4.191).
     /// In 0x22 HQ is unhittable (+0x35=0), plays the run frames below, and despawns at t==130 (file 0x50CFA:
     /// HighQualityPTR and the 0x7d34 table slot are cleared; no gems drop). Run frames are the word table at
     /// DS 0x2836 (file 0x152E36), indexed by t % 132.
@@ -5603,6 +5904,23 @@ final class ArenaScene: SKScene {
             enemies[i].bt += 1
             enemies[i].fr = 140 + enemies[i].bt
             if enemies[i].bt > 95 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+        case 0x0A, 0x0B:
+            // v4.191: back/statue pose (file 0x50D89), stationary, unhittable.
+            enemies[i].bt += 1
+            enemies[i].fr = 561 + (enemies[i].bt / 2) % 98
+        case 0x0C:
+            // v4.191: turn toward the player (file 0x50DF8), then 0x0F.
+            enemies[i].bt += 1
+            enemies[i].fr = 472 + enemies[i].bt
+            if enemies[i].bt > 86 { enemies[i].bs = 0x0F; enemies[i].bt = 0 }
+        case 0x0F:
+            enemies[i].bt += 1
+            enemies[i].fr = 306 - enemies[i].bt
+            if enemies[i].bt > 23 { enemies[i].bs = 0x0D; enemies[i].bt = 0 }
+        case 0x0D:
+            // v4.191: front idle pose (file 0x50F1F, STAND2 loop), stationary.
+            enemies[i].bt += 1
+            enemies[i].fr = 240 + enemies[i].bt % 40
         case 0x22:
             // v4.145: runaway (see header comment). Unhittable (applyPlayerHits skips bs 0x22); the run
             // frames come from the exe table; at t==130 HQ despawns with no gems and no death sound.

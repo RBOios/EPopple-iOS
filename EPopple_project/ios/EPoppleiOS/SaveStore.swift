@@ -84,6 +84,11 @@ struct SaveData: Codable, Equatable {
     /// done; exe flag 1 = pending, 0 = done, cleared by Control2Stage2
     /// state 7, file 0xB8C13). Default false so older saves decode.
     var map002ArenaDone: Bool = false
+    /// v4.191: MAP004 HighQuality/statue event (Control8Stage4/Control9Stage4):
+    /// 0 = dialog pending (exe DS:0x7b58 = Stage4SAVE+0x0c), 1 = statue fight
+    /// pending (DS:0x7b59 = Stage4SAVE+0x0d), 2 = both clear (plain spawns).
+    /// Default 0 so older saves decode (the event replays once).
+    var map004HQStage: Int = 0
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
