@@ -514,6 +514,198 @@ final class ArenaScene: SKScene {
             }
         }
     }
+    // ---- Snow_Punch + ControlEvent6_SnowBomb1/2 (MAP006, v4.161) ----
+    // Exe evidence (file = symbols.json addr + 0x36600): createObjects6 (file 0xF1880) branches on the
+    // persistent flag bytes DS:0x7baa / 0x7bad..0x7baf. Flag set (event pending): ControlEvent6_SnowBomb1
+    // (ctor file 0x11E3F0) / SnowBomb2 (ctor file 0x11E830) are created; their ctors spawn the Snow_Punch
+    // stacks (ctor file 0x11DBE0) with segment counts 9 / 5,7,6 and a pointer to the flag byte, and wall
+    // off floor cells with changeBlockZHeight (999 / 1999). Flag clear (event done): createObjects6 spawns
+    // a remnant 2-segment Snow_Punch directly (count 2, no flag pointer) and no control, so the floor
+    // keeps its FLOOR6 default (the opened path). Snow_Punch is a Backactor stack: show (file 0x11DEE0)
+    // draws an ITEM17 shadow sprite 247/248 (slot 4) plus BACKST6 frames 0 (body) / 1 or 2 (top) every
+    // 17 px; setAttacked (file 0x11E2C0) plays sound 0x44 and, only for a PowerAttack (player state
+    // 0x0a, set by A_Powering), enters state 3 which drops one segment after 33 ticks (process file
+    // 0x11DCB0); at count 2 a jump attack (player state 0x15, set by A_Jump) enters state 4, which clears
+    // *flagPtr; any other hit enters state 2, a 200-tick shake playing sound 69 every 60 ticks (an
+    // unloaded slot, Sfx sample-0 fallback). SnowBomb1 process (file 0x11E4C0): flag clear -> EffectQuake(1)
+    // + sound 0x11, then quakes at counters 20/27/30/34/38/50 (sounds 2/1/2/1/2/1), fadeInOutWhite
+    // (file 0x38B60) 4*counter up to counter 25 then back down, DS:0x8d14 (snowfall) = 2 at counter 50,
+    // and the next tick the four cells (560,1496)..(536,1520) drop 999 -> 644 and the control deletes
+    // itself. SnowBomb2 process (file 0x11EBC0): all three flags clear -> quake + sound 0x11 x2 + three
+    // EffectPang (ctor file 0x57870, frame 604 + t/2, life t <= 12); quakes at counters 5/10/15/20/30
+    // (counter 25 is sound + pangs only), pang bursts at every counter step, and after counter 31 the
+    // 27 cells around (760..856, 1328..1360) drop 1999 -> 916/896. Port deviations: the port has no
+    // PowerAttack / jump-attack states, so a grounded ATTACK hit shrinks (count > 2) or kills (count 2)
+    // and hits during the shrink/shake are ignored; the remnant shake keeps the exe 200 ticks / sound 69;
+    // completion flags are session-only (not in the save); snowfall intensity (DS:0x8d14) and the
+    // Stage6Control3 guard Snow enemies are not ported. Pang map-y = exe visual y + 582 (the punches'
+    // z 884 minus the 302 screen-row constant), matching the port's flat map-row drawing.
+    private struct SnowPunch {
+        let x: CGFloat, y: CGFloat          // scene coords (y = sceneY(mapY))
+        let event: Int                      // 1 = SnowBomb1 stack, 2 = SnowBomb2 stack
+        var count: Int                      // exe +0x40 segment count
+        var topFrame: Int                   // exe +0x71 (1 while event pending, 2 for the remnant)
+        var state = 1, t = 0                // exe +0x1d / +0x41
+        var faceLeft = false                // exe +0x14 (attacker facing)
+        var dead = false                    // state 4 reached (flag cleared)
+        var nodes: [ActorNode] = []
+        var shadow: SKSpriteNode?
+    }
+    private var snowPunches: [SnowPunch] = []
+    private var snowBomb1Done = false, snowBomb2Done = false   // session flags (exe DS:0x7baa / 0x7bad..0x7baf, inverted)
+    private var sb1T = -1, sb2T = -1                          // event counters; -1 = not running, 0 = trigger tick
+    private var snowPangs: [(node: ActorNode, t: Int)] = []
+    private var snowFloorOverrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
+    /// changeBlockZHeight cells: (x, y, height while pending, height after the event).
+    private static let sb1Cells: [(Int, Int, Int, Int)] = [(560, 1496, 999, 644), (552, 1504, 999, 644), (544, 1512, 999, 644), (536, 1520, 999, 644)]
+    private static let sb2Cells: [(Int, Int, Int, Int)] = [
+        (768, 1360, 1999, 916), (776, 1360, 1999, 916), (784, 1360, 1999, 916), (792, 1360, 1999, 896),
+        (800, 1360, 1999, 896), (808, 1360, 1999, 896), (816, 1360, 1999, 896), (824, 1352, 1999, 896),
+        (832, 1344, 1999, 896), (840, 1336, 1999, 896), (760, 1360, 1999, 916), (768, 1352, 1999, 916),
+        (776, 1344, 1999, 916), (784, 1336, 1999, 916), (792, 1328, 1999, 916), (800, 1328, 1999, 916),
+        (808, 1328, 1999, 916), (816, 1328, 1999, 916), (824, 1328, 1999, 916), (832, 1328, 1999, 916),
+        (840, 1328, 1999, 916), (848, 1328, 1999, 916), (856, 1328, 1999, 916), (832, 1360, 1999, 896),
+        (840, 1352, 1999, 896), (848, 1344, 1999, 896), (856, 1336, 1999, 896)]
+    /// EffectPang bursts by SnowBomb2 counter (0 = trigger tick): (x, exe visual y).
+    private static let sb2Pangs: [Int: [(CGFloat, CGFloat)]] = [
+        0: [(790, 760), (775, 800), (812, 740)],
+        5: [(795, 745), (765, 775), (850, 845), (830, 800), (800, 780)],
+        10: [(790, 760), (775, 800), (822, 740)],
+        15: [(825, 845), (775, 815), (850, 800), (800, 780)],
+        20: [(800, 780), (830, 760), (782, 792)],
+        25: [(795, 765), (775, 779), (812, 815)],
+        30: [(795, 745), (765, 775), (825, 845), (810, 800), (800, 780)]]
+    private func rebuildSnowPunches() {
+        for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }
+        snowPunches = []; sb1T = -1; sb2T = -1
+        for p in snowPangs { p.node.removeFromParent() }; snowPangs = []
+        snowFloorOverrides = []
+        guard stage == "MAP006" else { applyOverrides(); return }
+        // (mapX, mapY, event, pending segment count) — SnowBomb1/2 ctor call sites.
+        let defs: [(CGFloat, CGFloat, Int, Int)] = [(1193, 1450, 1, 9), (879, 1467, 2, 5), (903, 1380, 2, 7), (999, 1428, 2, 6)]
+        for d in defs {
+            let done = d.2 == 1 ? snowBomb1Done : snowBomb2Done
+            var p = SnowPunch(x: d.0, y: sceneY(d.1), event: d.2, count: done ? 2 : d.3, topFrame: done ? 2 : 1)
+            for _ in 0..<10 { let n = ActorNode(set: "BACKST6"); n.zPosition = 2000 - p.y; addChild(n); p.nodes.append(n) }
+            if let (tex, size) = Library.partTexture(set: "ITEM17", index: 247) {
+                let s = SKSpriteNode(texture: tex, size: size); s.anchorPoint = CGPoint(x: 0, y: 1)
+                s.position = CGPoint(x: p.x - 15, y: p.y + 2); s.zPosition = 1999 - p.y; addChild(s); p.shadow = s
+            }
+            snowPunches.append(p)
+        }
+        updateSnowFloorOverrides()
+        layoutSnowPunches()
+        GameLog.log("SNOWBOMB rebuild stage=MAP006 sb1Done=\(snowBomb1Done) sb2Done=\(snowBomb2Done)")
+    }
+    private func updateSnowFloorOverrides() {
+        guard stage == "MAP006" else { snowFloorOverrides = []; applyOverrides(); return }
+        snowFloorOverrides = Self.sb1Cells.map { (x0: $0.0, y0: $0.1, x1: $0.0 + 8, y1: $0.1 + 8, h: snowBomb1Done && sb1T < 0 ? $0.3 : $0.2, mask: false) }
+            + Self.sb2Cells.map { (x0: $0.0, y0: $0.1, x1: $0.0 + 8, y1: $0.1 + 8, h: snowBomb2Done && sb2T < 0 ? $0.3 : $0.2, mask: false) }
+        applyOverrides()
+    }
+    private func layoutSnowPunches() {
+        for p in snowPunches {
+            // State 3 (shrink): the exe shifts segments above the second by the counter for t < 17 and
+            // drops the old top segment; state 2 (shake) wobbles the stack (exe per-segment offsets).
+            let shake: CGFloat = p.state == 2 ? [0, -2, 2, -1, 1, 0][(p.t / 8) % 6] : 0
+            for i in p.nodes.indices {
+                let n = p.nodes[i]
+                if i < p.count {
+                    n.isHidden = false
+                    n.show(i == p.count - 1 ? p.topFrame : 0)
+                    let dx = shake + (p.state == 3 && p.t < 17 && i > 1 ? CGFloat(p.t) * (p.faceLeft ? -1 : 1) : 0)
+                    n.position = CGPoint(x: p.x + dx, y: p.y + CGFloat(i * 17))
+                } else if i == p.count, p.state == 3, p.t < 33 {
+                    n.isHidden = false; n.show(0)   // the falling segment
+                    n.position = CGPoint(x: p.x + CGFloat(p.t) * (p.faceLeft ? -1 : 1), y: p.y + CGFloat(p.count * 17) - CGFloat(p.t * p.t) / 8)
+                } else { n.isHidden = true }
+            }
+            if let s = p.shadow, let (tex, _) = Library.partTexture(set: "ITEM17", index: 247 + (p.t % 2)) { s.texture = tex }
+        }
+    }
+    private func hitSnowPunches(hx: CGFloat, hy: CGFloat) {
+        for i in snowPunches.indices where snowPunches[i].state == 1 && !hitThisAttack.contains(2_000_000 + i) {
+            let p = snowPunches[i]
+            guard abs(p.x - hx) <= 42, abs(p.y - py) <= 18, hy >= p.y - 24, hy <= p.y + CGFloat(p.count * 17) + 24 else { continue }
+            hitThisAttack.insert(2_000_000 + i)
+            Sfx.playSound(0x44)   // Snow_Punch setAttacked sound (file 0x11E2C0)
+            snowPunches[i].faceLeft = player.facingLeft
+            snowPunches[i].t = 0
+            if p.count > 2 {
+                snowPunches[i].state = 3
+                GameLog.log("SNOWPUNCH shrink event=\(p.event) count=\(p.count)->\(p.count - 1) pos=(\(Int(p.x)),\(Int(sceneY(p.y))))")
+            } else if !p.dead && !(p.event == 1 ? snowBomb1Done : snowBomb2Done) {
+                snowPunches[i].state = 4; snowPunches[i].dead = true; snowPunches[i].topFrame = 2
+                GameLog.log("SNOWPUNCH dead event=\(p.event) pos=(\(Int(p.x)),\(Int(sceneY(p.y))))")
+                if p.event == 1 { sb1T = 0 }
+                else if snowPunches.filter({ $0.event == 2 }).allSatisfy({ $0.dead }) { sb2T = 0 }
+            } else {
+                snowPunches[i].state = 2   // remnant: exe state 2 shake
+            }
+            layoutSnowPunches()
+        }
+    }
+    private func stepSnowPunches() {
+        guard stage == "MAP006" else { return }
+        for i in snowPunches.indices {
+            snowPunches[i].t += 1
+            switch snowPunches[i].state {
+            case 2:   // shake: 200 ticks, sound 69 every 60 (process file 0x11DCB0)
+                if snowPunches[i].t % 60 == 1 { Sfx.playSound(69) }   // exe counter 0/60/120/180; port t starts at 1
+                if snowPunches[i].t >= 200 { snowPunches[i].state = 1; snowPunches[i].t = 0 }
+            case 3:   // shrink: one segment drops after counter > 32
+                if snowPunches[i].t > 32 { snowPunches[i].count -= 1; snowPunches[i].state = 1; snowPunches[i].t = 0 }
+            case 4:   // death flag already cleared at the hit; back to idle remnant
+                snowPunches[i].state = 1; snowPunches[i].t = 0
+            default: break
+            }
+        }
+        layoutSnowPunches()
+        stepSnowBomb1(); stepSnowBomb2()
+        for i in snowPangs.indices { snowPangs[i].t += 1; snowPangs[i].node.show(604 + snowPangs[i].t / 2) }
+        snowPangs.removeAll { if $0.t > 12 { $0.node.removeFromParent(); return true }; return false }
+    }
+    private func stepSnowBomb1() {
+        guard sb1T >= 0 else { return }
+        if sb1T == 0 {   // trigger tick: flag clear -> quake + EXPLODE, counter starts at 1
+            startQuake(1); Sfx.playSound(0x11); sb1T = 1
+            GameLog.log("SNOWBOMB1 start"); return
+        }
+        if sb1T > 50 {   // state 2: floor drops, control deletes itself
+            snowBomb1Done = true; sb1T = -1; overlay(.white, 0); updateSnowFloorOverrides()
+            GameLog.log("SNOWBOMB1 done floor 999->644 cells=(560,1496)..(536,1520)"); return
+        }
+        let c = sb1T; sb1T += 1
+        if [20, 27, 30, 34, 38, 50].contains(c) { startQuake(1) }
+        let sounds = [20: 2, 27: 1, 30: 2, 34: 1, 38: 2, 50: 1][c] ?? 0
+        for _ in 0..<sounds { Sfx.playSound(0x11) }
+        if c < 25 { overlay(.white, CGFloat(4 * c) / 100) }              // fadeInOutWhite(4c)
+        else if c < 50 { overlay(.white, CGFloat(100 - 4 * (c - 25)) / 100) }
+    }
+    private func stepSnowBomb2() {
+        guard sb2T >= 0 else { return }
+        if sb2T == 0 {
+            startQuake(1); Sfx.playSound(0x11); Sfx.playSound(0x11); spawnSnowPangs(0); sb2T = 1
+            GameLog.log("SNOWBOMB2 start"); return
+        }
+        if sb2T > 31 {
+            snowBomb2Done = true; sb2T = -1; updateSnowFloorOverrides()
+            GameLog.log("SNOWBOMB2 done floor 1999->916/896 cells=(760..856,1328..1360)"); return
+        }
+        let c = sb2T; sb2T += 1
+        if [5, 10, 15, 20, 30].contains(c) { startQuake(1) }
+        let sounds = [5: 1, 10: 3, 15: 2, 20: 1, 25: 1, 30: 2][c] ?? 0
+        for _ in 0..<sounds { Sfx.playSound(0x11) }
+        spawnSnowPangs(c)
+    }
+    private func spawnSnowPangs(_ c: Int) {
+        for (x, vy) in Self.sb2Pangs[c] ?? [] {
+            let n = ActorNode(set: "ITEM17"); n.show(604)
+            let y = sceneY(vy + 582)
+            n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y; addChild(n)
+            snowPangs.append((n, 0))
+        }
+    }
     // MARK: gems (exe: processItemCreate 0x4e920, Gem 0x4f670/0x4f770, level-up check in Player::process 0x5e2fd)
     /// Gem value of each enemy (ctor field +0x53). Unknown arena kinds use 2 (guess); Trans1 varies by variant (guess 3).
     private static let gemValue: [String: Int] = ["Disc1": 1, "Bolt1": 2, "Condens": 2, "Tracer1": 2, "WalkBomb": 2, "Monitor": 3, "Roach": 3, "Snow": 3,
@@ -1125,6 +1317,7 @@ final class ArenaScene: SKScene {
     private func rebuildItems() {
         rebuildSaws()
         rebuildRocks()
+        rebuildSnowPunches()   // v4.161: MAP006 Snow_Punch stacks + SnowBomb floor walls
         for it in items { it.node?.removeFromParent() }
         items = []
         for a in arrowSigns { for n in a.nodes { n.removeFromParent() } }   // v4.143: arrow signs are stage-scoped, like items
@@ -1432,6 +1625,7 @@ final class ArenaScene: SKScene {
         hqDlgNode?.removeFromParent(); hqDlgNode = nil
         for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
         stage7ExitState = 0; stage7ExitT = 0   // v4.160: Control2Stage7 is recreated on every MAP007 load; a reset cancels any run (camOverride cleared above, fade overlay removed below)
+        if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = [] }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist for the session)
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -2144,7 +2338,7 @@ final class ArenaScene: SKScene {
             if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
             if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
             if bossClearTimer > 240 && !dialogActive { finishBoss() }
-        } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
@@ -2327,6 +2521,7 @@ final class ArenaScene: SKScene {
         floorMap?.overrides = elevs.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: false) }
             + sunks.map { (x0: $0.x, y0: $0.y, x1: $0.x + 56, y1: $0.y + 24, h: $0.h, mask: true) }
             + hqFloorOverrides   // v4.153: ControlEvent1_2 changeBlockZHeight writes (sealed entrance + raised row)
+            + snowFloorOverrides   // v4.161: SnowBomb1/2 changeBlockZHeight walls / opened path
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
@@ -2413,6 +2608,7 @@ final class ArenaScene: SKScene {
         let mv = PlayerMove.all[m]
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
+        if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
         for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
