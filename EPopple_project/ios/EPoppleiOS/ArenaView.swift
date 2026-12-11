@@ -39,6 +39,7 @@ struct ArenaView: View {
             // both are full. Set before the stage assignment so the stage-entry
             // auto-save lands in the right slot.
             scene.activeSlot = SaveStore.slotForNewGame()
+            scene.resetProgressForNewGame()   // v4.166: DOS initNewGame pending-flags reset
             scene.character = r.character; scene.level = "1"
             character = r.character; level = "1"
             if stage == r.stage { scene.pickStage(r.stage) } else { stage = r.stage }

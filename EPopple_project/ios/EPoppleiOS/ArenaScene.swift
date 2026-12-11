@@ -542,7 +542,7 @@ final class ArenaScene: SKScene {
     // 27 cells around (760..856, 1328..1360) drop 1999 -> 916/896. Port deviations: the port has no
     // PowerAttack / jump-attack states, so a grounded ATTACK hit shrinks (count > 2) or kills (count 2)
     // and hits during the shrink/shake are ignored; the remnant shake keeps the exe 200 ticks / sound 69;
-    // completion flags are session-only (not in the save); snowfall intensity (DS:0x8d14) and the
+    // completion flags persist in the save (v4.166; exe Stage6SAVE+0x0e/+0x11..+0x13); snowfall intensity (DS:0x8d14) and the
     // Stage6Control3 guard Snow enemies are not ported. Pang map-y = exe visual y + 582 (the punches'
     // z 884 minus the 302 screen-row constant), matching the port's flat map-row drawing.
     private struct SnowPunch {
@@ -557,7 +557,7 @@ final class ArenaScene: SKScene {
         var shadow: SKSpriteNode?
     }
     private var snowPunches: [SnowPunch] = []
-    private var snowBomb1Done = false, snowBomb2Done = false   // session flags (exe DS:0x7baa / 0x7bad..0x7baf, inverted)
+    private var snowBomb1Done = false, snowBomb2Done = false   // exe DS:0x7baa / 0x7bad..0x7baf inverted; persisted v4.166 (SaveData.snowBomb1/2Done)
     private var sb1T = -1, sb2T = -1                          // event counters; -1 = not running, 0 = trigger tick
     private var snowPangs: [(node: ActorNode, t: Int)] = []
     private var snowFloorOverrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
@@ -678,7 +678,9 @@ final class ArenaScene: SKScene {
         }
         if sb1T > 50 {   // state 2: floor drops, control deletes itself
             snowBomb1Done = true; sb1T = -1; overlay(.white, 0); updateSnowFloorOverrides()
-            GameLog.log("SNOWBOMB1 done floor 999->644 cells=(560,1496)..(536,1520)"); return
+            GameLog.log("SNOWBOMB1 done floor 999->644 cells=(560,1496)..(536,1520)")
+            autoSave()   // v4.166: persist completion immediately (DOS Stage6SAVE+0x0e in the save blob)
+            return
         }
         let c = sb1T; sb1T += 1
         if [20, 27, 30, 34, 38, 50].contains(c) { startQuake(1) }
@@ -695,7 +697,9 @@ final class ArenaScene: SKScene {
         }
         if sb2T > 31 {
             snowBomb2Done = true; sb2T = -1; updateSnowFloorOverrides()
-            GameLog.log("SNOWBOMB2 done floor 1999->916/896 cells=(760..856,1328..1360)"); return
+            GameLog.log("SNOWBOMB2 done floor 1999->916/896 cells=(760..856,1328..1360)")
+            autoSave()   // v4.166: persist completion immediately (DOS Stage6SAVE+0x11..+0x13 in the save blob)
+            return
         }
         let c = sb2T; sb2T += 1
         if [5, 10, 15, 20, 30].contains(c) { startQuake(1) }
@@ -1632,7 +1636,7 @@ final class ArenaScene: SKScene {
         hqDlgNode?.removeFromParent(); hqDlgNode = nil
         for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
         stage7ExitState = 0; stage7ExitT = 0   // v4.160: Control2Stage7 is recreated on every MAP007 load; a reset cancels any run (camOverride cleared above, fade overlay removed below)
-        if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = [] }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist for the session)
+        if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = [] }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -1704,7 +1708,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -1721,6 +1725,10 @@ final class ArenaScene: SKScene {
         isRestoring = true
         defer { isRestoring = false }
         carry = false; arrivedFromCode = 0
+        // v4.166: SnowBomb flags must be set BEFORE the stage build below —
+        // rebuildSnowPunches reads them to choose tall stacks + walls vs
+        // 2-segment remnants + opened cells, so a continue into MAP006 stays open.
+        snowBomb1Done = s.snowBomb1Done; snowBomb2Done = s.snowBomb2Done
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
         if stage == s.stage { buildStage(); reset(); syncBgm() } else { stage = s.stage }  // didSet: buildStage + reset + syncBgm (+ autoSave, suppressed)
@@ -1736,6 +1744,16 @@ final class ArenaScene: SKScene {
         onStageChange?(stage); onLevelChange?(level)
         GameLog.log("SAVE continue slot=\(s.slot) char=\(s.character) level=\(s.level) stage=\(s.stage) lives=\(s.lives) gems=\(s.gems) score=\(s.score)")
         onStatus?("CONTINUE \(s.character) Lv\(s.level) \(s.stage)")
+    }
+
+    /// v4.166: fresh-run progress reset for a title new game — DOS initNewGame
+    /// (file 0x6D4A0) sets every Stage1..7SAVE byte to 1 (pending) and clears
+    /// the warp-active flags; the port clears the equivalents it tracks.
+    /// Standalone Arena-tab stage picks do not call this (debug behaviour).
+    func resetProgressForNewGame() {
+        snowBomb1Done = false; snowBomb2Done = false
+        warpActive = []; specialRoomDone = false
+        GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom)")
     }
 
     // MARK: input

@@ -10,8 +10,9 @@ import Foundation
 /// restored (the stage loader spawns the player fresh). The iOS save keeps the same
 /// restore semantics (stage entry = fresh spawn, full HP) but stores the port's own
 /// run state as versioned JSON instead of the 434-byte DOS layout: the port has no
-/// DOS save-zone UI and no equivalent of the 300-byte progress blob (its progress
-/// is the current stage + the 0x7bb1 flag).
+/// DOS save-zone UI; of the 300-byte progress blob (v4.166 decode: warp-active
+/// bytes + Stage1..7SAVE event-flag arrays) it persists the equivalents it tracks
+/// (warpActive, specialRoomDone, snowBomb1/2Done).
 ///
 /// Storage is JSON files in Documents (not UserDefaults): a structured game state,
 /// not a setting; files sit next to launch.log for inspection, are versioned via
@@ -46,11 +47,19 @@ struct SaveData: Codable, Equatable {
     var bombs: Int
     var mines: Int
     var rockets: Int
-    var specialRoomDone: Bool   // exe DS:0x7bb1 (v4.127 H1); DOS does not store it, but the port must or a continue would change level-up destinations
+    var specialRoomDone: Bool   // exe DS:0x7bb1 (v4.127 H1) = Stage6SAVE+0x15, so DOS does store it (save +0x11d, v4.166)
     /// v4.139: warp destinations (1..6) whose stage the player has visited — the DOS
     /// warp screen's active flags (WarpStage +0, saved at DOS save +0x2c). Default []
     /// so v4.132–v4.138 saves still decode.
     var warpActive: [Int] = []
+    /// v4.166: MAP006 SnowBomb completion — exe DS:0x7baa (SnowBomb1) /
+    /// DS:0x7bad..0x7baf (SnowBomb2 stacks) are Stage6SAVE+0x0e / +0x11..+0x13,
+    /// snapshotted to save +0x116 / +0x119..+0x11b by initSaveZone (file
+    /// 0x10C893..0x10C981) and restored by playLoadScreen1P (file 0x68E18..).
+    /// Inverted here (true = done; exe flag 1 = pending, 0 = done). Defaults
+    /// false so pre-v4.166 saves still decode (their MAP006 re-walls once).
+    var snowBomb1Done: Bool = false
+    var snowBomb2Done: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
