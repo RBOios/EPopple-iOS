@@ -93,7 +93,13 @@ final class ArenaScene: SKScene {
     /// cleared on game over (DOS keeps its saves) — CONTINUE resumes at the saved stage entry.
     var onGameOver: (() -> Void)?
     /// "" = flat arena; "MAP001".. = stage mode (scrolling map, FLOOR collision, spawn list).
-    var stage = "" { didSet { if oldValue != stage { GameLog.log("STAGE \(oldValue.isEmpty ? "flat" : oldValue) -> \(stage.isEmpty ? "flat" : stage) char=\(character) level=\(level) code=\(arrivedFromCode)"); buildStage(); reset(); syncBgm(); autoSave() } } }
+    var stage = "" { didSet {
+        if oldValue != stage {
+            GameLog.log("STAGE \(oldValue.isEmpty ? "flat" : oldValue) -> \(stage.isEmpty ? "flat" : stage) char=\(character) level=\(level) code=\(arrivedFromCode)")
+            markWarpVisited()   // v4.139: entering a stage marks its warp destination visited (DOS stage-loader epilogue sets WarpStage[N].active)
+            buildStage(); reset(); syncBgm(); autoSave()
+        }
+    } }
 
     private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int) }  // item(0 bomb | 1 mine, tick)
     private struct HitboxFile: Codable {
@@ -471,7 +477,7 @@ final class ArenaScene: SKScene {
     private var doorT = 0, spclT = 0, warpT = 0
     private var spclReturn: CGPoint?
     private var spclOverlay: SKSpriteNode?
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 }
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive }
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -485,17 +491,229 @@ final class ArenaScene: SKScene {
     }
     /// Megatron warp pad (exe ControlWarp_Megatron 0xFA130 + A_Warp 0x6E190): standing on floor height 1311 inside x 590..635, map y 1145..1165 starts the
     /// warp state; A_Warp runs the dematerialise frames (0x7bd + 2t/3) until 2t/3 > 0x39 (~88 ticks) and sets next-stage code 0xd (= Boss 4, MAPBOSS4) since player +0xa6 = 100.
+    /// v4.139: the destination is no longer hardcoded — stepGates (pad) and the warp select
+    /// screen both set warpTarget/warpTargetCode before starting warpT.
     private func stepWarp() {
         warpT += 1
         invuln = max(invuln, 2)
         if warpT == 2 { Sfx.playSound(0x18) }             // exe A_Warp playSound(0x18) = WARPST (0x6E1A3 CPU / 0x78543 FAN)
         if warpT > 58 { overlay(.black, CGFloat(warpT - 58) / 30) }   // fade length is a guess; the exe's frame animation is not drawn
         if warpT >= 88 {
-            warpT = 0; arrivedFromCode = 10; carry = true
-            stage = "MAPBOSS4"; onStageChange?("MAPBOSS4")
-            GameLog.log("WARP MAP006 -> MAPBOSS4")
+            warpT = 0; arrivedFromCode = warpTargetCode; carry = true
+            closeWarpScreen()   // v4.139: the select screen stays up under the fade, then closes here (black by now)
+            stage = warpTarget; onStageChange?(warpTarget)
+            GameLog.log("WARP -> \(warpTarget) fromCode=\(warpTargetCode)")
         }
     }
+    // MARK: warp select screen (v4.139) — TelephoneCard on a warp cell -> loadWarp/playWarp.
+    // Exe evidence (file = VA + 0x36600): loadWarp 0x382e0 (file 0x6E8E0) loads WARPMAP1.PCX
+    // (da1[73]) + WARPSPR set 0x72 + WARP.NFS (da3[110]) / WARPK.NFS (da3[111], default when
+    // DS:0x6ba4 == 0); playWarp 0x384f0 (file 0x6EAF0) shows the 640x400 map with the cursor
+    // as the viewport origin; putWarpSprite 0x38430 (file 0x6EA30) draws marker 2n-2 (colour)
+    // when selected, 2n-1 (grey) when active-but-unselected, and skips inactive destinations;
+    // confirm (Enter 0x1c / Space 0x39) sets the next loader per WarpPosition: 1 MAP001,
+    // 2 MAP002, 3 MAP003, 4 MAP004, 5 MAP006, 6 MAP007 (MAP000 is not selectable).
+    // Active = visited: each stage loader's epilogue sets WarpStage[N].active = 1 (DOS save +0x2c).
+    // Marker pixel coords are NOT recoverable statically (runtime BSS, no static writer found;
+    // the save stores only the flags) — the port places them (warpDests) following the DOS
+    // navigation graph's geometry. Labels are the WARPK frames (default Korean set), one label
+    // per destination at frame (n-1)*9, bobbing through its 8 animation frames.
+    // Port adaptations (not DOS): the whole 640x400 map is shown at once (DOS scrolls a 320x200
+    // viewport), markers are drawn at 0.5 scale, tapping a marker selects/confirms, and the
+    // screen refuses to open (card kept) when no destination is active yet.
+
+    /// Warp destinations: warp number, stage, marker centre on the 640x400 map (y down from
+    /// top), WARPK label width (for centring), marker sprite height (the label sits below it).
+    /// Layout follows the DOS navigation graph (playWarp direction handlers, file 0x6EC56..0x6F13F):
+    /// 3 is the hub (neighbours 1/2/4/5); 1-3-5 and 4-6 are vertical chains; 2 sits left, 4/5/6 right.
+    private static let warpDests: [(num: Int, stage: String, mx: CGFloat, my: CGFloat, labelW: CGFloat, sprH: CGFloat)] = [
+        (1, "MAP001", 250, 300, 76, 127),
+        (2, "MAP002", 480, 190, 76, 227),
+        (3, "MAP003", 250, 180, 76, 230),
+        (4, "MAP004", 120, 300, 76, 236),
+        (5, "MAP006", 250, 60, 95, 185),
+        (6, "MAP007", 130, 70, 94, 215),
+    ]
+    /// DOS neighbour graph (playWarp direction handlers): the destination each arrow key
+    /// moves to from each selection (nil = no move; the handler leaves the selection alone).
+    /// Key-pair -> direction (A=Up, B=Down, C=Right, D=Left) is inferred from the key-config
+    /// order in keycontrol (VA 0x2110); if a direction feels swapped on device, flip it here.
+    /// From 2, Up and Left both go to 3 (the handler lumps the two key pairs in one branch).
+    private static let warpNeighbours: [Int: (up: Int?, down: Int?, left: Int?, right: Int?)] = [
+        1: (up: 3, down: nil, left: nil, right: 2),
+        2: (up: 3, down: 1, left: 3, right: nil),
+        3: (up: 5, down: 1, left: 4, right: 2),
+        4: (up: 6, down: nil, left: nil, right: 3),
+        5: (up: nil, down: 3, left: 6, right: nil),
+        6: (up: nil, down: 4, left: 5, right: nil),
+    ]
+    /// Stage -> warp number (nil for boss stages, MAP000, MAPSPCL, the flat arena).
+    private static func warpNumber(for stage: String) -> Int? {
+        switch stage { case "MAP001": return 1; case "MAP002": return 2; case "MAP003": return 3; case "MAP004": return 4; case "MAP006": return 5; case "MAP007": return 6; default: return nil }
+    }
+    /// The 640x400 warp map is scaled to the 480x270 scene (432x270); markers are drawn at
+    /// 0.5 scale on the map; labels are counter-scaled to render at their natural size.
+    private static let warpMapScale: CGFloat = 0.675
+    private static let warpMarkerScale: CGFloat = 0.5
+    /// Warp destinations the player has visited (persisted in SaveData.warpActive).
+    private var warpActive: [Int] = []
+    private var warpSelectActive = false
+    private var warpSel = 1
+    private var warpNode: SKNode?
+    private var warpMapNode: SKNode?
+    private var warpMarkerNodes: [Int: SKSpriteNode] = [:]
+    private var warpLabelNodes: [Int: ActorNode] = [:]
+    private var warpT2 = 0
+    private var warpMoveLatched = false
+    /// The warp fade's destination (stepWarp generalised from the hardcoded MAPBOSS4):
+    /// set by the Megatron pad (MAPBOSS4, code 10) or by the select screen's confirm.
+    private var warpTarget = "MAPBOSS4"
+    private var warpTargetCode = 10
+
+    /// DOS stage-loader epilogue: entering a stage marks its warp destination visited.
+    private func markWarpVisited() {
+        guard let n = Self.warpNumber(for: stage), !warpActive.contains(n) else { return }
+        warpActive.append(n)
+        GameLog.log("WARP visited dest=\(n) stage=\(stage)")
+    }
+
+    /// The player stands on a warp cell: floor-cell attr byte (cell offset +6) >> 2 == 1
+    /// (exe getAttrWarp 0x17240; ARENA.md:285). Warp cells (map coords, ARENA.md v4.103):
+    /// MAP000/001 x232-264 y1080-1088, MAP002 x1376-1408 y992, MAP003 x752-784 y872,
+    /// MAP004 x544-576 y1656, MAP006 x1240-1272 y1312-1320, MAP007 x24-56 y1104.
+    private var onWarpCell: Bool {
+        guard inStage, let f = floorMap else { return false }
+        return (f.attr(Int(px), Int(mapH - py)) >> 2) == 1
+    }
+
+    /// Use a TelephoneCard (item 0x34): only on a warp cell, where the exe opens the warp
+    /// select screen (ItemSelectScreen::process2, next-stage code 1 -> loadWarp). Anywhere
+    /// else nothing happens and the card is NOT consumed. With no destination visited yet
+    /// (MAP000, first run) the screen is not opened and the card is kept.
+    func cardPressed() {
+        if warpSelectActive || dialogActive || bossWalk || locked { return }
+        guard inStage else { onStatus?("No warp here"); return }
+        guard cards > 0 else { onStatus?("No TelephoneCard"); return }
+        guard onWarpCell else { onStatus?("No warp signal here"); return }
+        markWarpVisited()
+        guard !warpActive.isEmpty else { onStatus?("No warp destination yet"); return }
+        cards -= 1
+        openWarpScreen()
+    }
+
+    /// Build the warp select overlay: WARPMAP1.png + one marker per active destination
+    /// (WARP preview sprite 2n-2 colour when selected, 2n-1 grey when not) + the WARPK
+    /// destination label below it. Inactive destinations are not drawn (exe putWarpSprite).
+    /// Initial selection = the stage the player came from (DOS WarpPosition), else the
+    /// lowest active destination.
+    private func openWarpScreen() {
+        closeWarpScreen()
+        guard !warpActive.isEmpty else { return }
+        warpSel = Self.warpNumber(for: stage).flatMap { warpActive.contains($0) ? $0 : nil } ?? warpActive.min() ?? 1
+        warpT2 = 0; warpMoveLatched = false
+        let root = SKNode(); root.zPosition = 8000; cam.addChild(root); warpNode = root
+        let dim = SKSpriteNode(color: .black, size: CGSize(width: 480, height: 270))
+        dim.alpha = 0.55; dim.zPosition = -1; root.addChild(dim)
+        let map = SKNode(); map.xScale = Self.warpMapScale; map.yScale = Self.warpMapScale; root.addChild(map); warpMapNode = map
+        if let (tex, size) = Library.textureWithSize("Stages/WARPMAP1.png") {
+            let bg = SKSpriteNode(texture: tex); bg.size = size; bg.position = .zero; map.addChild(bg)
+        }
+        for d in Self.warpDests where warpActive.contains(d.num) {
+            let pos = CGPoint(x: d.mx - 320, y: 200 - d.my)   // map coords (y down) -> map-node coords (y up)
+            if let (tex, size) = Library.partTexture(set: "WARP", index: d.num * 2 - 2) {
+                let m = SKSpriteNode(texture: tex)
+                m.size = CGSize(width: size.width * Self.warpMarkerScale, height: size.height * Self.warpMarkerScale)
+                m.position = pos; m.zPosition = 1
+                map.addChild(m); warpMarkerNodes[d.num] = m
+            }
+            let lab = ActorNode(set: "WARPK"); lab.show((d.num - 1) * 9)
+            lab.xScale = 1.0 / Self.warpMapScale; lab.yScale = 1.0 / Self.warpMapScale
+            // Label origin: centred under the marker. The WARPK glyphs extend ~19 px above
+            // the frame origin (counter-scaled to ~28 map px), so the origin sits ~32 map px
+            // below the marker's bottom edge.
+            let lx = d.mx - d.labelW * (1.0 / Self.warpMapScale) / 2
+            let ly = d.my + d.sprH * Self.warpMarkerScale / 2 + 32
+            lab.position = CGPoint(x: lx - 320, y: 200 - ly); lab.zPosition = 2
+            map.addChild(lab); warpLabelNodes[d.num] = lab
+        }
+        refreshWarpMarkers()
+        warpSelectActive = true
+        Sfx.playSound(0x18)   // WARPST on open (inferred: A_Warp plays 0x18 on enter; WARPEND on confirm)
+        onStatus?("WARP — choose a destination")
+        GameLog.log("WARP open from=\(stage) sel=\(warpSel) active=\(warpActive)")
+    }
+
+    private func closeWarpScreen() {
+        warpNode?.removeFromParent(); warpNode = nil
+        warpMapNode = nil; warpMarkerNodes = [:]; warpLabelNodes = [:]
+        warpSelectActive = false
+    }
+
+    /// Selected marker = colour preview (2n-2), other active markers = grey (2n-1).
+    private func refreshWarpMarkers() {
+        for (n, node) in warpMarkerNodes {
+            let idx = n == warpSel ? n * 2 - 2 : n * 2 - 1
+            if let (tex, size) = Library.partTexture(set: "WARP", index: idx) {
+                node.texture = tex
+                node.size = CGSize(width: size.width * Self.warpMarkerScale, height: size.height * Self.warpMarkerScale)
+            }
+        }
+    }
+
+    /// Warp select tick: the joystick moves the selection (latched, one step per push)
+    /// through the DOS neighbour graph; labels bob through their 8 animation frames.
+    /// The world is paused (like a dialog) while the screen is up.
+    private func stepWarpSelect() {
+        warpT2 += 1
+        let dx = move.dx, dy = move.dy
+        if !warpMoveLatched, hypot(dx, dy) > 0.5, let nb = Self.warpNeighbours[warpSel] {
+            var next: Int?
+            if dy > 0.5 { next = nb.up }
+            else if dy < -0.5 { next = nb.down }
+            else if dx < -0.5 { next = nb.left }
+            else if dx > 0.5 { next = nb.right }
+            if let n = next, warpActive.contains(n), n != warpSel {
+                warpSel = n; refreshWarpMarkers()
+                GameLog.log("WARP select dest=\(n) stage=\(Self.warpDests.first(where: { $0.num == n })?.stage ?? "?")")
+            }
+            warpMoveLatched = true
+        }
+        if hypot(dx, dy) < 0.3 { warpMoveLatched = false }
+        if warpT2 % 6 == 0 {
+            let f = (warpT2 / 6) % 8
+            for (n, lab) in warpLabelNodes { lab.show((n - 1) * 9 + f) }
+        }
+    }
+
+    /// Confirm (ATTACK / tap the selected marker): WARPEND, then the existing warp fade
+    /// (stepWarp) to the chosen stage. DOS playWarp sets the next loader directly; the
+    /// port reuses stepWarp with warpTarget set to the chosen stage, and arrivedFromCode
+    /// = the code of the stage the player came from (like the Megatron pad's 10/MAP006).
+    private func confirmWarpSelection() {
+        guard warpSelectActive, warpT == 0,
+              let d = Self.warpDests.first(where: { $0.num == warpSel }) else { return }
+        Sfx.playSound(25)   // WARPEND on confirm (inferred from the name + WARPST on open)
+        warpTarget = d.stage
+        warpTargetCode = Self.codeToMap.first(where: { $0.value == stage })?.key ?? 1
+        warpT = 1
+        onStatus?("WARP -> \(d.stage)")
+        GameLog.log("WARP confirm dest=\(warpSel) stage=\(d.stage) from=\(stage) fromCode=\(warpTargetCode)")
+    }
+
+    /// Tap a marker to select it; tap the selected marker again to confirm (iOS addition —
+    /// DOS has no pointer; the joystick + ATTACK path is the faithful one).
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard warpSelectActive, warpT == 0, let map = warpMapNode, let t = touches.first, let view = self.view else { return }
+        let p = map.convert(convertPoint(fromView: t.location(in: view)), from: self)
+        var best: (num: Int, d: CGFloat)?
+        for d in Self.warpDests where warpActive.contains(d.num) {
+            let dist = hypot(p.x - (d.mx - 320), p.y - (200 - d.my))
+            if dist < 70, best == nil || dist < best!.d { best = (d.num, dist) }
+        }
+        guard let b = best else { return }
+        if b.num == warpSel { confirmWarpSelection() } else { warpSel = b.num; refreshWarpMarkers() }
+    }
+
     private func overlay(_ color: SKColor, _ alpha: CGFloat) {
         if spclOverlay == nil { let o = SKSpriteNode(color: .black, size: CGSize(width: 480, height: 270)); o.zPosition = 9000; cam.addChild(o); spclOverlay = o }
         spclOverlay?.color = color; spclOverlay?.alpha = max(0, min(1, alpha))
@@ -781,7 +999,7 @@ final class ArenaScene: SKScene {
         }
         if stage == "MAP006", warpT == 0, doorT == 0, spclT == 0, levelUpT == 0, jumpT < 0, fallT < 0, px > 590, px < 635, let f = floorMap {
             let my = Int(mapH - py)
-            if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpT = 1; onStatus?("WARP -> Boss 4"); GameLog.log("WARP start stage=MAP006 pad x=590..635 y=1145..1165 floor=1311 -> MAPBOSS4") }
+            if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpTarget = "MAPBOSS4"; warpTargetCode = 10; warpT = 1; onStatus?("WARP -> Boss 4"); GameLog.log("WARP start stage=MAP006 pad x=590..635 y=1145..1165 floor=1311 -> MAPBOSS4") }
         }
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
@@ -843,7 +1061,7 @@ final class ArenaScene: SKScene {
         for e in enemies { e.node.removeFromParent() }
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
-        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil
+        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
         if stage == "MAPSPCL" { specialRoomDone = false; GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
@@ -902,7 +1120,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -925,6 +1143,8 @@ final class ArenaScene: SKScene {
         lives = s.lives; gems = s.gems; score = s.score
         specialKey = s.specialKey; cards = s.cards
         bombs = s.bombs; mines = s.mines; rockets = s.rockets
+        warpActive = s.warpActive
+        markWarpVisited()   // v4.139: a pre-v4.139 save has no visited set; the stage being continued into is visited
         // Entering the special room clears the flag in the exe (state 2 writes 0), so a
         // continue INTO the room restarts it with the flag clear, like a fresh entry.
         specialRoomDone = s.stage == "MAPSPCL" ? false : s.specialRoomDone
@@ -936,6 +1156,7 @@ final class ArenaScene: SKScene {
 
     // MARK: input
     func attackPressed() {
+        if warpSelectActive { confirmWarpSelection(); return }   // v4.139: ATTACK confirms the warp destination
         if dialogActive { advanceDialog(); return }
         if locked { return }
         let combo = chr?.attacks.count ?? 0
@@ -1124,6 +1345,7 @@ final class ArenaScene: SKScene {
     private func step() {
         if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }
+        if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
         stepBanner(); stepGemFX()

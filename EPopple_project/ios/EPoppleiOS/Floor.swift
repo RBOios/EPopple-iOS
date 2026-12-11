@@ -49,6 +49,14 @@ final class FloorMap {
         return !(v == 0 || v == 1 || v == 999 || v == 1999 || v == 3333 || v == 9999 || v == 0x270f)
     }
 
+    /// Floor-cell attribute byte (cell offset +6; exe getAttrWarp 0x17240 reads it for the
+    /// warp/spark/convey checks, ARENA.md:285). Returns 0 outside the map.
+    /// Warp cell = (attr >> 2) == 1; spark = (attr & 2) != 0.
+    func attr(_ x: Int, _ y: Int) -> Int {
+        guard x >= 0, x < w * 8, y >= 0, y < h * 8 else { return 0 }
+        return Int(d[((y >> 3) * w + (x >> 3)) * 7 + 6])
+    }
+
     /// Moving platforms (Elevator): boxes whose height is overridden each tick (exe changeBlockHeight 0x5A240).
     var overrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
     /// Height at pixel (x,y). 1 = outside left/right, 0x270f = outside vertically.

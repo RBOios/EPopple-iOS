@@ -47,6 +47,10 @@ struct SaveData: Codable, Equatable {
     var mines: Int
     var rockets: Int
     var specialRoomDone: Bool   // exe DS:0x7bb1 (v4.127 H1); DOS does not store it, but the port must or a continue would change level-up destinations
+    /// v4.139: warp destinations (1..6) whose stage the player has visited — the DOS
+    /// warp screen's active flags (WarpStage +0, saved at DOS save +0x2c). Default []
+    /// so v4.132–v4.138 saves still decode.
+    var warpActive: [Int] = []
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
