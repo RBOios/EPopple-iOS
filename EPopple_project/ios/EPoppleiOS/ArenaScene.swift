@@ -1698,12 +1698,115 @@ final class ArenaScene: SKScene {
     private var boss3Timer = 0        // v4.172: Boss3 laser-style timer (+0x20, 0..600)
     private var laserBolts: [(node: SKShapeNode, x: CGFloat, y: CGFloat, vx: CGFloat)] = []
     private var redAlertNode: SKShapeNode?
+    // v4.174: boss HP bar (exe loadBar/putBar, files 0x7DFE0/0x7E040). The frame
+    // plate is a sprite from the boss's own set; the fill is BOSS1BAR.PAT
+    // (da5[28], 120x6 solid palette rows) drawn as six shape rows so the
+    // per-boss DAC palette and the low-HP white flash can be reproduced.
+    private var bossBarNode: SKNode?
+    private var bossBarRows: [SKSpriteNode] = []
+    private var bossBarIcon: SKSpriteNode?
+    private var bossBarKind = ""
+    private var bossBarT = 0   // exe boss object counter +0x10 (flash cadence)
     /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
     /// does not re-fire onEnding every tick while the ending is showing (or after
     /// it, until a new stage resets it).
     private var endingFired = false
     /// Boss end flow (exe): Boss1 (BossEndControl 0x85780) -> NextStage 6 (Stage3), Boss3 (ControlEndBoss3 0xB7425) -> 7 (Stage4, start point 3), Boss2 -> 12 (Stage7).
     private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007"), "MAPBOSS4": (13, "MAP006")]
+
+    /// v4.174: boss HP bar. Exe evidence: loadBar (file 0x7DFE0) loads da5[28]
+    /// BOSS1BAR.PAT (720 bytes = 120x6, rows of palette indices
+    /// 238/237/238/239/240/241) in the Boss1 (file 0xA647F), MotorBoss
+    /// (0xE3F2A), MegatronBoss (0x121C30) and Ocking (0x13A358) ctors — Boss3's
+    /// Coolers have no bar. Each boss show calls putBar (file 0x7E040) at DOS
+    /// screen (102,6) with width = HP scaled to 120 (Boss1 HP, MotorBoss HP/3,
+    /// Megatron HP/5, Ocking HP*2/5 phase 1 and HP/4 phase 2; HP clamped at 0,
+    /// Ocking also clamped to 300/480), then putFixedSprite (98,4) with the
+    /// frame-plate sprite from the boss set loaded into slot 16 (HDDBOSS 316,
+    /// MOTORBS 446, MEGABOSS 732, OCKING 622). Before putBar the show writes
+    /// DAC indices 237..241 with a per-boss palette; at low HP (Boss1/MotorBoss
+    /// HP<40, Megatron HP<70, Ocking always) the palette flashes white when
+    /// ((counter/2) % divisor) == 0, divisor = HP/6+1 / HP/18+1 / HP/30+1 /
+    /// HP/15+2. Ocking's bar is gated by +0x83, set when the fight starts after
+    /// the intro dialog (file 0x139EBC) and cleared by the end control
+    /// (file 0x139F71); the other three draw through their dialogs.
+    /// Port: native-size plate/fill (like the dialog bubbles) at the DOS screen
+    /// fraction, as a camera child above the HUD label.
+    private func updateBossBar() {
+        bossBarT += 1
+        guard let b = Self.bossStages[stage],
+              let e = enemies.first(where: { $0.kind == b.kind }) else {
+            bossBarNode?.isHidden = true; return
+        }
+        if b.kind == "Ocking2", dialogActive || dropT >= 0 || bossClearTimer > 0 {
+            bossBarNode?.isHidden = true; return   // +0x83 == 0 outside the fight
+        }
+        let hp = max(0, e.state.hp)
+        let width: Int
+        let palette: [(Int, Int, Int)]   // DAC 237..241, 6-bit components
+        let flash: Bool
+        switch b.kind {
+        case "Boss1":
+            width = min(120, hp)
+            palette = [(63,58,46),(60,44,30),(55,34,27),(42,23,21),(32,17,16)]
+            flash = hp < 40 && (bossBarT / 2) % (hp / 6 + 1) == 0
+        case "MotorBoss":
+            width = min(120, hp / 3)
+            palette = [(63,49,51),(63,27,33),(57,9,18),(46,7,14),(30,5,9)]
+            flash = hp < 40 && (bossBarT / 2) % (hp / 18 + 1) == 0
+        case "Megatron":
+            width = min(120, hp / 5)
+            palette = [(61,57,63),(46,43,54),(39,32,45),(32,26,37),(18,14,21)]
+            flash = hp < 70 && (bossBarT / 2) % (hp / 30 + 1) == 0
+        default:   // Ocking2
+            let chp = min(hp, e.p2 ? 480 : 300)
+            width = e.p2 ? chp / 4 : chp * 2 / 5
+            palette = e.p2 ? [(63,58,46),(60,44,30),(55,34,27),(42,23,21),(32,17,16)]
+                           : [(47,47,61),(35,35,49),(25,25,41),(21,21,36),(14,14,30)]
+            flash = (bossBarT / 2) % (chp / 15 + 2) == 0
+        }
+        if bossBarNode == nil {
+            let root = SKNode(); root.zPosition = 6100; cam.addChild(root); bossBarNode = root
+            // DOS icon (98,4) 127x11, fill (102,6) 120x6 on a 320x200 screen;
+            // position by screen fraction in the 480x270 viewport, native size.
+            let icon = SKSpriteNode(color: .clear, size: CGSize(width: 127, height: 11))
+            icon.position = CGPoint(x: 2, y: size.height / 2 - 11); root.addChild(icon); bossBarIcon = icon
+            bossBarRows = (0..<6).map { r in
+                let row = SKSpriteNode(color: .white, size: CGSize(width: 120, height: 1))
+                row.anchorPoint = CGPoint(x: 0, y: 0.5)
+                row.position = CGPoint(x: -58, y: size.height / 2 - 8.5 - CGFloat(r))
+                row.zPosition = 1; root.addChild(row); return row
+            }
+            bossBarKind = ""
+        }
+        bossBarNode?.isHidden = false
+        if bossBarKind != b.kind {
+            bossBarKind = b.kind
+            let plate: (String, Int) = b.kind == "Boss1" ? ("HDDBOSS", 316)
+                : b.kind == "MotorBoss" ? ("MOTORBS", 446)
+                : b.kind == "Megatron" ? ("MEGABOSS", 732) : ("OCKING", 622)
+            if let (tex, sz) = Library.partTexture(set: plate.0, index: plate.1) {
+                bossBarIcon?.texture = tex; bossBarIcon?.size = sz; bossBarIcon?.color = .white
+            } else {
+                bossBarIcon?.texture = nil; bossBarIcon?.color = .clear
+                GameLog.log("BOSSBAR plate missing set=\(plate.0) index=\(plate.1)", key: "bossbar:\(plate.0)")
+            }
+        }
+        // BOSS1BAR.PAT row indices 238/237/238/239/240/241 -> palette offsets.
+        let rowPal = [1, 0, 1, 2, 3, 4]
+        for (r, row) in bossBarRows.enumerated() {
+            row.isHidden = width <= 0
+            row.size = CGSize(width: CGFloat(width), height: 1)
+            if flash {
+                row.color = .white   // DAC writes 0xff for all five indices
+            } else {
+                let c = palette[rowPal[r]]
+                func v(_ x: Int) -> CGFloat { CGFloat((x << 2) | (x >> 4)) / 255 }
+                row.color = SKColor(red: v(c.0), green: v(c.1), blue: v(c.2), alpha: 1)
+            }
+        }
+    }
+
     private func finishBoss() {
         if stage == "MAPOCK" {
             guard !endingFired else { return }
@@ -1765,7 +1868,7 @@ final class ArenaScene: SKScene {
         // locked by dropT (see `locked`). The stage dialog starts on landing (below), because
         // step() returns early while a dialog is active and the drop would freeze behind it.
         if inStage, let h = Self.entryDropZ[stage] { dropZ = CGFloat(h); dropT = 0; dropHalf = true; GameLog.log("ENTRY drop stage=\(stage) dropZ=\(h)") }
-        enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0
+        enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0; bossBarT = 0
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
         redAlertNode?.removeFromParent(); redAlertNode = nil
@@ -2619,6 +2722,7 @@ final class ArenaScene: SKScene {
     private func step() {
         stepQuake()   // v4.151: the quake is a screen effect
         stepBadak()   // v4.165: Boss1 floor ripple
+        updateBossBar()   // v4.174: boss show draws the bar every tick, dialogs included
         if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
