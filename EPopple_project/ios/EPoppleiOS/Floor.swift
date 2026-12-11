@@ -57,6 +57,35 @@ final class FloorMap {
         return Int(d[((y >> 3) * w + (x >> 3)) * 7 + 6])
     }
 
+    /// Conveyor attribute byte (exe getAttrConvey, file 0x3D5B0): cell offset +4, or
+    /// +5 for the second sub-entry of a diagonal cell (mask index 1). Value =
+    /// speed<<4 | direction bits (1 = +x, 2 = -x, 4 = +y, 8 = -y); the exe writes it
+    /// with changeAttrConvey (file 0x3D660) over a 60-cell strip, and the same values
+    /// are baked into FLOOR0/1/2/3.DAT (0x25/0x35/0x55/0x75 diagonal, 0x31/0x51/0x71
+    /// horizontal). Returns 0 outside the map.
+    func convey(_ x: Int, _ y: Int) -> Int {
+        guard x >= 0, x < w * 8, y >= 0, y < h * 8 else { return 0 }
+        if let v = conveyOverrides[(y >> 3) * w + (x >> 3)] { return v }
+        let o = ((y >> 3) * w + (x >> 3)) * 7
+        let v = Int(d[o]) | Int(d[o + 1]) << 8
+        if v & 0x8000 != 0 { return Int(d[o + 4]) }
+        let k = (y & 7) * 8 + (x & 7)
+        let i = (v >> 8) & 0x40 != 0 ? Int(Self.b1[k]) : Int(Self.b2[k])
+        return Int(d[o + 4 + i])
+    }
+
+    /// Runtime belt strips (exe changeAttrConvey, file 0x3D660): 60 contiguous
+    /// cells in row-major order from the start cell, value speed<<4 | dirCode
+    /// (dir arg 0..8 -> codes 0,9,1,5,4,6,2,10,8). ConveyerController writes
+    /// these over the baked attribute (MAP002's second belt exists only here).
+    private var conveyOverrides: [Int: Int] = [:]
+    func setConveyStrip(x: Int, y: Int, dir: Int, speed: Int) {
+        let code = [0, 9, 1, 5, 4, 6, 2, 10, 8][max(0, min(8, dir))]
+        let value = (speed << 4) | code
+        let start = (y >> 3) * w + (x >> 3)
+        for i in 0..<60 where start + i >= 0 && start + i < w * h { conveyOverrides[start + i] = value }
+    }
+
     /// Moving platforms (Elevator): boxes whose height is overridden each tick (exe changeBlockHeight 0x5A240).
     var overrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
     /// Height at pixel (x,y). 1 = outside left/right, 0x270f = outside vertically.

@@ -647,6 +647,16 @@ final class ArenaScene: SKScene {
         else { n = "FLOOR" + tail }
         guard let f = FloorMap(name: n) else { return }
         f.bridgeGap = stage.hasPrefix("MAPBOSS") || stage == "MAPOCK" ? 0 : (stage == "MAP004" ? 100 : 48)   // MAP004: rooms are 96 px apart (guess: SunkBlock/jump route)
+        // v4.183: ConveyerController belt strips (ctor file 0x5EBC0 args from the
+        // createObjects0/1/2 call sites; changeAttrConvey file 0x3D660, dir 3 = +x+y).
+        // The exe clears the strip in the ctor and rewrites it after 70 in-view
+        // ticks; the port writes it at stage build (always active).
+        switch stage {
+        case "MAP000": f.setConveyStrip(x: 1696, y: 1092, dir: 3, speed: 2); f.setConveyStrip(x: 2016, y: 1092, dir: 3, speed: 3)
+        case "MAP001": f.setConveyStrip(x: 496, y: 772, dir: 3, speed: 4); f.setConveyStrip(x: 1032, y: 660, dir: 3, speed: 2)
+        case "MAP002": f.setConveyStrip(x: 965, y: 1252, dir: 3, speed: 5); f.setConveyStrip(x: 1561, y: 996, dir: 3, speed: 5)
+        default: break   // MAP003 belts are baked into FLOOR3.DAT only (ConveyArrow_St3 markers)
+        }
         guard let (ui, _) = Library.stageImage(stage) else { return }
         let img = SKTexture(image: ui)
         floorMap = f
@@ -1599,6 +1609,55 @@ final class ArenaScene: SKScene {
         for n in trash {
             let v = (n.userData?["v"] as? Int) ?? 0, k = (n.userData?["k"] as? Int) ?? 0
             n.show(v + ((trashT + k * 5) / 4) % 14)
+            // v4.183: Trash1::process (file 0x745E0) also rides conveyor belts
+            // (getAttrConvey caller) — settled scraps drift with the belt.
+            if let f = floorMap {
+                let a = f.convey(Int(n.position.x), Int(mapH - n.position.y))
+                if a != 0 {
+                    let sp = CGFloat(a >> 4) / 4
+                    n.position.x += CGFloat((a & 1) - ((a >> 1) & 1)) * sp
+                    n.position.y -= CGFloat(((a >> 2) & 1) - ((a >> 3) & 1)) * sp
+                    n.zPosition = 900 - n.position.y
+                }
+            }
+        }
+    }
+
+    /// v4.183: conveyor belts (exe getAttrConvey file 0x3D5B0, changeAttrConvey
+    /// file 0x3D660, ConveyerController ctor file 0x5EBC0 / process file 0x5ECE0).
+    /// The belt attribute is baked into FLOOR0/1/2/3.DAT cell bytes +4/+5
+    /// (speed<<4 | dir bits 1=+x 2=-x 4=+y 8=-y); the controller rewrites the same
+    /// values over a 60-cell strip once it has been in view for 70 ticks (its ctor
+    /// first writes 0, so the belt is inert until the machine activates — the port
+    /// writes the strip at stage build, always active, a <=70-tick difference on
+    /// first approach; the machine/eye/arrow visuals are not drawn). PlayerCPU::process (file 0x846CA) samples (x-8,y) then (x+8,y)
+    /// while grounded and displaces by dir * speed/4 px per tick; Chip1/Chip2
+    /// (process file 0x49A90) ride the same way. Belt strips: MAP000 (1696,1092)
+    /// speed 2 / (2016,1092) speed 3, MAP001 (496,772) speed 4 / (1032,660)
+    /// speed 2, MAP002 (965,1252) / (1561,996) speed 5, all dir 3 (+x+y); MAP003
+    /// belts are baked horizontal (+x, speeds 3/5/7) with ConveyArrow_St3 markers.
+    private func stepConvey() {
+        guard inStage, let f = floorMap else { return }
+        func belt(_ x: CGFloat, _ y: CGFloat) -> (CGFloat, CGFloat)? {
+            for sx in [x - 8, x + 8] {
+                let a = f.convey(Int(sx), Int(mapH - y))
+                if a != 0 {
+                    let sp = CGFloat(a >> 4) / 4
+                    return (CGFloat((a & 1) - ((a >> 1) & 1)) * sp,
+                            -CGFloat(((a >> 2) & 1) - ((a >> 3) & 1)) * sp)
+                }
+            }
+            return nil
+        }
+        if !playerDead, jumpT < 0, fallT < 0, dropT < 0, let (vx, vy) = belt(px, py) {
+            if walkable(px + vx, py) { px += vx }
+            if walkable(px, py + vy) { py += vy }
+        }
+        for i in enemies.indices where (enemies[i].kind == "Chip1" || enemies[i].kind == "Chip2") && !enemies[i].dead && enemies[i].fallT < 0 {
+            if let (vx, vy) = belt(enemies[i].x, enemies[i].y) {
+                if walkable(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx }
+                if walkable(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy }
+            }
         }
     }
 
@@ -3303,7 +3362,7 @@ final class ArenaScene: SKScene {
                 else { GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") }
             }
         }
-        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer() }
+        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey() }   // v4.183: conveyor displacement after the player's own move
         if !(dropT >= 0 && dropHalf) { stepEnemies() }   // v4.147: the boss holds its spawn pose until the entry drop lands (exe: Ocking sits in idle state 0x11 through the dialog; without this it could move/attack during the ~26-tick fall and the v4.140 dialog tail would point at the wrong place)
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepRockets()
