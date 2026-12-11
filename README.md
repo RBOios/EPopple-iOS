@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.141)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.142)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.142는 아직 빌드·테스트 전입니다. 변경분: 스페셜 룸 대사 연결 (원작 TALKSPX/FNTSPX에서 대사 7쪽 추출·렌더링해 확인, 레벨업 전 5쪽 + 레벨업 후 2쪽, ATTACK으로 넘김; game2.pack에 TALKSPX 세트 추가).
 v4.141은 아직 빌드·테스트 전입니다. 변경분: 나머지 보스 스테이지 스폰 위치 교정 (MAPBOSS1/2/3/4 플레이어 시작점 + MAPBOSS4 보스 위치, 원작 init 함수 기준; MAPOCK_END 대사 좌표는 원작과 일치 확인; BOSS4.md 주소 정정).
 v4.140은 아직 빌드·테스트 전입니다. 변경분: 최종보스전 대화창 위치 수정 (원작 스폰 위치로 교정: 플레이어 (165,169)/보스 (323,169), 말풍선 좌표 480x270 뷰포트 스케일).
 v4.139는 아직 빌드·테스트 전입니다. 변경분: 워프 선택 화면 연결 (CARD 버튼으로 전화카드를 워프 셀에서 사용하면 방문한 스테이지 선택 화면 표시, 조이스틱/탭으로 선택 후 ATTACK 확정 → 해당 스테이지로 워프; 메가트론 발판은 그대로 Boss 4 직행).

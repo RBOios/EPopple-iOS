@@ -475,6 +475,7 @@ final class ArenaScene: SKScene {
     }
     // MARK: Stage 6 key door -> special room -> level up -> back (exe: ControlSpecialOpenDoor 0xF9ED0, playStage6 flag 0x7cf5 -> stage 14, ControlSpecialRoomEvent 0x116ed0)
     private var doorT = 0, spclT = 0, warpT = 0
+    private var spclDlg1Done = false, spclDlg2Done = false   // v4.142: pre-/post-level-up special-room dialog played
     private var spclReturn: CGPoint?
     private var spclOverlay: SKSpriteNode?
     private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive }
@@ -718,17 +719,34 @@ final class ArenaScene: SKScene {
         if spclOverlay == nil { let o = SKSpriteNode(color: .black, size: CGSize(width: 480, height: 270)); o.zPosition = 9000; cam.addChild(o); spclOverlay = o }
         spclOverlay?.color = color; spclOverlay?.alpha = max(0, min(1, alpha))
     }
-    /// ControlSpecialRoomEvent timeline (state numbers/lengths from the exe, dialog text not ported): gather + wait, palette flash
+    /// ControlSpecialRoomEvent timeline (state numbers/lengths from the exe): gather + wait, palette flash
     /// (setSpecialRoomPalette(50 + t/2) for t < 100) while the player is forced into state 0x3f (level-up), closing wait 100, fade 98, back to Stage 6.
+    /// Dialog (v4.142): exe states 7 (5 pages, pre-level-up) and 12 (2 pages, post-level-up) show TALKSPX frames at (106,190)
+    /// and wait for Enter; the port's dialog machinery (stepDialog typewriter + advanceDialog, ATTACK to advance) matches
+    /// the exe (frame = base + counter/5, Enter fast-forwards then advances). While a dialog is up step() returns early,
+    /// so spclT freezes — the room timeline pauses exactly like the exe's state machine waiting for Enter.
+    /// If the TALKSPX set is missing from the packs the dialog is skipped silently (room proceeds) rather than stalling.
     private func stepSpecialRoom() {
         spclT += 1; invuln = max(invuln, 2)
         let t = spclT
         if t <= 60 { overlay(.black, 1 - CGFloat(t) / 60) }                       // fade in (guess)
-        else if t < 160 { overlay(.black, 0) }                                    // players gather / dialog (not ported)
+        else if t < 160 {                                                          // players gather + dialog (exe state 7, 5 pages)
+            if !spclDlg1Done {
+                if !dialogActive, !dlgSeen.contains("MAPSPCL") { startDialog("MAPSPCL") }
+                if dialogActive { return }
+                if dlgSeen.contains("MAPSPCL") || Library.frameSet("TALKSPX") == nil { spclDlg1Done = true } else { return }
+            }
+            overlay(.black, 0)
+        }
         else if t == 160 { levelUpT = 1; levelUpTarget = levelUpDestination(); startLevelUpMusic(); onStatus?("LEVEL UP (special room) -> \(levelUpTarget ?? "?")"); GameLog.log("LEVELUP trigger=special-room level=\(level) dest=\(levelUpTarget ?? "?") specialRoomDone=\(specialRoomDone)") }
         else if t < 260 { overlay(.white, CGFloat(50 + (t - 160) / 2 - 50) / 100) } // flash: 0 .. 0.5
         else if t < 360 { overlay(.white, max(0, 0.5 - CGFloat(t - 260) / 200)) }
         if t >= 360, levelUpT == 0 {
+            if !spclDlg2Done {                                                     // post-level-up dialog (exe state 12, 2 pages)
+                if !dialogActive, !dlgSeen.contains("MAPSPCL2") { startDialog("MAPSPCL2") }
+                if dialogActive { return }
+                if dlgSeen.contains("MAPSPCL2") || Library.frameSet("TALKSPX") == nil { spclDlg2Done = true } else { return }
+            }
             let f = CGFloat(t - 360) / 98                                          // 98-tick fade (state 15)
             overlay(.black, f)
             if t >= 360 + 98 { spclT = 0; specialRoomDone = true; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006"); GameLog.log("SPCL done flag=1 return=MAP006") }   // exe state 16 writes DS:0x7bb1 = 1
@@ -1065,7 +1083,7 @@ final class ArenaScene: SKScene {
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
         doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
-        if stage == "MAPSPCL" { specialRoomDone = false; GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs
+        if stage == "MAPSPCL" { specialRoomDone = false; spclDlg1Done = false; spclDlg2Done = false; dlgSeen.remove("MAPSPCL"); dlgSeen.remove("MAPSPCL2"); GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs; dialog replays on re-entry
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
@@ -1288,6 +1306,12 @@ final class ArenaScene: SKScene {
         "MAPBOSS3": ("TALK3X", [DLine(x: 106, y: 140, a: 0, b: 13, sp: 5), DLine(x: 104, y: 143, a: 15, b: 27, sp: 5), DLine(x: 110, y: 123, a: 29, b: 30, sp: 50), DLine(x: 110, y: 123, a: 31, b: 32, sp: 50), DLine(x: 110, y: 123, a: 33, b: 34, sp: 50), DLine(x: 106, y: 143, a: 35, b: 41, sp: 5), DLine(x: 104, y: 144, a: 43, b: 57, sp: 5), DLine(x: 110, y: 123, a: 59, b: 60, sp: 50), DLine(x: 110, y: 123, a: 61, b: 62, sp: 50), DLine(x: 106, y: 143, a: 63, b: 70, sp: 10)]),
         "MAPOCK": ("TALKHQX", [DLine(x: 142, y: 109, a: 0, b: 24, sp: 5), DLine(x: 145, y: 110, a: 26, b: 34, sp: 5), DLine(x: 145, y: 150, a: 36, b: 53, sp: 5), DLine(x: 142, y: 109, a: 55, b: 66, sp: 5), DLine(x: 142, y: 109, a: 68, b: 84, sp: 5), DLine(x: 145, y: 106, a: 86, b: 107, sp: 5), DLine(x: 145, y: 150, a: 109, b: 130, sp: 4), DLine(x: 144, y: 149, a: 132, b: 141, sp: 4), DLine(x: 142, y: 109, a: 143, b: 151, sp: 5), DLine(x: 146, y: 107, a: 153, b: 177, sp: 6)]),
         "MAPOCK_END": ("TALKHQX", [DLine(x: 86, y: 155, a: 192, b: 203, sp: 5), DLine(x: 100, y: 160, a: 205, b: 224, sp: 5), DLine(x: 85, y: 154, a: 226, b: 248, sp: 8), DLine(x: 87, y: 152, a: 250, b: 261, sp: 8), DLine(x: 86, y: 156, a: 263, b: 283, sp: 8)]),
+        // v4.142: special room, exe ControlSpecialRoomEvent process (file 0x13D4D0) states 7/12 + show (file 0x13E930):
+        // showFixedFontFrame on TALKSPX (da3[81]) + FNTSPX (da4[85]) at (106,190) for every 1P page, sp 5 = exe frame = base + counter/5.
+        // State 7 (pre-level-up): "오... 여긴 어디지?" / "대단해... 정말 근사하군." / "음? 이상해..." / "방금 저놈이 움직인것 같은데...?" / "어잇!"
+        "MAPSPCL": ("TALKSPX", [DLine(x: 106, y: 190, a: 300, b: 312, sp: 5), DLine(x: 106, y: 190, a: 314, b: 327, sp: 5), DLine(x: 106, y: 190, a: 329, b: 337, sp: 5), DLine(x: 106, y: 190, a: 339, b: 355, sp: 5), DLine(x: 106, y: 190, a: 357, b: 360, sp: 5)]),
+        // State 12 (post-level-up): "놀래라..." / "메가트론이 말했던 전설의 강한힘이 이걸지도 모르겠어."
+        "MAPSPCL2": ("TALKSPX", [DLine(x: 106, y: 190, a: 362, b: 368, sp: 5), DLine(x: 106, y: 190, a: 370, b: 394, sp: 5)]),
         "MAPBOSS1": ("TALK1X", [DLine(x: 110, y: 123, a: 0, b: 12, sp: 5), DLine(x: 116, y: 126, a: 15, b: 27, sp: 5), DLine(x: 100, y: 138, a: 29, b: 41, sp: 5), DLine(x: 100, y: 138, a: 43, b: 59, sp: 5), DLine(x: 110, y: 134, a: 62, b: 79, sp: 5), DLine(x: 168, y: 160, a: 81, b: 105, sp: 7), DLine(x: 60, y: 124, a: 107, b: 121, sp: 5), DLine(x: 60, y: 124, a: 123, b: 136, sp: 5), DLine(x: 168, y: 166, a: 138, b: 158, sp: 7), DLine(x: 173, y: 168, a: 160, b: 178, sp: 7), DLine(x: 172, y: 167, a: 181, b: 200, sp: 7), DLine(x: 172, y: 167, a: 202, b: 220, sp: 7), DLine(x: 60, y: 118, a: 222, b: 239, sp: 5), DLine(x: 60, y: 126, a: 241, b: 249, sp: 5), DLine(x: 59, y: 127, a: 251, b: 264, sp: 5), DLine(x: 172, y: 168, a: 266, b: 286, sp: 7), DLine(x: 172, y: 168, a: 288, b: 307, sp: 7), DLine(x: 174, y: 169, a: 309, b: 322, sp: 4), DLine(x: 174, y: 169, a: 324, b: 336, sp: 4), DLine(x: 182, y: 134, a: 338, b: 352, sp: 5)])]
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
     private var dlgNode: ActorNode?
