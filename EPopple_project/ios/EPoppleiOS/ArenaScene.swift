@@ -2177,10 +2177,6 @@ final class ArenaScene: SKScene {
             arrivedFromCode = 6; carry = true; GameLog.log("GATE event door MAP003 -> MAP003EV code=11 disk=62")
             stage = "MAP003EV"; onStageChange?("MAP003EV"); return
         }   // v4.186: exe door opens by using KeyDisk 62 (ItemSelectScreen::process2 file 0xAE5B0, type 0x3e -> door state 1, file 0xAEDF5) after the DS:0x7b2f cutscene chain creates it (createObjects3 file 0x56753); port pickup==use (v4.143) and the cutscene chain is v4.188, so picked disk 62 + door proximity is the entry for now
-        if stage == "MAP003EV", glassDone, px >= 1580 {
-            arrivedFromCode = 11; carry = true; GameLog.log("GATE event exit MAP003EV -> MAP003 code=6 (shell exit, v4.187 replaces with fight win)")
-            stage = "MAP003"; onStageChange?("MAP003"); return
-        }   // v4.186 shell exit only: exe exit is Control2EventStage3 win -> DS:0x8c45=1 -> NextStage 6 (playStage3Event file 0xF3A70), ported in v4.187
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
             guard let code = g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
@@ -2218,6 +2214,9 @@ final class ArenaScene: SKScene {
     private var glassFadeT = -1
     private var glassSparkNodes: [ActorNode] = []
     private var evDoorNode: ActorNode?
+    private var evPhase = 0   // v4.187: 0 glass, 1 dialog, 2 actors leave, 3 fight, 4 done
+    private var evT = 0
+    private var evActors: [(node: ActorNode, x: CGFloat, y: CGFloat, base: Int)] = []
     private func glassOverrides() -> [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] {
         guard stage == "MAP003EV" else { return [] }
         var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
@@ -2242,6 +2241,7 @@ final class ArenaScene: SKScene {
             glassFadeT = 40; overlay(.black, 0.85)
             GameLog.log("GLASS goal -> teleport (1430,390) stage=MAP003EV")
             onStatus?("Event room")
+            startEvEvent()
             return
         }
         let air = heights ? zAbs > 600 : (jumpT >= 0 || fallT >= 0 || pz > 0)
@@ -2273,6 +2273,73 @@ final class ArenaScene: SKScene {
             }
         }
         glassAir = air
+        stepEvEvent()
+    }
+    /// v4.187: Event3control1 (ctor file 0xF57C0) creates E3_CAP (1127,349),
+    /// E3_MOTOR (1118,308), E3_DISK (1345,338), E3_BOLT (1287,310),
+    /// E3_CONDENSER (1151,327), E3_OldMan (1210,326, only if DS:0x7ad2 == 0);
+    /// process (file 0xF5A10) states 1..17 run the TALK3VX dialog with actor
+    /// choreography, then state 15 walks each actor to (1146,333) in state 0x22,
+    /// state 16 waits for all actor ids to clear, state 17 opens floor
+    /// x1072 y328..392 (height 999) and spawns Control2EventStage3 (ctor file
+    /// 0xF8C10: Nut1 x2 + Trans1 x2 + 2x ControlSummonBoltCommander, all at
+    /// (1428,380)); its process (file 0xF8DA0) sets DS:0x8c45 = 1 once every
+    /// spawned id is dead and counter > 200, and playStage3Event (file 0xF3A70)
+    /// then returns NextStage 6 (MAP003) with DS:0x7b2f = 0. Port: actors are
+    /// E3CHARDX nodes (frame bases approximated per actor, choreography reduced
+    /// to idle during dialog + walk-off), dialog is the MAP003EV table above,
+    /// fight spawns via pending (Disc1 approximates the bolt commanders),
+    /// win returns to MAP003 at (1110,1050).
+    private func startEvEvent() {
+        evPhase = 1; evT = 0
+        let defs: [(CGFloat, CGFloat, Int)] = [(1127,349,0),(1118,308,250),(1345,338,500),(1287,310,750),(1151,327,1000),(1210,326,1250)]
+        for d in defs {
+            let n = ActorNode(set: "E3CHARDX"); n.show(d.2)
+            n.position = CGPoint(x: d.0, y: sceneY(d.1)); n.zPosition = 2000 - sceneY(d.1)
+            addChild(n); evActors.append((n, d.0, d.1, d.2))
+        }
+        GameLog.log("EV3 event start actors=\(evActors.count) stage=MAP003EV")
+        startDialog("MAP003EV", force: true)
+    }
+    private func stepEvEvent() {
+        guard evPhase > 0 else { return }
+        evT += 1
+        switch evPhase {
+        case 1:
+            for a in evActors { a.node.show(a.base + evT / 4 % 20) }
+            if !dialogActive { evPhase = 2; evT = 0; GameLog.log("EV3 dialog done, actors leave") }
+        case 2:
+            var allGone = true
+            for i in evActors.indices {
+                let dx: CGFloat = 1146 - evActors[i].x, dy: CGFloat = 333 - evActors[i].y
+                if abs(dx) > 2 || abs(dy) > 2 {
+                    allGone = false
+                    evActors[i].x += max(-2, min(2, dx)); evActors[i].y += max(-1, min(1, dy))
+                    evActors[i].node.position = CGPoint(x: evActors[i].x, y: sceneY(evActors[i].y))
+                    evActors[i].node.show(evActors[i].base + evT / 4 % 20)
+                }
+            }
+            if allGone || evT > 300 {
+                for a in evActors { a.node.removeFromParent() }; evActors = []
+                evPhase = 3; evT = 0
+                pending.append((1, "Nut1", 1428, sceneY(380), [64, 40], nil, 0, 9, 0, 0, false))
+                pending.append((30, "Nut1", 1428, sceneY(380), [64, 40], nil, 0, 9, 0, 0, false))
+                pending.append((60, "Trans1", 1428, sceneY(380), [192, 128], nil, 0, 9, 0, 0, false))
+                pending.append((90, "Trans1", 1428, sceneY(380), [192, 128], nil, 0, 9, 0, 0, false))
+                pending.append((120, "Disc1", 1428, sceneY(380), [64, 40], nil, 0, 9, 0, 0, false))
+                pending.append((150, "Disc1", 1428, sceneY(380), [64, 40], nil, 0, 9, 0, 0, false))
+                GameLog.log("EV3 fight start spawns=6 stage=MAP003EV")
+                onStatus?("Fight!")
+            }
+        case 3:
+            if evT > 200, pending.isEmpty, !enemies.contains(where: { $0.tag == 9 && !$0.dead }) {
+                evPhase = 4
+                arrivedFromCode = 11; carry = true
+                GameLog.log("EV3 fight won -> MAP003 code=6")
+                stage = "MAP003"; onStageChange?("MAP003")
+            }
+        default: break
+        }
     }
 
     /// v4.160: MAP007 -> MAPOCK exit (exe Control2Stage7, ctor file 0x10C090, process file 0x1326C0;
@@ -2333,7 +2400,7 @@ final class ArenaScene: SKScene {
             if stage7ExitT > 60 { overlay(.black, CGFloat(stage7ExitT - 60) / 100) }   // fadeInOutBlack(160 - counter)
             if stage7ExitT > 159 {
                 stage7ExitState = 0; stage7ExitT = 0
-        glassExpect = 2; glassCell = (4, 6); glassBroken = []; glassAir = false; glassDone = false; glassSparkT = -1; glassFadeT = -1; for n in glassSparkNodes { n.removeFromParent() }; glassSparkNodes = []   // v4.186: CtrRoom_St3 ctor (file 0xF3B40) expected colour 2, start cell (4,6)
+        glassExpect = 2; glassCell = (4, 6); glassBroken = []; glassAir = false; glassDone = false; glassSparkT = -1; glassFadeT = -1; evPhase = 0; evT = 0; for a in evActors { a.node.removeFromParent() }; evActors = []; for n in glassSparkNodes { n.removeFromParent() }; glassSparkNodes = []   // v4.186: CtrRoom_St3 ctor (file 0xF3B40) expected colour 2, start cell (4,6)
         evDoorNode?.removeFromParent(); evDoorNode = nil
         if stage == "MAP003", pickedKeyDisks.contains(62) { let n = ActorNode(set: "BACKST3"); n.show(67); n.position = CGPoint(x: 1088, y: sceneY(1000)); n.zPosition = 2000 - sceneY(1000); addChild(n); evDoorNode = n }   // v4.186: ControlEvent3OpenDoor show (file 0xC4710) putSprite(1088,888,slot14,frame 67..78); port anchors at actor (1088,1000)
                 arrivedFromCode = 12; carry = true
@@ -2830,6 +2897,8 @@ final class ArenaScene: SKScene {
     // Script data = TalkBox ctor args of each stage control (e.g. BossStage1Control, VA 0x84DC5..0x8547B = file 0xB13C5..0xB1A7B).
     private struct DLine { let x: CGFloat, y: CGFloat, a: Int, b: Int, sp: Int }
     private static let dialogs: [String: (set: String, lines: [DLine])] = [
+        // v4.187: MAP003EV Event3control1 dialog (process file 0xF5A10, show file 0xF8690, TALK3VX da3[56]/FNT3VX da4[60], already in packs). Page frame ranges are the exe +0x15 base/end constants in order; 2P/OldMan variant pages (97..118, 169..189, 278..288, 976..1014) omitted, bubble position fixed at the state-12 show position (68,162) instead of per-state positions.
+        "MAP003EV": ("TALK3VX", [DLine(x: 68, y: 162, a: 0, b: 8, sp: 5), DLine(x: 68, y: 162, a: 10, b: 17, sp: 5), DLine(x: 68, y: 162, a: 19, b: 29, sp: 5), DLine(x: 68, y: 162, a: 31, b: 43, sp: 5), DLine(x: 68, y: 162, a: 45, b: 62, sp: 5), DLine(x: 68, y: 162, a: 64, b: 74, sp: 5), DLine(x: 68, y: 162, a: 76, b: 95, sp: 5), DLine(x: 68, y: 162, a: 120, b: 131, sp: 5), DLine(x: 68, y: 162, a: 191, b: 198, sp: 5), DLine(x: 68, y: 162, a: 200, b: 211, sp: 5), DLine(x: 68, y: 162, a: 213, b: 230, sp: 5), DLine(x: 68, y: 162, a: 232, b: 235, sp: 5), DLine(x: 68, y: 162, a: 237, b: 247, sp: 5), DLine(x: 68, y: 162, a: 249, b: 264, sp: 5), DLine(x: 68, y: 162, a: 266, b: 276, sp: 5), DLine(x: 68, y: 162, a: 290, b: 312, sp: 5), DLine(x: 68, y: 162, a: 314, b: 331, sp: 5), DLine(x: 68, y: 162, a: 333, b: 340, sp: 5), DLine(x: 68, y: 162, a: 342, b: 361, sp: 5), DLine(x: 68, y: 162, a: 363, b: 381, sp: 5), DLine(x: 68, y: 162, a: 383, b: 399, sp: 5), DLine(x: 68, y: 162, a: 401, b: 410, sp: 5), DLine(x: 68, y: 162, a: 412, b: 419, sp: 5), DLine(x: 68, y: 162, a: 421, b: 442, sp: 5), DLine(x: 68, y: 162, a: 444, b: 458, sp: 5), DLine(x: 68, y: 162, a: 460, b: 479, sp: 5), DLine(x: 68, y: 162, a: 481, b: 496, sp: 5), DLine(x: 68, y: 162, a: 498, b: 510, sp: 5), DLine(x: 68, y: 162, a: 512, b: 515, sp: 5), DLine(x: 68, y: 162, a: 517, b: 532, sp: 5), DLine(x: 68, y: 162, a: 534, b: 542, sp: 5), DLine(x: 68, y: 162, a: 544, b: 562, sp: 5), DLine(x: 68, y: 162, a: 564, b: 579, sp: 5), DLine(x: 68, y: 162, a: 581, b: 596, sp: 5), DLine(x: 68, y: 162, a: 598, b: 608, sp: 5), DLine(x: 68, y: 162, a: 610, b: 612, sp: 5), DLine(x: 68, y: 162, a: 614, b: 631, sp: 5), DLine(x: 68, y: 162, a: 633, b: 654, sp: 5), DLine(x: 68, y: 162, a: 656, b: 679, sp: 5), DLine(x: 68, y: 162, a: 681, b: 695, sp: 5), DLine(x: 68, y: 162, a: 697, b: 715, sp: 5), DLine(x: 68, y: 162, a: 717, b: 727, sp: 5), DLine(x: 68, y: 162, a: 729, b: 743, sp: 5), DLine(x: 68, y: 162, a: 745, b: 762, sp: 5), DLine(x: 68, y: 162, a: 764, b: 771, sp: 5), DLine(x: 68, y: 162, a: 773, b: 786, sp: 5), DLine(x: 68, y: 162, a: 788, b: 803, sp: 5), DLine(x: 68, y: 162, a: 805, b: 823, sp: 5), DLine(x: 68, y: 162, a: 825, b: 836, sp: 5), DLine(x: 68, y: 162, a: 838, b: 850, sp: 5), DLine(x: 68, y: 162, a: 852, b: 866, sp: 5), DLine(x: 68, y: 162, a: 868, b: 881, sp: 5), DLine(x: 68, y: 162, a: 883, b: 899, sp: 5), DLine(x: 68, y: 162, a: 901, b: 923, sp: 5), DLine(x: 68, y: 162, a: 925, b: 935, sp: 5), DLine(x: 68, y: 162, a: 937, b: 947, sp: 5), DLine(x: 68, y: 162, a: 949, b: 965, sp: 5), DLine(x: 68, y: 162, a: 967, b: 974, sp: 5)]),
         "MAP001": ("TALK1X", [DLine(x: 175, y: 130, a: 480, b: 488, sp: 5), DLine(x: 174, y: 128, a: 490, b: 498, sp: 5), DLine(x: 151, y: 126, a: 500, b: 521, sp: 5), DLine(x: 152, y: 127, a: 523, b: 542, sp: 5), DLine(x: 174, y: 128, a: 544, b: 559, sp: 5), DLine(x: 151, y: 126, a: 561, b: 576, sp: 5), DLine(x: 172, y: 126, a: 578, b: 587, sp: 5), DLine(x: 174, y: 128, a: 589, b: 611, sp: 5), DLine(x: 173, y: 125, a: 613, b: 622, sp: 5), DLine(x: 174, y: 128, a: 624, b: 645, sp: 5), DLine(x: 172, y: 126, a: 647, b: 663, sp: 5), DLine(x: 151, y: 126, a: 665, b: 675, sp: 5), DLine(x: 148, y: 128, a: 677, b: 699, sp: 5)]),
         "MAP002": ("TALK2X", [DLine(x: 64, y: 138, a: 200, b: 212, sp: 5), DLine(x: 200, y: 136, a: 214, b: 221, sp: 5), DLine(x: 67, y: 139, a: 223, b: 241, sp: 5), DLine(x: 69, y: 138, a: 243, b: 262, sp: 5), DLine(x: 67, y: 140, a: 264, b: 275, sp: 5), DLine(x: 68, y: 139, a: 277, b: 300, sp: 5)]),
         "MAP004": ("TALK4MX", [DLine(x: 64, y: 118, a: 800, b: 815, sp: 5), DLine(x: 67, y: 119, a: 817, b: 833, sp: 5), DLine(x: 160, y: 118, a: 835, b: 845, sp: 5), DLine(x: 162, y: 120, a: 847, b: 855, sp: 5), DLine(x: 68, y: 119, a: 857, b: 873, sp: 5), DLine(x: 67, y: 120, a: 875, b: 887, sp: 5), DLine(x: 67, y: 121, a: 889, b: 909, sp: 5), DLine(x: 164, y: 118, a: 911, b: 924, sp: 5), DLine(x: 165, y: 120, a: 926, b: 938, sp: 5), DLine(x: 68, y: 121, a: 954, b: 965, sp: 5), DLine(x: 67, y: 120, a: 967, b: 987, sp: 5), DLine(x: 68, y: 119, a: 989, b: 999, sp: 5), DLine(x: 69, y: 120, a: 1001, b: 1021, sp: 5), DLine(x: 68, y: 118, a: 1023, b: 1035, sp: 5), DLine(x: 69, y: 117, a: 1037, b: 1049, sp: 5), DLine(x: 164, y: 118, a: 1051, b: 1068, sp: 5)]),
