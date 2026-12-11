@@ -34,7 +34,10 @@ struct ArenaStartRequest: Equatable {
 /// reference; swapping or levelling up updates them via ArenaControlState.
 /// v4.208: the item button likewise shows the selected item's pickup
 /// sprite (ITEM17) above its name+count label, dimmed when the count is 0.
-/// v4.206: overlay state pushed by the scene on change (swap portrait,
+/// v4.209: the swap button shows the other character's idle sprite at
+/// their stored level/form (the select/portrait_*.png files it used before
+/// are purple decoration shapes, not portraits).
+/// v4.206: overlay state pushed by the scene on change (swap character,
 /// item counts/selection). A class so the scene callback can write it.
 final class ArenaControlModel: ObservableObject {
     @Published var state = ArenaControlState()
@@ -124,17 +127,24 @@ struct ArenaView: View {
         }
     }
 
-    /// Character swap: shows the character you will become (select-screen
-    /// portraits, cropped into the circle), tap swaps in place.
+    /// Character swap: shows the character you will become — their idle
+    /// sprite (CPU frame 62 / FAN frame 30, the _arena.json idle frames)
+    /// in their stored level/form set, via the same Library.frameImage
+    /// path as the attack/jump buttons. Tap swaps in place. Falls back
+    /// to the 교대 label if the frame is missing.
     private func swapButton(diameter: CGFloat) -> some View {
         let other = controls.state.character == "FAN" ? "CPU" : "FAN"
         return Button { scene.swapPressed() } label: {
             ZStack {
                 Circle().fill(Color.black.opacity(0.35))
-                if let img = TitleArt.image(other == "FAN" ? "select/portrait_fan.png" : "select/portrait_cpu.png") {
-                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: diameter, height: diameter).clipShape(Circle())
-                        .opacity(0.9)
+                if let img = formImage(character: other, level: controls.state.otherLevel,
+                                       frame: other == "FAN" ? 30 : 62) {
+                    Image(uiImage: img)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: diameter * 0.82, height: diameter * 0.82)
+                        .opacity(0.95)
                 } else {
                     Text("교대").font(Font.caption.bold()).foregroundColor(.white.opacity(0.9))
                 }
@@ -188,13 +198,19 @@ struct ArenaView: View {
         .accessibilityLabel("아이템 \(names[sel]) \(counts[sel])개, 길게 눌러 교체")
     }
 
-    /// Current form's sprite set, using the same naming/fallback rule as
-    /// ArenaScene.rebuildPlayer (CPULV1X...CPULV5X/CPULVSPX, FAN likewise).
-    private func actionButtonImage(frame: Int) -> UIImage? {
-        let character = controls.state.character == "FAN" ? "FAN" : "CPU"
-        let level = controls.state.level == "Sp" ? "SP" : controls.state.level
+    /// A character/form's sprite set, using the same naming/fallback rule
+    /// as ArenaScene.rebuildPlayer (CPULV1X...CPULV5X/CPULVSPX, FAN
+    /// likewise). Used for the current form (attack/jump) and the inactive
+    /// character's stored form (swap button).
+    private func formImage(character: String, level: String, frame: Int) -> UIImage? {
+        let character = character == "FAN" ? "FAN" : "CPU"
+        let level = level == "Sp" ? "SP" : level
         return Library.frameImage(set: character + "LV" + level + "X", frame: frame)
             ?? Library.frameImage(set: character + "LV1X", frame: frame)
+    }
+
+    private func actionButtonImage(frame: Int) -> UIImage? {
+        formImage(character: controls.state.character, level: controls.state.level, frame: frame)
     }
 
     /// Attack/jump button with the current character's sprite over a small
