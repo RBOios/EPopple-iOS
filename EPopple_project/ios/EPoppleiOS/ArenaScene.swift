@@ -239,8 +239,13 @@ final class ArenaScene: SKScene {
     /// ITEM17 triangle sprites (177 down, 178 right, 179 up, 180 left) pointing inward at (ax,ay).
     /// v4.144: MAP002/003 added. ax/ay/ex/ey are nil when the exe has none: disk 61 has no arrow and no KeyProcess branch
     /// (pickup only clears DS:0x7b12); disks 62/63 have arrows but no elevator branch (63 only clears DS:0x7b33).
-    /// Disk 64 has no stage-start spawn (Speaker_OPEN releases it in MAP007, file 0x1362E0; its elevator (248,1072) sits
-    /// in _elevators.json but no KeyDisk spawns in MAP007), so it is not in this table.
+    /// v4.149: MAP007 added. Disks 64/65 have no stage-start spawn — the Speaker_OPEN/KEY panels release them
+    /// (Speaker_OPEN ctor file 0x136040: KeyPlace (1196,1086) holding key 64, disk at (1196,1080); Speaker_KEY ctor
+    /// file 0x1353C0: KeyPlace (1036,764) holding key 65, disk at (1036,758); KeyPlace::process file 0xC4FC0
+    /// releases the disk 60 ticks after activation). The port has no speaker dialog/password/switches, so walking up
+    /// to the panel (KeyButton at (1264,1080)/(936,760)) starts the 60-tick KeyPlace release (stepSpeakerDisks);
+    /// the disk then uses this table's pickup path. Frames from the KeyDisk ctor (file 0x7ACD0): 64: 1550/8, 65: 1558/8.
+    /// Adding the MAP007 rows also gates their elevators (248,1072)/(656,920) to inactive at stage setup (below).
     private struct KeyDiskQuest { let x: CGFloat; let y: CGFloat; let id: Int; let base: Int; let n: Int; let ax: CGFloat?; let ay: CGFloat?; let ex: CGFloat?; let ey: CGFloat? }
     private static let keyDiskQuests: [String: [KeyDiskQuest]] = [
         "MAP001": [
@@ -256,6 +261,10 @@ final class ArenaScene: SKScene {
             KeyDiskQuest(x: 1467, y: 865, id: 62, base: 1452, n: 12, ax: 1095, ay: 913, ex: nil, ey: nil),
             KeyDiskQuest(x: 1091, y: 1067, id: 63, base: 1465, n: 16, ax: 2441, ay: 556, ex: nil, ey: nil),
         ],
+        "MAP007": [
+            KeyDiskQuest(x: 1196, y: 1080, id: 64, base: 1550, n: 8, ax: 267, ay: 923, ex: 248, ey: 1072),
+            KeyDiskQuest(x: 1036, y: 758, id: 65, base: 1558, n: 8, ax: 675, ay: 475, ex: 656, ey: 920),
+        ],
     ]
     private func keyDiskQuest(atX x: CGFloat, y: CGFloat) -> KeyDiskQuest? {
         Self.keyDiskQuests[stage]?.first { $0.x == x && $0.y == y }
@@ -264,6 +273,11 @@ final class ArenaScene: SKScene {
     private static let arrowMove: [Int] = [0, 1, 2, 3, 4, 5, 5, 4, 3, 2, 1, 0]
     private struct ArrowSign { let cx: CGFloat; let cy: CGFloat; var nodes: [SKSpriteNode]; var t: Int }
     private var arrowSigns: [ArrowSign] = []
+    /// v4.149: Speaker KeyPlace release state (exe KeyPlace::process, file 0xC4FC0) — the MAP007 disks are not
+    /// stage-start spawns, so they are not built by rebuildItems; stepSpeakerDisks() releases them when the player
+    /// reaches the speaker panel, after the exe's 60-tick KeyPlace timer. Reset per stage entry in reset().
+    private var speakerTimers: [Int: Int] = [:]   // disk id -> ticks left until the KeyPlace releases it
+    private var speakerDone: Set<Int> = []        // disk ids already released this stage session
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
@@ -1073,7 +1087,7 @@ final class ArenaScene: SKScene {
         for it in items {
             let a: (base: Int, n: Int)?
             if it.cls == "SpecialKey" { a = specialKeyAnim }
-            else if it.cls == "KeyDisk" { a = keyDiskQuest(atX: it.x, y: it.y).map { ($0.base, $0.n) } }   // v4.143: frame base/count by disk id
+            else if it.cls == "KeyDisk" { a = keyDiskQuest(atX: it.x, y: sceneY(it.y)).map { ($0.base, $0.n) } }   // v4.149: items store scene-y, the quest table is map-y — sceneY is its own inverse (mapH - y); v4.143/144 passed it.y straight, so the lookup never matched and the disk never animated
             else { a = Self.itemAnim[it.cls] }
             if let a = a { it.node?.show(a.base + itemTick / 3 % a.n) }
         }
@@ -1095,7 +1109,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
             else if it.cls == "TelephoneCard" { cards += 1 }
             else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)") }
-            else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: it.y) { onKeyDiskPickup(q) }   // v4.143: arrow sign + elevator starts moving
+            else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
             Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
             it.node?.removeFromParent(); items.remove(at: i)
@@ -1140,6 +1154,46 @@ final class ArenaScene: SKScene {
                 n.position = CGPoint(x: pos[k].x, y: sceneY(pos[k].y))
             }
         }
+    }
+
+    /// v4.149: Speaker KeyPlace release (exe: Speaker_OPEN/KEY ctors, files 0x136040/0x1353C0, create the KeyPlace
+    /// at (1196,1086)/(1036,764) holding key 64/65; KeyPlace::process, file 0xC4FC0, releases the disk at timer 60
+    /// — (1196,1080)/(1036,758) — and plays sound 0x33 at timer 1). The port has no speaker dialog, password
+    /// screen (ControlKeyScreen::checkPass, file 0x134970, 7-digit password DS:0x5c60 = [4,2,4,11,8,9,2]) or
+    /// Power_Switches, so walking within 100 px of the KeyPlace (which covers its KeyButton at
+    /// (1264,1080)/(936,760)) starts the 60-tick release; the disk then uses the normal KeyDisk pickup path
+    /// (arrow + quest elevator). The full speaker trigger chain is not statically decodable — the master flag
+    /// DS:0x7bc9 has no direct writer of 1 anywhere in the code — so this proximity trigger is the closest
+    /// faithful approximation, documented here and in ARENA.md.
+    private func stepSpeakerDisks() {
+        guard stage == "MAP007" else { return }
+        for q in (Self.keyDiskQuests["MAP007"] ?? []) {
+            if speakerDone.contains(q.id) { continue }
+            if let t = speakerTimers[q.id] {
+                speakerTimers[q.id] = t - 1
+                if t - 1 <= 0 {
+                    speakerTimers[q.id] = nil; speakerDone.insert(q.id)
+                    spawnSpeakerDisk(q)
+                }
+                continue
+            }
+            if abs(px - q.x) < 100, abs(sceneY(q.y) - py) < 100 {
+                speakerTimers[q.id] = 60
+                Sfx.playSound(51)   // exe KeyPlace::process timer==1: playSound(0x33); port byId 51 = KEYCOVER
+                GameLog.log("SPEAKER keyplace start id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=MAP007")
+            }
+        }
+    }
+
+    /// v4.149: spawn a speaker-released disk as a normal KeyDisk item (same node shape as rebuildItems builds).
+    private func spawnSpeakerDisk(_ q: KeyDiskQuest) {
+        let n = ActorNode(set: "ITEM17")
+        n.show(q.base)
+        let x = q.x, y = sceneY(q.y)
+        n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y
+        addChild(n)
+        items.append(("KeyDisk", x, y, n, q.n))
+        GameLog.log("SPEAKER disk released id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=MAP007")
     }
 
     // NextStage codes (table at ds 0x32b0): 2 Stage0, 3 Stage1, 4 Stage2, 6 Stage3, 7 Stage4, 10 Stage6, 12 Stage7 (others are boss / event / warp screens not in the port)
@@ -1232,6 +1286,7 @@ final class ArenaScene: SKScene {
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
             eventDone = eventDone.map { _ in false }; pending = []; rebuildItems()
+            speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
@@ -1561,7 +1616,7 @@ final class ArenaScene: SKScene {
             if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
             if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
             if bossClearTimer > 240 && !dialogActive { finishBoss() }
-        } else if inStage { stageSpawn(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }
+        } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
