@@ -1017,7 +1017,7 @@ final class ArenaScene: SKScene {
 
     /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
-    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 450, 330, 150, 340), "MAPOCK": ("Ocking2", 350, 220, 60, 320)]
+    private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 45, 374), "MAPBOSS1": ("Boss1", 340, 306, 45, 330), "MAPBOSS4": ("Megatron", 450, 330, 150, 340), "MAPOCK": ("Ocking2", 323, 169, 165, 169)]   // v4.140: MAPOCK spawns were wrong (boss 350,220 / player 60,320) — exe initViewPlayerBossOck spawns the player at (165,169) and the OckStageControl ctor puts the boss at (323,169). The wrong spawns left every player-speaking line's tail pointing at empty space (tail-tip gap 165-167 vs 44-55 in DOS) and opened the fight 307 apart instead of 158.
     private var bossClearTimer = 0
     /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
     /// does not re-fire onEnding every tick while the ending is showing (or after
@@ -1306,7 +1306,10 @@ final class ArenaScene: SKScene {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count else { dlgIdx = -1; return }
         let l = d.lines[dlgIdx]
         let n = ActorNode(set: d.set); n.zPosition = 7000
-        n.position = CGPoint(x: -160 + l.x, y: 100 - l.y)
+        // v4.140: DLine (x,y) are DOS 320x200 screen coords, but the scene viewport is 480x270 —
+        // scale the offset from screen centre (1.5x, 1.35x) so the bubble sits at the same screen
+        // fraction as DOS. (The bubble sprites themselves stay native-size.)
+        n.position = CGPoint(x: (l.x - 160) * 1.5, y: (100 - l.y) * 1.35)
         cam.addChild(n); dlgNode = n; dlgT = 0
     }
     private func stepDialog() {
