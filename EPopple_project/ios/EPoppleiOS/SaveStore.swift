@@ -122,6 +122,17 @@ struct SaveData: Codable, Equatable {
     /// picked pre-v4.195 can be picked one duplicate time).
     var map004CardStage: Int = 0
     var map004PuzzleDone: Bool = false
+    /// v4.196: MAP001 OldMan/Jail chain (ControlEvent2): 0 = KeyOldman item
+    /// out, old man jailed (exe DS:0x7ace = Stage1SAVE+0x0a and DS:0x7ad2 =
+    /// +0x0e both 1), 1 = key picked (DS:0x7ace cleared by the KeyOldman
+    /// pickup, file 0x7B66A; the exe then needs the A_UseKey item use,
+    /// KeyProcess type 0x3a file 0xC4CAE sets DS:0x7ad2 = 2, which the port
+    /// collapses into the cutscene-zone trigger), 2 = rescue dialog done,
+    /// SpecialKey available (DS:0x7ad2 cleared file 0xB509E, DS:0x7ad3 =
+    /// +0x0f still 1), 3 = SpecialKey picked (flagPtr DS:0x7ad3 cleared).
+    /// Default 0 so older saves decode (the chain replays once; a SpecialKey
+    /// already picked pre-v4.196 can be picked one duplicate time).
+    var map001OldStage: Int = 0
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {

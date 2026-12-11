@@ -307,6 +307,8 @@ final class ArenaScene: SKScene {
         "ItemSpeedGlove1": (271, 20), "ItemRoller1": (112, 8), "ItemJumpShoes": (121, 12), "ItemTimeWatch1": (134, 44), "ItemDrink": (44, 33), "ItemDrinkHot": (78, 33), "ItemBonus": (51, 25), "ItemRocketPunch": (219, 1), "TelephoneCard": (323, 24),
         // v4.127: SpecialKey (ITEM17 frames 1491/1505/1519/1533/1547 by keys held, 13 frames; 4 keys = 1 frame). The base depends on
         // specialKey, so rebuildItems/stepItems use specialKeyAnim, not this entry's base (kept so the spawn is listed).
+        // v4.196: KeyOldman (ctor file 0x7B560 / process file 0x7B5C0): ITEM17 frame 1327 + (t/3) % 16, item type 0x3a.
+        "KeyOldman": (1327, 16),
         "SpecialKey": (1491, 13)]
     /// SpecialKey appearance by keys held (ITEM17 NFS frames, verified against Popple.da3 ITEM17.NFS + the pack's ITEM17.json).
     private var specialKeyAnim: (base: Int, n: Int) { let k = min(specialKey, 4); return ([1491, 1505, 1519, 1533, 1547][k], k == 4 ? 1 : 13) }
@@ -639,6 +641,7 @@ final class ArenaScene: SKScene {
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
         arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1   // v4.190: before applyOverrides — the SW seal reads it
         kidPhase = stage == "MAP002" && map002KidStage == 0 ? 0 : (stage == "MAP002" ? 5 : -1); kidT = 0; kidState = map002KidStage == 0 ? 2 : (map002KidStage == 1 ? 3 : 4); kidAnimT = 0   // v4.194: Event1/LittleKid state from the Stage2SAVE bytes
+        oldPhase = stage == "MAP001" ? (map001OldStage < 2 ? 0 : 9) : -1; oldT = 0   // v4.196: ControlEvent2 armed while the old man is jailed/key held
         platPhase = stage == "MAP002" ? (map002PlatDone ? 2 : 0) : -1; platT = 0; platHeight = 407; platCondenserHP = 50   // v4.194: Event4 while DS:0x7b03 pending
         bridgePhase = stage == "MAP002" ? 0 : -1; bridgeT = 0   // v4.194: Event5 ctor is unconditional — bridge restored per entry
         statueNode?.removeFromParent(); statueNode = nil   // v4.191: reset() recreates it on a MAP004 entry while the fight is pending
@@ -1114,7 +1117,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || caveWait >= 0 }   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || (oldPhase >= 1 && oldPhase <= 7) || caveWait >= 0 }   // v4.196: MAP001 old-man cutscene   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -1728,6 +1731,8 @@ final class ArenaScene: SKScene {
             if sp.cls == "TelephoneCard" { if cardSeen { continue }; cardSeen = true; if stage == "MAP004", map004CardStage != 1 { continue } }   // event copies of the same card sit on top of it; v4.195: Control3 releases it only after x > 1240, pickup clears the flag
             if sp.cls == "SpecialKey", stage == "MAP004" { continue }   // MAP004's key sits under a BigRock at the same spot and is granted by breakRock, not picked up
             if sp.cls == "SpecialKey", stage == "MAP002", map002KidStage != 1 { continue }   // v4.194: the kid's key exists only after the Event1 dialog and until picked (exe DS:0x7b00/0x7b01 chain, Event2 collapsed)
+            if sp.cls == "KeyOldman", map001OldStage != 0 { continue }   // v4.196: the jail key exists only while DS:0x7ace == 1 (createObjects1 file 0x533A8)
+            if sp.cls == "SpecialKey", stage == "MAP001", map001OldStage != 2 { continue }   // v4.196: the old man's SpecialKey exists only after the rescue dialog and until picked (exe DS:0x7ad2/0x7ad3 chain, file 0x534B5)
             if sp.cls == "KeyDisk", stage == "MAP002", sp.x == 1965, sp.y == 854 { continue }   // v4.156: disk 59 is held by ControlKey1Stage2's KeyPlace (1965,860), released after the ambush — not a stage-start item
             if sp.cls == "KeyDisk", let q = keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)), pickedKeyDisks.contains(q.id) || (q.id == 62 && map003EventStage < 2) || (q.id == 63 && map003EventStage < 4) { continue }   // v4.188: createObjects3 flag chain gates disk 62/63 spawns   // v4.168: picked disks do not respawn (exe spawn gate cleared)
             let q = sp.cls == "KeyDisk" ? keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) : nil   // v4.143: KeyDisk frames are ITEM17 (565/578), set by disk id
@@ -1766,7 +1771,8 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
             else if it.cls == "TelephoneCard" { cards += 1; if stage == "MAP004" { map004CardStage = 2; autoSave() } }   // v4.195: flagPtr DS:0x7b4e cleared, card never respawns
-            else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared)
+            else if it.cls == "KeyOldman" { map001OldStage = 1; autoSave(); onStatus?("Got the jail key") }   // v4.196: exe pickup clears DS:0x7ace (file 0x7B66A) and adds item type 0x3a; the A_UseKey use is collapsed into the cutscene-zone trigger
+            else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() }; if stage == "MAP001", it.x == 870 { map001OldStage = 3; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared); v4.196: old man's key picked (flagPtr DS:0x7ad3 cleared)
             else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
             Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
@@ -2837,6 +2843,292 @@ final class ArenaScene: SKScene {
         GameLog.log("KID dialog done, SpecialKey out stage=MAP002")
         onStatus?("The kid calmed down")
     }
+    // v4.196: MAP001 OldMan / KeyOldman / Jail + ControlEvent2 rescue
+    // cutscene. Exe evidence (file = symbols.json addr + 0x36600):
+    // createObjects1 (file 0x525E0) builds, from Stage1SAVE bytes
+    // (base DS:0x7ac4): KeyOldman(380,725) while DS:0x7ace == 1
+    // (check file 0x533A8, ctor call file 0x533CE); ItemBonus(398,725)
+    // while DS:0x7acf == 1 (file 0x53367); Control2Stage1(7,8) while
+    // DS:0x7ad1 == 1 (file 0x53411, call file 0x53435), else a plain
+    // Tracer1 pair (917,988)/(776,1004); and while DS:0x7ad2 == 1
+    // (file 0x534B5) Jail(845,602,row 773) (call file 0x534DE,
+    // JailPTR DS:0x7aa0) + OldMan(871,600,row 820, stack 438) (call
+    // file 0x53516, OldManPTR DS:0x7a98), else Jail(845,602,row 713)
+    // in state 3 with timer 100 (files 0x53531/0x5356A) plus, while
+    // DS:0x7ad3 == 1, SpecialKey(870,1010) with flagPtr DS:0x7ad3
+    // (file 0x53575, call file 0x535A2). The third ctor arg of
+    // OldMan/Jail is the visual row they are drawn at (show files
+    // 0xC8900/0xC8AC0 put the frame/sprite at (x,row)); the ebx arg
+    // (600/602) is the depth/sort row. KeyOldman is an item actor
+    // (ctor file 0x7B560, process file 0x7B5C0, show file 0x7B6B0):
+    // type 0x3a (+0x21), ITEM17 frame 1327 + (t/3) % 16, ground z
+    // from getZHeight (call file 0x3D310), pickup state 0x0d counts
+    // +0x2c past 7, then ItemSelectScreen::addKey type 0x3a (call
+    // file 0x7B663), clears DS:0x7ace (file 0x7B66A) and deletes.
+    // Using the key (A_UseKey file 0x946E0: floor attr + 0x35 =
+    // 0x3a on the jail cell) calls KeyProcess(0x3a) (file 0xC4B60),
+    // which only sets DS:0x7ad2 = 2 (file 0xC4CAE).
+    // Control2Stage1 (ctor file 0xB2030) spawns Tracer1(917,988,
+    // EnemyInfo 7) + Tracer1(776,1004, EnemyInfo 8) and inlines the
+    // ControlEvent2 ctor (vtable file 0xB20BF; the standalone ctor
+    // file 0xB46D0 has no direct caller). Its process (file
+    // 0xB2140) waits for both EnemyInfo entries to clear, drops an
+    // EffectItem (867,1004) + Gem x10 (874,1004) once while
+    // DS:0x7aca is set (files 0xB2192/0xB21FD), arms ControlTracer1
+    // respawns and deletes. ControlEvent2 (process file 0xB4740,
+    // show file 0xB50B0) ctor arms trigger rect x 782..1000,
+    // y 940..1058 (+0x23/+0x2b/+0x27/+0x2f, file 0xB4706) and view
+    // target (710,745) (+0x33/+0x37). States (+0x1e): 0 if
+    // DS:0x7ad2 == 2 -> 3 and Jail pending state 2 (file 0xB4766);
+    // if == 3 and both EnemyInfo clear -> 1 (file 0xB4784);
+    // 1 grounded player in the rect -> event handlers, DS:0x7a88 =
+    // 1 (file 0xB49CD); 2 auto-walk to (895,1020) (DS:0x7a78/
+    // 0x7a7c, file 0xB49EC); 3 arrival + >5 ticks, facing set
+    // (file 0xB4AC0); 4 pan view 1 px/tick to (710,745), then
+    // dialog sub-states (+0x22) 0..11 (file 0xB4BB8): 0 OldMan
+    // pending state 1, target (865,850) (file 0xB4CC5); 1 wait for
+    // OldMan state 8, then pending state 2, depth row 610 (file
+    // 0xB4CEA); 2..6 TALK1X pages 0..11 / 60..79 / 90..110 /
+    // 115..140 / 150..163 (frame = base + counter/5, advance
+    // Enter/attack, prompt sprites 612/613; show: old-man pages
+    // at (180,115), the player page 60..79 at (80,155)); page
+    // starts set OldMan pending 8 (sub 3, file 0xB4D87) / 2
+    // (sub 4, file 0xB4DFC); 7 OldMan pending state 3 (file
+    // 0xB4ED5) — its anim end spawns the SpecialKey (below) — and
+    // wait for state 8; 8/9 pages 366..377 / 393..408 (2P variant
+    // 379..391 omitted), OldMan pending 2 at sub-8 tick 1 (file
+    // 0xB4F16); 10 OldMan pending state 4, target (100,1000)
+    // (file 0xB4FFA); 11 wait for OldManPTR to clear (walked off
+    // view, deleted by his state 5); 5 -> 6 restore handlers,
+    // clear DS:0x7ad2 + DS:0x7a88 (files 0xB509E/0xB50A4), delete.
+    // Dialog (rendered from TALK1X, already in packs): "구해줘서
+    // 고맙네 젊은이!" / "...그런데 왜 여기에 갇혀 계시는 거죠?"
+    // (player) / "이상한 놈이 나타나 나를 여기 가두고 사라졌어."
+    // / "하지만 왜 다른 부품들이 미쳐 돌아가는 건지 모르겠네..."
+    // / "부디 이 세상을 바로잡아 주게." / [key] / "이게 아마도
+    // 자네에게" / "도움이 될지 모르니 가져가게."
+    // OldMan (ctor file 0xC8450, process file 0xC84D0, jump table
+    // file 0xC84A8, show file 0xC8900; OLDMAN2X, 1133 frames,
+    // already in packs): state +0x1d (ctor 7), pending +0x1e,
+    // timer +0x10, frame +0x15, flip +0x14, target (+0x22,+0x26),
+    // fixed-point pos (+0x46,+0x4a); shadow ITEM17 sprite 257/258
+    // at (x-6,row-2). States: 7 frame (t/4) % 16 (jailed idle);
+    // 1 frame (t/2) % 134, past frame 75 moves 0.25 px/tick toward
+    // the target, reached -> 8, timer wraps 266 -> 166; 2 frame
+    // 140 + (t/2) % 240 (talking); 8 frame 140; 3 frame 390 +
+    // (t/2) % 107, t > 212 -> 8 and spawns SpecialKey(870,1010,
+    // flagPtr DS:0x7ad3) (files 0xC866C/0xC8698); 4 frame 500 +
+    // (t/2) % 100, t > 198 -> 5; 5 frame 610 + (t/2) % 118,
+    // walks toward the target (frame-record x step, then
+    // 0.5/0.125 px/tick), deletes off-view (OldManPTR cleared);
+    // 6 frame 730 + (t/2) % 30, t > 58 deletes (no caller found).
+    // Jail (ctor file 0xC8980, process file 0xC89C0, show file
+    // 0xC8AC0): state 1 draws BACKST1 sprites 83 at (845,row) and
+    // 84 at (888,row+27); state 2 blinks sprite 84 (visible flag
+    // +0x2e toggles every 6/4/2 ticks by t < 30/50/70), t > 70 ->
+    // 3; state 3 row -= 1 for 60 ticks (773 -> 713) and then only
+    // sprite 83 is drawn.
+    // Port deviations: pickup == key use (no A_UseKey/item screen,
+    // as v4.143/v4.194) — picking the KeyOldman arms the rescue,
+    // entering the trigger rect starts the jail blink/sink and
+    // the cutscene; the Tracer1-pair EnemyInfo precondition and
+    // Control2Stage1's EffectItem/Gem drop + ControlTracer1
+    // respawn chain are not ported (the pair is the generic
+    // proximity spawn, frozen during the cutscene); camera centre
+    // (870,920) instead of the DOS view (710,745) so the 480x270
+    // viewport shows jail and player; after the last page the
+    // player is released while the old man walks off at 1 px/tick
+    // (exe keeps control locked until he deletes off-view).
+    private var map001OldStage = 0   // persisted: 0 key out/jailed, 1 key picked, 2 key available, 3 key picked
+    private var oldPhase = -1        // -1 off, 0 armed, 1 walk, 2 wait, 3 pan, 4 oldman out, 5 dialog1, 6 key anim, 7 dialog2, 8 leave, 9 done (session)
+    private var oldT = 0, oldDlgIdx = -1
+    private var oldManState = 7, oldManT = 0
+    private var oldManX: CGFloat = 871, oldManRow: CGFloat = 820
+    private var oldManNode: ActorNode?, oldShadowNode: ActorNode?
+    private var jailState = 1, jailT = 0, jailRow: CGFloat = 773, jailVisible = true
+    private var jailNodes: [ActorNode] = []
+
+    /// (Re)build the OldMan/Jail nodes for a MAP001 entry; clears
+    /// them off-stage. Called from reset().
+    private func buildMap001Actors() {
+        oldManNode?.removeFromParent(); oldManNode = nil
+        oldShadowNode?.removeFromParent(); oldShadowNode = nil
+        for n in jailNodes { n.removeFromParent() }; jailNodes = []
+        guard stage == "MAP001" else { return }
+        jailState = map001OldStage >= 2 ? 3 : 1; jailT = map001OldStage >= 2 ? 100 : 0
+        jailRow = map001OldStage >= 2 ? 713 : 773; jailVisible = true
+        for spr in [83, 84] {
+            let n = ActorNode(set: "BACKST1"); n.showSprite(spr)
+            n.zPosition = 2000 - sceneY(820) + 2
+            addChild(n); jailNodes.append(n)
+        }
+        if map001OldStage < 2 {
+            oldManState = 7; oldManT = 0; oldManX = 871; oldManRow = 820
+            let n = ActorNode(set: "OLDMAN2X")
+            n.position = CGPoint(x: oldManX, y: sceneY(oldManRow))
+            n.zPosition = 2000 - sceneY(820) + 1
+            addChild(n); oldManNode = n
+            let sh = ActorNode(set: "ITEM17"); sh.showSprite(257)
+            sh.zPosition = 2000 - sceneY(820)
+            addChild(sh); oldShadowNode = sh
+        }
+        stepJailAnim(); stepOldManAnim()
+    }
+
+    private func stepJailAnim() {
+        guard jailNodes.count == 2 else { return }
+        if jailState == 2 {
+            let period = jailT < 30 ? 6 : (jailT < 50 ? 4 : 2)
+            jailVisible = jailT % period != 0
+            jailT += 1
+            if jailT > 70 { jailState = 3; jailT = 0; jailVisible = true }
+        } else if jailState == 3, jailT < 60 {
+            jailRow -= 1; jailT += 1
+        }
+        jailNodes[0].position = CGPoint(x: 845, y: sceneY(jailRow))
+        jailNodes[1].position = CGPoint(x: 888, y: sceneY(jailRow + 27))
+        jailNodes[1].isHidden = jailState == 3 || !jailVisible
+    }
+
+    private func setOldManState(_ s: Int) {
+        if oldManState != s { oldManState = s; oldManT = 0 }
+    }
+
+    /// One tick of OldMan::process (states used by the cutscene).
+    private func stepOldManAnim() {
+        guard let n = oldManNode else { return }
+        let t = oldManT
+        let frame: Int
+        switch oldManState {
+        case 1:
+            frame = (t / 2) % 134
+            if frame > 75 {
+                // 0.25 px/tick toward (865,850); reached -> state 8.
+                if oldManX < 865 { oldManX = min(865, oldManX + 0.25) } else if oldManX > 865 { oldManX = max(865, oldManX - 0.25) }
+                if oldManRow < 850 { oldManRow = min(850, oldManRow + 0.25) }
+                n.facingLeft = oldManX > 865
+                if oldManX == 865, oldManRow == 850 { setOldManState(8) }
+            }
+            if oldManT > 266 { oldManT = 166 }
+        case 2: frame = 140 + (t / 2) % 240
+        case 3:
+            frame = 390 + (t / 2) % 107
+            if t > 212 {
+                setOldManState(8)
+                if map001OldStage < 2 {
+                    map001OldStage = 2; autoSave()
+                    dropItem("SpecialKey", 1, x: 870, y: sceneY(1010))
+                    GameLog.log("OLDMAN SpecialKey out pos=(870,1010) stage=MAP001")
+                }
+            }
+        case 4:
+            frame = 500 + (t / 2) % 100
+            if t > 198 { setOldManState(5) }
+        case 5:
+            frame = 610 + (t / 2) % 118
+            oldManX -= 1   // deviation: exe ~0.25 px/tick average + control locked until off-view
+            if oldManRow < 1000 { oldManRow = min(1000, oldManRow + 0.25) }
+            n.facingLeft = true
+            if oldManX < 560 {
+                oldManNode?.removeFromParent(); oldManNode = nil
+                oldShadowNode?.removeFromParent(); oldShadowNode = nil
+                GameLog.log("OLDMAN walked off stage=MAP001")
+                return
+            }
+        case 8: frame = 140
+        default: frame = (t / 4) % 16   // state 7 jailed idle
+        }
+        n.show(frame)
+        n.position = CGPoint(x: oldManX, y: sceneY(oldManRow))
+        oldShadowNode?.showSprite(257 + t % 2)
+        oldShadowNode?.position = CGPoint(x: oldManX - 6, y: sceneY(oldManRow - 2))
+        oldManT += 1
+    }
+
+    /// One tick of ControlEvent2. Returns true while the cutscene
+    /// (walk/wait/pan/dialog/key anim) freezes the world; the
+    /// actors animate alongside normal play otherwise.
+    private func stepMap001Events() -> Bool {
+        guard stage == "MAP001" else { return false }
+        stepJailAnim(); stepOldManAnim()
+        guard oldPhase >= 0, oldPhase < 8 else { return false }
+        if oldPhase >= 1 { invuln = max(invuln, 2) }
+        switch oldPhase {
+        case 0:
+            let my = sceneY(py)
+            if map001OldStage == 1, !playerDead, !dialogActive, jumpT < 0, fallT < 0,
+               px > 782, px < 1000, my > 940, my < 1058 {
+                if Library.frameSet("TALK1X") == nil {
+                    GameLog.log("OLDMAN dialog skipped (TALK1X missing) stage=MAP001")
+                    map001OldStage = 2; autoSave(); oldPhase = 9
+                    dropItem("SpecialKey", 1, x: 870, y: sceneY(1010))
+                    return false
+                }
+                jailState = 2; jailT = 0   // exe: key use -> Jail state 2 (blink, then sink)
+                oldPhase = 1; oldT = 0
+                GameLog.log("OLDMAN trigger pos=(\(Int(px)),\(Int(my))) stage=MAP001")
+                return true
+            }
+            return false
+        case 1:
+            oldT += 1
+            let tx: CGFloat = 895, ty = sceneY(1020)
+            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
+            if d <= 2.5 { px = tx; py = ty; walkTick = 0; oldPhase = 2; oldT = 0 }
+            else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+            if oldT > 600 { oldPhase = 2; oldT = 0 }   // walk safety, exe A_WalkEvent always arrives
+            return true
+        case 2:
+            oldT += 1
+            if oldT > 5 { oldPhase = 3; oldT = 0; camOverride = camBase; player.facingLeft = true }
+            return true
+        case 3:
+            if panCamera(to: CGPoint(x: 870, y: sceneY(920)), speedX: 1, speedY: 1) {
+                oldPhase = 4; oldT = 0; setOldManState(1)
+                GameLog.log("OLDMAN out of jail stage=MAP001")
+            }
+            return true
+        case 4:
+            oldT += 1
+            if oldManState == 8 || oldT > 900 {
+                setOldManState(2); oldPhase = 5; oldT = 0; oldDlgIdx = -1
+                startDialog("MAP001_OLD1", force: true)
+                GameLog.log("OLDMAN dialog1 start stage=MAP001")
+            }
+            return true
+        case 5:
+            if dialogActive {
+                if dlgIdx != oldDlgIdx {
+                    oldDlgIdx = dlgIdx
+                    setOldManState(dlgIdx == 1 ? 8 : 2)   // player page: old man still (sub 3/4)
+                }
+                stepDialog()
+            } else {
+                oldPhase = 6; oldT = 0; setOldManState(3)
+                GameLog.log("OLDMAN key anim stage=MAP001")
+            }
+            return true
+        case 6:
+            oldT += 1
+            if oldManState == 8 || oldT > 400 {
+                setOldManState(2); oldPhase = 7; oldT = 0
+                startDialog("MAP001_OLD2", force: true)
+                GameLog.log("OLDMAN dialog2 start stage=MAP001")
+            }
+            return true
+        default:   // 7 dialog2
+            if dialogActive {
+                stepDialog()
+            } else {
+                camOverride = nil; walkTick = 0
+                oldPhase = 8; setOldManState(4)
+                GameLog.log("OLDMAN dialog done, leaving stage=MAP001")
+                onStatus?("The old man is free")
+            }
+            return true
+        }
+    }
+
     // v4.191: MAP004 HighQuality/statue event (Control8Stage4 ctor file 0xEE250 /
     // process file 0xEE350 / show file 0xEF9E0, then Control9Stage4 ctor file
     // 0xEFB80 / process file 0xEFC10 + Statue ctor file 0x5C060 / process file
@@ -4236,6 +4528,7 @@ final class ArenaScene: SKScene {
         for a in arenaArcNodes { a.node.removeFromParent() }; arenaArcNodes = []
         arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1; arenaWave = 0; arenaWaveT = 0
         kidPhase = stage == "MAP002" && map002KidStage == 0 ? 0 : (stage == "MAP002" ? 5 : -1); kidT = 0; kidState = map002KidStage == 0 ? 2 : (map002KidStage == 1 ? 3 : 4); kidAnimT = 0   // v4.194: a reset cancels any kid cutscene and re-arms
+        oldPhase = stage == "MAP001" ? (map001OldStage < 2 ? 0 : 9) : -1; oldT = 0   // v4.196: a reset cancels any old-man cutscene and re-arms
         platPhase = stage == "MAP002" ? (map002PlatDone ? 2 : 0) : -1; platT = 0; platHeight = 407; platCondenserHP = 50
         bridgePhase = stage == "MAP002" ? 0 : -1; bridgeT = 0
         applyOverrides()
@@ -4289,6 +4582,7 @@ final class ArenaScene: SKScene {
             if !map000Ev4Done && map000CondenserDone { spawnE1Motor() }   // ctor state 1: motor already out
         } else { buildCondenser() }   // clears the nodes off MAP000
         buildMap002Actors()   // v4.194: kid/platform/bridge nodes (clears them off MAP002)
+        buildMap001Actors()   // v4.196: OldMan/Jail nodes (clears them off MAP001)
         buildMap004Actors()   // v4.195: ghost/mist/switch nodes (clears them off MAP004)
         boss3Active = false; boss3Timer = 0
         for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
@@ -4376,7 +4670,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -4405,6 +4699,7 @@ final class ArenaScene: SKScene {
         map000Ev3Stage = s.map000Event3Stage; map000Ev4Done = s.map000Event4Done; map000CondenserDone = s.map000CondenserDone   // v4.193: before buildStage — Event3/4 arming reads them
         map002KidStage = s.map002KidStage; map002PlatDone = s.map002PlatDone   // v4.194: before buildStage — kid/platform arming + key gating read them
         map004CardStage = s.map004CardStage; map004PuzzleDone = s.map004PuzzleDone   // v4.195: before buildStage — card gating + SunkBlock pair read them
+        map001OldStage = s.map001OldStage   // v4.196: before buildStage — KeyOldman/SpecialKey/Jail gating reads it
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -4437,6 +4732,7 @@ final class ArenaScene: SKScene {
         map000Ev3Stage = 0; map000Ev4Done = false; map000CondenserDone = false   // v4.193
         map002KidStage = 0; map002PlatDone = false   // v4.194
         map004CardStage = 0; map004PuzzleDone = false   // v4.195
+        map001OldStage = 0   // v4.196
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -4599,6 +4895,17 @@ final class ArenaScene: SKScene {
         "MAP003_E2": ("TALK3X", [DLine(x: 170, y: 125, a: 250, b: 266, sp: 5), DLine(x: 170, y: 125, a: 268, b: 276, sp: 5), DLine(x: 170, y: 125, a: 278, b: 287, sp: 5), DLine(x: 170, y: 125, a: 289, b: 300, sp: 5), DLine(x: 170, y: 125, a: 302, b: 310, sp: 5), DLine(x: 170, y: 125, a: 312, b: 316, sp: 5), DLine(x: 170, y: 125, a: 318, b: 330, sp: 5), DLine(x: 170, y: 125, a: 332, b: 346, sp: 5), DLine(x: 170, y: 125, a: 348, b: 361, sp: 5), DLine(x: 170, y: 125, a: 363, b: 379, sp: 5), DLine(x: 170, y: 125, a: 381, b: 395, sp: 5), DLine(x: 170, y: 125, a: 397, b: 409, sp: 5), DLine(x: 170, y: 125, a: 411, b: 425, sp: 5), DLine(x: 170, y: 125, a: 427, b: 441, sp: 5), DLine(x: 170, y: 125, a: 443, b: 455, sp: 5), DLine(x: 170, y: 125, a: 457, b: 471, sp: 5), DLine(x: 170, y: 125, a: 473, b: 489, sp: 5), DLine(x: 170, y: 125, a: 491, b: 504, sp: 5), DLine(x: 170, y: 125, a: 506, b: 523, sp: 5), DLine(x: 170, y: 125, a: 525, b: 538, sp: 5), DLine(x: 170, y: 125, a: 540, b: 553, sp: 5), DLine(x: 170, y: 125, a: 555, b: 577, sp: 5), DLine(x: 170, y: 125, a: 579, b: 600, sp: 5), DLine(x: 170, y: 125, a: 602, b: 611, sp: 5), DLine(x: 170, y: 125, a: 613, b: 633, sp: 5), DLine(x: 170, y: 125, a: 635, b: 651, sp: 5), DLine(x: 170, y: 125, a: 653, b: 666, sp: 5), DLine(x: 170, y: 125, a: 668, b: 676, sp: 5)]),
         "MAP003_E3": ("TALK31X", [DLine(x: 110, y: 140, a: 13, b: 21, sp: 5), DLine(x: 110, y: 140, a: 23, b: 40, sp: 5), DLine(x: 110, y: 140, a: 42, b: 56, sp: 5), DLine(x: 110, y: 140, a: 58, b: 66, sp: 5), DLine(x: 110, y: 140, a: 68, b: 87, sp: 5), DLine(x: 110, y: 140, a: 89, b: 111, sp: 5), DLine(x: 110, y: 140, a: 113, b: 121, sp: 5), DLine(x: 110, y: 140, a: 123, b: 128, sp: 5), DLine(x: 110, y: 140, a: 130, b: 149, sp: 5), DLine(x: 110, y: 140, a: 151, b: 168, sp: 5), DLine(x: 110, y: 140, a: 170, b: 187, sp: 5), DLine(x: 110, y: 140, a: 189, b: 198, sp: 5), DLine(x: 110, y: 140, a: 200, b: 216, sp: 5), DLine(x: 110, y: 140, a: 218, b: 222, sp: 5)]),
         "MAP001": ("TALK1X", [DLine(x: 175, y: 130, a: 480, b: 488, sp: 5), DLine(x: 174, y: 128, a: 490, b: 498, sp: 5), DLine(x: 151, y: 126, a: 500, b: 521, sp: 5), DLine(x: 152, y: 127, a: 523, b: 542, sp: 5), DLine(x: 174, y: 128, a: 544, b: 559, sp: 5), DLine(x: 151, y: 126, a: 561, b: 576, sp: 5), DLine(x: 172, y: 126, a: 578, b: 587, sp: 5), DLine(x: 174, y: 128, a: 589, b: 611, sp: 5), DLine(x: 173, y: 125, a: 613, b: 622, sp: 5), DLine(x: 174, y: 128, a: 624, b: 645, sp: 5), DLine(x: 172, y: 126, a: 647, b: 663, sp: 5), DLine(x: 151, y: 126, a: 665, b: 675, sp: 5), DLine(x: 148, y: 128, a: 677, b: 699, sp: 5)]),
+        // v4.196: MAP001 ControlEvent2 rescue dialog (process file
+        // 0xB4740 state 4, show file 0xB50B0; TALK1X, already in
+        // packs). Split around the key-giving anim (sub-states 7/8).
+        // "구해줘서 고맙네 젊은이!" / "...그런데 왜 여기에 갇혀
+        // 계시는 거죠?" (player, bubble (80,155)) / "이상한 놈이
+        // 나타나 나를 여기 가두고 사라졌어." / "하지만 왜 다른
+        // 부품들이 미쳐 돌아가는 건지 모르겠네..." / "부디 이
+        // 세상을 바로잡아 주게." — [key] — "이게 아마도 자네에게"
+        // / "도움이 될지 모르니 가져가게." 2P page 379..391 omitted.
+        "MAP001_OLD1": ("TALK1X", [DLine(x: 180, y: 115, a: 0, b: 11, sp: 5), DLine(x: 80, y: 155, a: 60, b: 79, sp: 5), DLine(x: 180, y: 115, a: 90, b: 110, sp: 5), DLine(x: 180, y: 115, a: 115, b: 140, sp: 5), DLine(x: 180, y: 115, a: 150, b: 163, sp: 5)]),
+        "MAP001_OLD2": ("TALK1X", [DLine(x: 180, y: 115, a: 366, b: 377, sp: 5), DLine(x: 180, y: 115, a: 393, b: 408, sp: 5)]),
         "MAP002": ("TALK2X", [DLine(x: 64, y: 138, a: 200, b: 212, sp: 5), DLine(x: 200, y: 136, a: 214, b: 221, sp: 5), DLine(x: 67, y: 139, a: 223, b: 241, sp: 5), DLine(x: 69, y: 138, a: 243, b: 262, sp: 5), DLine(x: 67, y: 140, a: 264, b: 275, sp: 5), DLine(x: 68, y: 139, a: 277, b: 300, sp: 5)]),
         // v4.190: MAP002 electric-wall arena dialog (ControlStage2Event3 process
         // file 0xBB8A0 state 6, show file 0xBC1D0; TALK2X da3[48]/FNT2X da4[52],
@@ -5264,6 +5571,7 @@ final class ArenaScene: SKScene {
         if speakerPhase != 0, stepSpeakerCutscene() { return }   // v4.177: ControlSpeaker_ST7 camera pan / eye-open / OPEN cliff pan
         if stepArena() { refreshPlayer(); return }   // v4.190: MAP002 electric-wall arena cutscene phases freeze the world (walk/pan/dialog)
         if stepMap002Events() { refreshPlayer(); return }   // v4.194: MAP002 kid cutscene freezes; platform/bridge run alongside
+        if stepMap001Events() { refreshPlayer(); return }   // v4.196: MAP001 old-man cutscene freezes; actors animate alongside otherwise
         stepCaveCollapse()   // v4.192: ControlCaveStage4 is a control-list actor — it runs even while the MAP004 HQ cutscene freezes the world
         stepMap004Controls()   // v4.195: Control1~5 + ControlMist run alongside (control-list actors, no freeze)
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
