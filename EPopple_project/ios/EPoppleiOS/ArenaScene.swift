@@ -1334,6 +1334,7 @@ final class ArenaScene: SKScene {
                 var bossSnd: Int? = nil
                 if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
                 if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: r.dir < 0) }
+                if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
                 if motorSnd == nil && bossSnd == nil { enemies[i].stun = 14 } else if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd!) }
                 enemies[i].node.flash()
                 if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
@@ -1691,6 +1692,10 @@ final class ArenaScene: SKScene {
     private var bossClearTimer = 0
     private var boss2EndPhase = 0   // v4.171: ControlMotorBoss end script (0 = fight, 1 = SpecialKey out, 2 = key taken, exit timer running)
     private var boss2EndT = 0
+    private var boss3Active = false   // v4.172: Boss3 event started (DS:0x8c31 -> coolers + RedAlert on)
+    private var boss3Timer = 0        // v4.172: Boss3 laser-style timer (+0x20, 0..600)
+    private var laserBolts: [(node: SKShapeNode, x: CGFloat, y: CGFloat, vx: CGFloat)] = []
+    private var redAlertNode: SKShapeNode?
     /// v4.131: set when the MAPOCK ending fires, so the per-tick boss-clear check
     /// does not re-fire onEnding every tick while the ending is showing (or after
     /// it, until a new stage resets it).
@@ -1759,6 +1764,9 @@ final class ArenaScene: SKScene {
         // step() returns early while a dialog is active and the drop would freeze behind it.
         if inStage, let h = Self.entryDropZ[stage] { dropZ = CGFloat(h); dropT = 0; dropHalf = true; GameLog.log("ENTRY drop stage=\(stage) dropZ=\(h)") }
         enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0
+        boss3Active = false; boss3Timer = 0
+        for b in laserBolts { b.node.removeFromParent() }; laserBolts = []
+        redAlertNode?.removeFromParent(); redAlertNode = nil
         if inStage, let b = Self.bossStages[stage], let k = cfg?.enemies[b.kind] {
             let node = ActorNode(set: k.set); addChild(node); nextID += 1
             enemies.append(Enemy(id: nextID, kind: b.kind, node: node, state: Combat.State(hp: k.hp.first ?? 1), x: b.x, y: sceneY(b.y), strong: false))
@@ -1795,6 +1803,7 @@ final class ArenaScene: SKScene {
             for (cx, cy, chp) in [(1652, 181, 240), (1692, 227, 240), (1678, 206, 125)] as [(CGFloat, CGFloat, Int)] {
                 let node = ActorNode(set: k.set); addChild(node); node.isHidden = true; nextID += 1
                 enemies.append(Enemy(id: nextID, kind: "Cooler", node: node, state: Combat.State(hp: chp), x: cx, y: sceneY(cy), strong: false))
+                enemies[enemies.count - 1].bTargetX = 50   // v4.172: Cooler spin-up counter +0x4d (ctor file 0xE1990)
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
@@ -1932,6 +1941,7 @@ final class ArenaScene: SKScene {
             var bossSnd: Int? = nil
             if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
             if motorSnd == nil && bossSnd == nil { enemies[i].stun = 10 }
             if let s = motorSnd { Sfx.play(s) }
             if let bs = bossSnd { Sfx.playSound(bs) }
@@ -2950,6 +2960,16 @@ final class ArenaScene: SKScene {
         return dmg < 6 ? 4 : 6
     }
 
+    /// v4.172: Cooler::setAttacked (file 0xE1F60): full damage; surviving -> hurt
+    /// state 3 for 10 ticks (+0x44) with sound 6; HP <= 0 -> death state 4, age 0.
+    /// No gems, no knockback, no unhittable window.
+    private func coolerHitReaction(_ i: Int) -> Int {
+        enemies[i].stun = 0
+        if enemies[i].state.hp <= 0 { enemies[i].bState = 4; enemies[i].bTick = 0 }
+        else { enemies[i].bState = 3; enemies[i].bHitCount = 10 }
+        return 6
+    }
+
     /// v4.163: Boss1::setAttacked (file 0xA9790) pending-state choice. Attack type 0x32 (melee
     /// Attack1-3) and 0x4E (rocket) -> reaction 0x32/0x33; 0x4C/0x4D (bomb/mine) -> 0x36/0x37
     /// (attack #3); otherwise by damage: < 4 -> 0x32/0x33 with a 6-tick hold, 4...6 -> 0x34/0x35
@@ -3008,6 +3028,7 @@ final class ArenaScene: SKScene {
             var bossSnd: Int? = nil
             if e.kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if e.kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }   // v4.171: also on the killing hit (death state)
+            if e.kind == "Cooler" { bossSnd = coolerHitReaction(i) }   // v4.172
             if motorSnd == nil && bossSnd == nil {
                 enemies[i].stun = 10
                 enemies[i].x += player.facingLeft ? -6 : 6
@@ -3019,7 +3040,7 @@ final class ArenaScene: SKScene {
                 hurtPlayer(0)
             }
             e.node.flash()
-            if st.hp > 0 || e.kind == "MotorBoss" { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
+            if st.hp > 0 || e.kind == "MotorBoss" || e.kind == "Cooler" { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
             if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
         }
     }
@@ -3699,6 +3720,13 @@ final class ArenaScene: SKScene {
             // branch). Gems/energy come from state 81, not a generic drop.
             score += 1
             GameLog.log("BOSS2 hp<=0 state=\(enemies[i].bState) pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
+            return
+        }
+        if enemies[i].kind == "Cooler" {
+            // v4.172: death state 4 (file 0xE1E00) runs in stepCoolers: quake, pangs,
+            // sounds, then the node is removed. No gem drop in the exe.
+            score += 1
+            GameLog.log("BOSS3 cooler destroyed pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
             return
         }
         if enemies[i].kind == "Motor" { startMotorDeath(i); return }
@@ -4386,20 +4414,171 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// Boss 3 Cooler fans (scanBlow 0xBB9A0): a grounded player left of a live Cooler is pushed left by 2 px/tick within 100 px, 1 within 200, 0.5 within 350.
-    /// All three destroyed -> stage clear (the exe starts ControlEndBoss3, the ending sequence).
+    /// Boss3 (v4.172): Boss3::process (file 0xE22D0), Cooler ctor/process/show/
+    /// setAttacked/scanBlow (files 0xE1990/0xE1A90/0xE1AF0/0xE1F60/0xE1FA0),
+    /// CoolerShow (files 0xE17A0/0xE17F0/0xE1950), RedAlert (files 0xE2060/0xE20B0/
+    /// 0xE2170), LaserPortServer/Client (files 0xE0D00/0xE0E40, 0xDFE20/0xDFF50),
+    /// Laser (files 0xDF540/0xDF600/0xDFBA0), ControlEndBoss3 (file 0xDD8C0).
+    /// Cooler states (+0x1d): 0 idle frame 71 until Boss3 sets +0x55 (event start,
+    /// sound 85); 1 spin-up (sound 86 loop, +0x4d 50 counts down in tiers, then 2);
+    /// 2 running (frame 71/77 by HP<100 blink, +age%3 while blowing; blow flag
+    /// +0x56 turns on after rand%100+120 ticks for 400 ticks, sound 87, scanBlow);
+    /// 3 hurt 10 ticks (frame 74, scanBlow continues if blowing); 4 death (quake
+    /// type 1 x2, EffectPang x3, sounds 17 and 84, no gems). Boss3 also forces all
+    /// living coolers to blow for 400 ticks on its 1380-tick cycle (+0x28) and sets
+    /// laser style 6 at timer 200 of 600 (+0x20); destroyed count speeds the
+    /// RedAlert (states 1/2/3) and shortens the laser interval (+0x5e 40/15/10).
+    /// Laser ports: 9 at x 1281+40i, y 162 and 11 at x 1281+40i, y 250 (client
+    /// ctor file 0xDFE20); bolts vx -4.5/0/+4.5, vy +5 (map), 10 damage.
+    /// Deviations: Cooler/CoolerShow/RedAlert/Laser art sets are not in the packs,
+    /// so coolers stay hidden on the painted fans, RedAlert is a red flash overlay
+    /// and bolts are shape nodes; scanBlow keeps the strongest-cooler-only push
+    /// (exe sums velocity into the player, whose friction model is not ported);
+    /// laser port selection/timing is approximated from the server styles.
     private func stepCoolers() {
-        let live = enemies.filter { $0.kind == "Cooler" && !$0.dead }
-        if live.isEmpty { if coolerSeen { bossClearTimer += 1; if bossClearTimer == 1 { GameLog.log("BOSS3 coolers destroyed stage=MAPBOSS3") }; if bossClearTimer > 240 { finishBoss() } }; return }
-        guard !playerDead else { return }
-        // exe scanBlow: each Cooler adds -2 / -1 / -0.5 px of x speed within 100 / 200 / 350 px. Summing three Coolers (up to 6 px/tick) is stronger than the 2.5 px walk speed
-        // and made the fan unreachable in playtest, so only the strongest Cooler counts here (guess; the exe velocity/friction model is not ported).
-        var push: CGFloat = 0
-        for c in live {
-            let d = c.x - px
-            push = max(push, d > 0 && d < 100 ? 2 : (d > 0 && d < 200 ? 1 : (d > 0 && d < 350 ? 0.5 : 0)))
+        let idxs = enemies.indices.filter { enemies[$0].kind == "Cooler" }
+        if idxs.isEmpty {
+            if coolerSeen {
+                bossClearTimer += 1
+                if bossClearTimer == 1 { GameLog.log("BOSS3 coolers destroyed stage=MAPBOSS3") }
+                // ControlEndBoss3: periodic quake/pang bursts while the stage ends.
+                if bossClearTimer % 60 == 0 { startQuake(1); Sfx.playSound(17) }
+                if bossClearTimer > 240 { finishBoss() }
+            }
+            return
         }
-        if push > 0, walkable(px - push, py) { px -= push }
+        // Event start: Control2Boss3 dialog done -> Boss3 sets +0x55 on all coolers
+        // and RedAlert state 1 (file 0xE232B).
+        if !boss3Active, bossWalkDone, !dialogActive {
+            boss3Active = true; boss3Timer = 0
+            for i in idxs where enemies[i].bState == 0 { enemies[i].bState = 1; Sfx.playSound(85) }
+            GameLog.log("BOSS3 event start: coolers spin up")
+        }
+        let destroyed = 3 - idxs.filter { enemies[$0].bState != 4 }.count
+        // Boss3 forced-blow cycle: +0x28 counts to 1380, then every living cooler
+        // blows for 400 ticks (file 0xE2626). Only while the event runs.
+        if boss3Active {
+            boss3Timer += 1
+            if boss3Timer == 200 { GameLog.log("BOSS3 laser style 6") }
+            if boss3Timer >= 1380 {
+                boss3Timer = 0
+                for i in idxs where enemies[i].bState == 2 || enemies[i].bState == 3 {
+                    enemies[i].bPhase = 1; enemies[i].bArea = 400
+                }
+                GameLog.log("BOSS3 forced blow 400 ticks")
+            }
+        }
+        var push: CGFloat = 0
+        for i in idxs {
+            enemies[i].bTick += 1
+            let age = enemies[i].bTick
+            switch enemies[i].bState {
+            case 0:
+                enemies[i].fr = 71
+            case 1:   // spin-up: +0x49 delay, then +0x4d tiers down to 0 -> state 2
+                enemies[i].fr = 71
+                if enemies[i].mHold > 0 { enemies[i].mHold -= 1 }
+                else if enemies[i].bTargetX <= 0 { enemies[i].bState = 2; enemies[i].bTargetY = 0 }
+                else {
+                    let c = enemies[i].bTargetX
+                    enemies[i].bTargetX = c - (c < 5 ? 1 : (c < 15 ? 2 : (c < 35 ? 3 : 5)))
+                    enemies[i].mHold = Int(enemies[i].bTargetX)
+                }
+            case 2, 3:
+                let hurt = enemies[i].bState == 3
+                let base = hurt ? 74 : (enemies[i].state.hp < 100 && age % 10 >= 4 ? 77 : 71)
+                enemies[i].fr = enemies[i].bPhase == 1 ? base + age % 3 : base
+                if enemies[i].bPhase == 1 {
+                    // scanBlow (file 0xE1FA0): grounded player, push by distance band.
+                    if !playerDead, jumpT < 0, fallT < 0 {
+                        let d = enemies[i].x - px
+                        push = max(push, d > -20 && d < 100 ? 2 : (d >= 100 && d < 200 ? 1 : (d >= 200 && d < 350 ? 0.5 : 0)))
+                    }
+                    enemies[i].bArea -= 1
+                    if enemies[i].bArea <= 0 { enemies[i].bPhase = 0; enemies[i].bTargetY = 0 }
+                } else if !hurt {
+                    enemies[i].bTargetY += 1
+                    if enemies[i].bTargetY > 120 + Int.random(in: 0..<100, using: &rng) {
+                        enemies[i].bPhase = 1; enemies[i].bArea = 400; Sfx.playSound(87)
+                    }
+                }
+                if hurt {
+                    enemies[i].bHitCount -= 1
+                    if enemies[i].bHitCount <= 0 { enemies[i].bState = 2 }
+                }
+            case 4:   // death (file 0xE1E00): one-shot effects, then remove
+                if age == 1 {
+                    startQuake(1); Sfx.playSound(17)
+                    spawnPang(x: enemies[i].x, y: enemies[i].y)
+                }
+                if age == 3 {
+                    spawnPang(x: enemies[i].x - 10, y: enemies[i].y)
+                    spawnPang(x: enemies[i].x + 10, y: enemies[i].y)
+                    startQuake(1); Sfx.playSound(84)
+                }
+                if age > 4 { enemies[i].dead = true; enemies[i].dying = 0; enemies[i].node.removeFromParent() }
+            default:
+                enemies[i].bState = 0
+            }
+        }
+        if push > 0, !playerDead, walkable(px - push, py) { px -= push }
+        stepBoss3Lasers(destroyed: destroyed)
+        stepRedAlert(destroyed: destroyed)
+    }
+
+    private func spawnPang(x: CGFloat, y: CGFloat) {
+        let n = ActorNode(set: "ITEM17"); n.show(556)
+        n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y
+        addChild(n); pangs.append((n, 0))
+    }
+
+    /// LaserPortServer approximation: while the event runs, a bolt leaves a port
+    /// near the player's x every interval ticks (40, then 15/10 as coolers fall —
+    /// Boss3 writes +0x5e on each destruction, file 0xE23E2). Bolt velocity by
+    /// style: vx -4.5/0/+4.5, vy +5 map px/tick; 10 damage (Laser scanAttack).
+    private func stepBoss3Lasers(destroyed: Int) {
+        if boss3Active, !playerDead {
+            let interval = destroyed >= 2 ? 10 : (destroyed == 1 ? 15 : 40)
+            if boss3Timer % interval == 0 {
+                let top = Int.random(in: 0..<2, using: &rng) == 0
+                let ports = top ? 9 : 11
+                let near = max(0, min(ports - 1, Int((px - 1281) / 40)))
+                let port = max(0, min(ports - 1, near + Int.random(in: -2...2, using: &rng)))
+                let x = CGFloat(1281 + 40 * port), my: CGFloat = top ? 162 : 250
+                let vx: CGFloat = [-4.5, 0, 4.5][Int.random(in: 0..<3, using: &rng)]
+                let n = SKShapeNode(rectOf: CGSize(width: 3, height: 14))
+                n.fillColor = .cyan; n.strokeColor = .white
+                n.position = CGPoint(x: x, y: sceneY(my)); n.zPosition = 2500
+                addChild(n)
+                laserBolts.append((node: n, x: x, y: sceneY(my), vx: vx))
+            }
+        }
+        laserBolts = laserBolts.filter { b in
+            var b = b
+            b.x += b.vx; b.y -= 5   // map vy +5 = scene y down
+            b.node.position = CGPoint(x: b.x, y: b.y)
+            if abs(b.x - px) < 14 && abs(b.y - py) < 20 && jumpT < 0 && fallT < 0
+                && invuln == 0 && godTimer == 0 && !playerDead {
+                hurtPlayer(10); b.node.removeFromParent(); return false
+            }
+            if b.y < sceneY(320) || b.x < 1200 || b.x > 1800 { b.node.removeFromParent(); return false }
+            return true
+        }
+    }
+
+    /// RedAlert (ctor file 0xE2060 at (1635,183), frame 45): alarm flash whose
+    /// cycle speeds up as coolers are destroyed (states 1/2/3, process file
+    /// 0xE20B0). Art set not in packs: red overlay flash instead.
+    private func stepRedAlert(destroyed: Int) {
+        guard boss3Active else { redAlertNode?.isHidden = true; return }
+        if redAlertNode == nil {
+            let n = SKShapeNode(rectOf: CGSize(width: 480, height: 270))
+            n.fillColor = .red; n.strokeColor = .clear; n.alpha = 0; n.zPosition = 6000
+            cam.addChild(n); redAlertNode = n
+        }
+        let period = destroyed >= 2 ? 10 : (destroyed == 1 ? 20 : 30)
+        redAlertNode?.isHidden = false
+        redAlertNode?.alpha = (boss3Timer / period) % 3 == 0 ? 0.12 : 0
     }
 
     /// Ock volley (state 2, 0x1147D9): frame 802 + t % 64, a homing Miss is fired at t == 24, the state ends at t == 44 (+ a guessed 90 tick rest).
