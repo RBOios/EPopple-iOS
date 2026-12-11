@@ -1314,6 +1314,71 @@ final class ArenaScene: SKScene {
         }
     }
 
+    /// v4.160: MAP007 -> MAPOCK exit (exe Control2Stage7, ctor file 0x10C090, process file 0x1326C0;
+    /// created unconditionally by createObjects7, inline ctor file 0x10BCCB, alloc 0xd, added to the
+    /// DS:0x7d2c list). State byte +0xc, counter +0x4. State 0: either live player (CPUIsLive
+    /// DS:0x7a89 / FANIsLive DS:0x7a8a) inside x [1624,1688), map y [928,952) with z (+0x2d) < 680
+    /// -> state 1 + getPalette (file 0x38AD0, snapshots the VGA palette into DS:0x6d68 for the fade).
+    /// The platform under the rect is floor height 616 (FLOOR7), so standing triggers and only a
+    /// jump apex (z >= 680) does not. State 1: ViewY (DS:0x5d76, DOS view top in map coords) +=
+    /// counter/2 per tick while < 858, clamped to 858, counter++; on reaching 858 -> state 2,
+    /// counter = 0, EffectQuake(2) spawned (ctor file 0x58C70, call file 0x1327F0). State 2: ViewY
+    /// pinned to 858, counter++; counter > 60 -> fadeInOutBlack(160 - counter) (file 0x38B10 scales
+    /// the snapshot palette by arg/100, so 99 -> 0 over counters 61..160); counter > 159 ->
+    /// NextStage (DS:0x7ab8) = 15 (MAPOCK) and the object deletes itself (returns 0). No player
+    /// lock, no sound, no other side effects in any state — the world keeps running and the player
+    /// can walk away; the sequence runs to completion regardless.
+    /// Port adaptations: the DOS view top is derived from the follow camera at the trigger tick
+    /// (viewY = mapH - camBase.y - 100, the DOS 200-tall half-height, as in the v4.153 HQ pans) and
+    /// camOverride then holds the camera x frozen at its trigger value while y follows the exe
+    /// formula (centre map y = viewY + 100); the 480x270 viewport therefore shows 35 px more above
+    /// and below the DOS 320x200 view. The exe's scroll-follow could still move ViewX/ViewY if the
+    /// player walks during the sequence — the port pins both (state 2 pins ViewY in the exe too).
+    /// Player z is approximated: heights mode zAbs is the exe +0x2d directly; otherwise floor
+    /// height at the player + jump offset pz. The palette fade is the black overlay at
+    /// alpha = 1 - (160 - counter)/100. Transition reuses the gate pattern (arrivedFromCode 12 =
+    /// MAP007, carry), so MAPOCK entry (player (165,169), entry drop, dialog) is the existing path.
+    private var stage7ExitState = 0   // exe +0xc (0 armed, 1 view rise, 2 quake/fade)
+    private var stage7ExitT = 0       // exe +0x4 counter
+    private var stage7ViewY: CGFloat = 0   // exe DS:0x5d76 (DOS view top, map coords)
+    private var stage7CamX: CGFloat = 0    // camera centre x frozen at the trigger tick
+    private func stepStage7Exit() {
+        guard stage == "MAP007" else { return }
+        switch stage7ExitState {
+        case 0:
+            let my = sceneY(py)
+            guard !playerDead, px >= 1624, px < 1688, my >= 928, my < 952 else { return }
+            let floorZ = floorMap.map { $0.z(Int(px), Int(my)) } ?? 0
+            let exeZ = heights ? zAbs : (floorMap?.isReal(floorZ) == true ? CGFloat(floorZ) : 0) + pz
+            guard exeZ < 680 else { return }
+            stage7ExitState = 1; stage7ExitT = 0
+            stage7CamX = camBase.x
+            stage7ViewY = mapH - camBase.y - 100
+            camOverride = CGPoint(x: stage7CamX, y: sceneY(stage7ViewY + 100))
+            GameLog.log("STAGE7EXIT trigger pos=(\(Int(px)),\(Int(my))) z=\(Int(exeZ)) viewY=\(Int(stage7ViewY)) stage=MAP007")
+        case 1:
+            if stage7ViewY < 858 { stage7ViewY += CGFloat(stage7ExitT / 2) }
+            if stage7ViewY > 858 { stage7ViewY = 858 }
+            stage7ExitT += 1
+            camOverride = CGPoint(x: stage7CamX, y: sceneY(stage7ViewY + 100))
+            if stage7ViewY == 858 {
+                stage7ExitState = 2; stage7ExitT = 0
+                startQuake(2)   // EffectQuake(2), call file 0x1327F0
+                GameLog.log("STAGE7EXIT viewY=858 quake=2 stage=MAP007")
+            }
+        default:   // state 2: ViewY pinned at 858 (file 0x132813), fade, then NextStage = 15
+            stage7ExitT += 1
+            camOverride = CGPoint(x: stage7CamX, y: sceneY(958))
+            if stage7ExitT > 60 { overlay(.black, CGFloat(stage7ExitT - 60) / 100) }   // fadeInOutBlack(160 - counter)
+            if stage7ExitT > 159 {
+                stage7ExitState = 0; stage7ExitT = 0
+                arrivedFromCode = 12; carry = true
+                GameLog.log("STAGE7EXIT MAP007 -> MAPOCK nextCode=15 fromCode=12")
+                stage = "MAPOCK"   // didSet rebuilds + reset (clears camOverride and the fade overlay)
+                onStageChange?("MAPOCK")
+            }
+        }
+    }
     /// Boss stages (docs/ENEMIES.md): boss spawn from the exe's ControlMotorBoss ctor (x 246, y 357 on MAPBOSS2) and the player start
     /// from initViewPlayerBoss2 (y 374, x guessed 45). Only the Motor stage is wired; the other boss AIs are not decoded.
     /// v4.141: all four player starts were guesses and all were wrong — exe initViewPlayerBoss1/2/4/Ock spawn the player at
@@ -1366,6 +1431,7 @@ final class ArenaScene: SKScene {
         hqEventStep = stage == "MAP000" ? 1 : 0; hqEventPage = 0; hqEventT = 0; hqEventSub = 0; hqEventWait = 0
         hqDlgNode?.removeFromParent(); hqDlgNode = nil
         for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
+        stage7ExitState = 0; stage7ExitT = 0   // v4.160: Control2Stage7 is recreated on every MAP007 load; a reset cancels any run (camOverride cleared above, fade overlay removed below)
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
         for m in missiles { m.node.removeFromParent() }; missiles = []
@@ -2078,7 +2144,7 @@ final class ArenaScene: SKScene {
             if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
             if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
             if bossClearTimer > 240 && !dialogActive { finishBoss() }
-        } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepTrash() }   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakerDisks(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepGates(); stepStage7Exit(); stepTrash() }   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()

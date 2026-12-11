@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.159)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.160)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.160은 아직 빌드·테스트 전입니다. 변경분: MAP007 → MAPOCK 출구 연결 (원작 Control2Stage7 기준 — x 1624..1688, y 928..952 구역에 z 680 미만으로 들어가면 카메라 뷰가 858까지 가속하며 이동하고 EffectQuake 타입 2 지진 후 60틱 대기, 100틱 검은 페이드 뒤 최종보스 스테이지 MAPOCK으로 이동; 원작대로 조작 잠금은 없어 연출 중에도 움직일 수 있음). 이로써 MAP007에서 최종보스로 가는 진행 공백이 닫힘.
 v4.159는 아직 빌드·테스트 전입니다. 변경분: 게임오버 연출 연결 (원작 gameOver 기준 — GAMEOVE2 글자가 떨어져 튀며 착지마다 EffectQuake2 화면 흔들림, 반짝이와 함께 77틱 유지 후 ATTACK을 누르면 타이틀로; 팔레트 페이드는 생략).
 v4.158는 아직 빌드·테스트 전입니다. 변경분: Boss1 걷기 발자국 지진 연결 (원작 상태 0x0f 기준 — 걷기 프레임 47/64에서 EffectQuake 타입 1; 방향별 걷기 프레임 1/72와 프레임 107 상태, MAP007 Control2Stage7 출구 지진은 포트에 해당 이벤트가 없어 미연결).
 v4.157는 아직 빌드·테스트 전입니다. 변경분: Boss1(하드) 지면 지진 연결 (원작 기준 — 프레임 288 공격 도중과 몸통 박치기 착지 시 EffectQuake 타입 2 + B1FALL 효과음, 프레임 257 공격에서는 타입 1; 바닥 타일 물결 연출은 미포팅).
