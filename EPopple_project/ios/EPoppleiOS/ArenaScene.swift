@@ -1624,7 +1624,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
-        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false
         // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
         // cutscene replays on stage re-entry; a reset cancels any run in progress and removes its Backobjs.
@@ -2314,6 +2314,7 @@ final class ArenaScene: SKScene {
 
     private func step() {
         stepQuake()   // v4.151: the quake is a screen effect
+        stepBadak()   // v4.165: Boss1 floor ripple
         if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
@@ -2881,6 +2882,61 @@ final class ArenaScene: SKScene {
                 boss1Stomp(i, resetHitCount: false)
             } else { enemies[i].bTick += 1 }
         }
+    }
+
+
+    // v4.165: Boss1Badak floor ripple (ctor file 0xA9960, process file 0xA9E70, show file
+    // 0xAA360). States 1/2 load the 42 offsets from -BadakZ[0]/-BadakZ[1] (DS:0x4fbc table,
+    // file 0x1555BC), state 3 zeroes them; all enter state 4, which oscillates alternate
+    // offsets by +-2 px per tick for 22 ticks, then state 5 raises them back to 0 at
+    // counter/8 + 1 px every other tick and hides. Show draws 67 B1BADAK1.PSP sprites
+    // (da4[0], slot 14) at fixed map positions with y + offsets[group]; state 0 draws
+    // nothing (the stage background already paints the floor). The first show block
+    // (DS:0x6ba6 == 1, putFixedSprite rows) is a background layer, not the ripple.
+    private static let badakZ: [[Int]] = [
+        [3,7,5,6,8,1,8,5,7,8,6,4,6,9,5,8,3,9,8,9,5,3,6,7,8,4,2,1,6,7,8,1,2,8,5,1,7,5,7,8,7,8],
+        [5,4,6,3,12,9,4,2,8,22,1,8,7,20,5,6,6,16,8,10,8,7,7,5,2,1,2,3,8,7,6,4,2,13,3,1,4,5,4,4,3,2]]
+    private static let badakTiles: [(Int, Int, Int, Int)] = [(0,286,280,0), (1,330,280,0), (2,254,280,1), (3,202,280,2), (4,246,280,2), (5,270,295,3), (6,167,280,4), (7,200,280,4), (8,114,280,5), (9,178,284,5), (10,216,311,6), (11,213,321,7), (12,271,321,7), (13,170,326,8), (14,201,335,9), (15,196,345,10), (16,54,280,11), (17,94,280,11), (18,0,280,12), (19,36,280,12), (20,64,318,13), (21,71,315,14), (22,121,294,15), (23,0,288,16), (24,36,302,16), (25,0,335,17), (26,72,337,18), (27,39,340,19), (28,0,345,20), (29,42,346,20), (31,165,334,21), (32,19,358,22), (33,67,358,22), (34,70,370,23), (35,9,371,24), (36,54,370,24), (37,0,372,25), (38,37,381,25), (39,107,355,26), (40,164,355,26), (41,319,281,27), (42,373,280,27), (43,428,280,27), (44,423,301,28), (45,422,313,29), (46,378,303,30), (47,378,318,31), (49,309,325,32), (50,367,321,32), (51,403,343,32), (52,451,382,33), (53,369,354,34), (54,422,373,34), (55,295,334,35), (56,345,345,35), (57,383,365,35), (58,257,345,36), (60,302,360,37), (61,319,381,38), (62,220,368,39), (63,244,386,39), (64,216,363,40), (65,191,383,41), (96,134,342,19), (97,181,342,19), (98,388,336,8), (99,435,336,8)]   // sprite, x, y, offset group
+    private var badakState = 0, badakT = 0
+    private var badakOffsets = [Int](repeating: 0, count: 42)
+    private var badakNodes: [SKSpriteNode] = []
+    private func startBadak(_ kind: Int) {
+        badakOffsets = kind == 3 ? [Int](repeating: 0, count: 42) : Self.badakZ[kind - 1].map { -$0 }
+        badakState = 4; badakT = 0
+        if badakNodes.isEmpty {
+            for (spr, _, _, _) in Self.badakTiles {
+                guard let (tex, size) = Library.partTexture(set: "B1BADAK1", index: spr) else { continue }
+                let n = SKSpriteNode(texture: tex, size: size)
+                n.anchorPoint = CGPoint(x: 0, y: 1)
+                addChild(n); badakNodes.append(n)
+            }
+        }
+        layoutBadak()
+    }
+    private func layoutBadak() {
+        for (k, tile) in Self.badakTiles.enumerated() where k < badakNodes.count {
+            let y = CGFloat(tile.2 + badakOffsets[tile.3])
+            badakNodes[k].position = CGPoint(x: CGFloat(tile.1), y: sceneY(y))
+            badakNodes[k].zPosition = 2000 - sceneY(y)
+            badakNodes[k].isHidden = badakState == 0
+        }
+    }
+    private func stepBadak() {
+        guard badakState == 4 || badakState == 5 else { return }
+        if badakState == 4 {
+            for j in badakOffsets.indices {
+                badakOffsets[j] += ((j & 1) == (badakT & 1)) ? 2 : -2
+            }
+            if badakT > 20 { badakState = 5; badakT = 0 } else { badakT += 1 }
+        } else {
+            if badakT & 1 == 0 {
+                let rise = badakT / 8 + 1
+                for j in badakOffsets.indices { badakOffsets[j] = min(0, badakOffsets[j] + rise) }
+                if badakOffsets.allSatisfy({ $0 == 0 }) { badakState = 0 }
+            }
+            badakT += 1
+        }
+        layoutBadak()
     }
 
     private func stepEnemies() {
@@ -3577,8 +3633,8 @@ final class ArenaScene: SKScene {
             // (call file 0xA6CB4) -> port t 16 / 43 (c starts at 0). No sound in the handler.
             let atk = enemies[i].bs - 10
             if atk == 2 && t == 11 { startQuake(2) }
-            if atk == 3 && t == 0 { startQuake(2); Sfx.playSound(77) }
-            if atk == 4 && t == 48 { startQuake(1); Sfx.playSound(77) }
+            if atk == 3 && t == 0 { startQuake(2); Sfx.playSound(77); startBadak((Int(enemies[i].x) + Int(mapH - enemies[i].y)) & 1 == 1 ? 1 : 2) }
+            if atk == 4 && t == 48 { startQuake(1); Sfx.playSound(77); startBadak(3) }
             if atk == 5 && (t == 16 || t == 43) { startQuake(1) }
         }
         if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
