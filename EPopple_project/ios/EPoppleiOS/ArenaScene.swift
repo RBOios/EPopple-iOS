@@ -209,6 +209,12 @@ final class ArenaScene: SKScene {
     private var quakeShift: CGFloat = 0   // current upward shift in scene px (table value)
     private var quakeBand: SKSpriteNode?   // near-black band at the bottom edge, height = quakeShift
     private var camBase = CGPoint(x: 240, y: 135)   // camera position before the quake shift (refreshPlayer writes it)
+    private var quakeCustom: [Int]? = nil   // v4.159: EffectQuake2 table [0, shift, shift, 0] when set (quakeType 3)
+    // v4.159: game-over sequence (exe gameOver, file 0x6D880). Phase 1 = the letters drop/bounce
+    // (integer physics mirrored from the exe), phase 2 = hold with sparkles until ATTACK.
+    private var gameOverPhase = 0, gameOverT = 0
+    private var goX = -30, goVX = 10, goDir = 1, goC = 0, goY = -120, goVY = 0, goG = 0, goBounce = 0
+    private var goNodes: [SKSpriteNode] = []   // sprites 0..7 + character + 2 sparkles, cam children
     private var spawnPoint = CGPoint(x: 120, y: 110)    // exe Player +0x8a/+0x8e: the position the player was created at; A_DecideDead respawns there
     private var pHP = 50, maxHP = 50
     private var invuln = 0
@@ -1353,7 +1359,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
-        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeBand?.isHidden = true; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false
         // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
         // cutscene replays on stage re-entry; a reset cancels any run in progress and removes its Backobjs.
@@ -1467,6 +1473,8 @@ final class ArenaScene: SKScene {
 
     // MARK: input
     func attackPressed() {
+        if gameOverPhase == 2 && gameOverT >= 77 { finishGameOver(); return }   // v4.159: exe waits for a key after the 77-tick hold
+        if gameOverPhase > 0 { return }
         if warpSelectActive { confirmWarpSelection(); return }   // v4.139: ATTACK confirms the warp destination
         if hqEventActive { advanceHQEvent(); return }   // v4.153: ATTACK = the exe's Enter/P1AT advance key (checkKey(0x1c), file 0xB3D66)
         if dialogActive { advanceDialog(); return }
@@ -1485,7 +1493,7 @@ final class ArenaScene: SKScene {
                 GameLog.log("REVIVE lives=\(lives) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage.isEmpty ? "flat" : stage)")
             } else {
                 GameLog.log("GAMEOVER lives=0 stage=\(stage.isEmpty ? "flat" : stage)")
-                if let g = onGameOver { g() } else { reset() }   // v4.132: DOS gameOver -> title; no handler (Arena tab standalone) keeps the old reset
+                startGameOver()   // v4.159: exe gameOver sequence (letters + EffectQuake2), then title/reset
             }
         default: break
         }
@@ -1922,11 +1930,89 @@ final class ArenaScene: SKScene {
     /// per trigger; the port keeps one slot — the triggers can never overlap in practice (the entry
     /// drop lands before any fight starts; a Motor lands at most once per reaction/death).
     private func startQuake(_ type: Int) {
+        quakeCustom = nil
         quakeType = min(max(type, 0), 2)
         quakeT = 0
         quakeShift = CGFloat(Self.quakeTables[quakeType][0])
         cam.position = CGPoint(x: camBase.x, y: camBase.y - quakeShift)
         updateQuakeBand()
+    }
+
+    /// EffectQuake2 (ctor file 0x58DA0, process file 0x58E00): a 2-frame jolt — counter 0 shows
+    /// shift 0, counters 1..2 show the ctor arg (clamped to 4) as a constant upward shift with the
+    /// exposed bottom rows painted palette index 0x68, then it resets to 0 and despawns. Only call
+    /// site is gameOver (file 0x6D9AF). Reuses the quake slot with a custom table.
+    private func startQuake2(_ shift: Int) {
+        let v = min(shift, 4)
+        quakeCustom = [0, v, v, 0]; quakeType = 3; quakeT = 0; quakeShift = 0
+        cam.position = CGPoint(x: camBase.x, y: camBase.y)
+        updateQuakeBand()
+    }
+
+    /// v4.159: exe gameOver (file 0x6D880) — SBSTOP, loadSprite(86, 17) = GAMEOVE2.PSP (da4[86],
+    /// 20 sprites, exported loose under Title/gameover/), then the letter physics in stepGameOver.
+    /// DOS 320x200 coordinates are centred 1:1 in the 480x270 scene (cam child, anchor top-left).
+    private func startGameOver() {
+        Bgm.stop()   // SBSTOP (file 0xA53A0) — the exe plays no music/sound in gameOver
+        gameOverPhase = 1; gameOverT = 0
+        goX = -30; goVX = 10; goDir = 1; goC = 0; goY = -120; goVY = 0; goG = 0; goBounce = 0
+        for n in goNodes { n.removeFromParent() }; goNodes = []
+        for i in 0..<11 {
+            let n = SKSpriteNode(texture: Library.texture("Title/gameover/gameover_" + String(format: "%02d", i < 8 ? i : (i == 8 ? 18 : (i == 9 ? 8 : 11))) + ".png"))
+            n.anchorPoint = CGPoint(x: 0, y: 1); n.zPosition = 6400; cam.addChild(n); goNodes.append(n)
+        }
+        layoutGameOver()
+    }
+    private func layoutGameOver() {
+        guard goNodes.count == 11 else { return }
+        func place(_ i: Int, _ dosX: Int, _ dosY: Int) { goNodes[i].position = CGPoint(x: CGFloat(dosX - 160), y: CGFloat(100 - dosY)) }
+        // sprites 0..5 at (100 + DS:0x335c[i], goY + DS:0x3374[i]) — tables file 0x15395C / 0x153974
+        let lx = [0, -10, 50, 50, 100, 110], ly = [0, 41, -8, 41, -5, 41]
+        for i in 0..<6 { place(i, 100 + lx[i], goY + ly[i]) }
+        place(6, 105, goX + 1); place(7, 180, goX)   // sprites 6/7 ride the horizontal physics
+        // character at y 166: sprite 14/16/18 (+ parity) and x 129/113/95 by goY band
+        let band = goY < -40 ? 0 : (goY < 20 ? 1 : 2)
+        let spr = [14, 16, 18][band] + (gameOverT & 1)
+        goNodes[8].texture = Library.texture("Title/gameover/gameover_" + String(format: "%02d", spr) + ".png")
+        if let t = goNodes[8].texture { goNodes[8].size = t.size() }
+        place(8, [129, 113, 95][band], 166)
+        // phase-2 sparkles: sprites 8..10 at (157, goY + 8), 11..13 at (185, goY + 8), frame tables
+        // DS:0x338c / DS:0x33dc (files 0x15398C / 0x1539DC), indexed by the hold tick
+        let sp1 = [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 10, 10, 10, 10, 10, 10, 9, 9]
+        let sp2 = [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12, 12, 13, 13, 13, 13, 13, 13, 12, 12]
+        goNodes[9].isHidden = gameOverPhase != 2; goNodes[10].isHidden = gameOverPhase != 2
+        if gameOverPhase == 2 {
+            goNodes[9].texture = Library.texture("Title/gameover/gameover_" + String(format: "%02d", sp1[gameOverT % 20]) + ".png")
+            goNodes[10].texture = Library.texture("Title/gameover/gameover_" + String(format: "%02d", sp2[gameOverT % 20]) + ".png")
+            place(9, 157, goY + 8); place(10, 185, goY + 8)
+        }
+    }
+    /// One tick of exe gameOver. Phase 1 mirrors its integer physics exactly (x bounce between the
+    /// goX > 130 turnarounds, y drop from -120 with gravity, floor goY = 98: each landing fires
+    /// EffectQuake2(-goVY) — shifts 12/7/4/2/1, clamped to 4 — and ends when goVY == -1 and
+    /// |goVX| < 2, at tick 72). Phase 2 is the 77-tick hold (sparkles); the exe then waits for a
+    /// key (checkKey 1/28/57) — ATTACK here (see attackPressed). The palette fade and player
+    /// deletion at the exe tail are not reproduced; finishGameOver returns to the title.
+    private func stepGameOver() {
+        gameOverT += 1
+        if gameOverPhase == 1 {
+            if goVY == -1 && abs(goVX) < 2 { gameOverPhase = 2; gameOverT = 0; goX += 1; goY += 8; layoutGameOver(); return }
+            let dx = goDir * goC + goVX; goX += dx
+            if goDir == 1 && goX > 130 { goDir = -1; goC = 0; goVX = dx / 2 }
+            else if goDir == -1 && goX <= 130 { goDir = 1; goC = 0; goVX = dx * 4 / 5 }
+            goY += goVY + goG
+            if goVY + goG > 0 {
+                goBounce -= 1
+                if goY > 98 { goY = 98; goVY = 3 * goBounce / 5; startQuake2(-goVY); goG = 0; goBounce = 0 }
+            }
+            goC += 1; goG += 1
+        }
+        layoutGameOver()
+    }
+    private func finishGameOver() {
+        gameOverPhase = 0
+        for n in goNodes { n.removeFromParent() }; goNodes = []
+        if let g = onGameOver { g() } else { reset() }   // v4.132: DOS gameOver -> title; no handler (Arena tab standalone) keeps the old reset
     }
 
     /// EffectQuake::process (file 0x58CD0): each tick writes EFFECTQUAKE[type][counter] to EffectViewX
@@ -1937,7 +2023,7 @@ final class ArenaScene: SKScene {
     private func stepQuake() {
         guard quakeT >= 0 else { return }
         quakeT += 1
-        let table = Self.quakeTables[quakeType]
+        let table = quakeCustom ?? Self.quakeTables[quakeType]
         if quakeT >= table.count { quakeT = -1; quakeShift = 0 } else { quakeShift = CGFloat(table[quakeT]) }
         cam.position = CGPoint(x: camBase.x, y: camBase.y - quakeShift)
         updateQuakeBand()
@@ -1957,7 +2043,8 @@ final class ArenaScene: SKScene {
     }
 
     private func step() {
-        stepQuake()   // v4.151: the quake is a screen effect — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
+        stepQuake()   // v4.151: the quake is a screen effect
+        if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
         if dialogActive { stepDialog(); return }

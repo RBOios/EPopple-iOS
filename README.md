@@ -1,9 +1,10 @@
-일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.158)
+일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (v4.159)
 
 원본 게임 파일은 제공하지 않습니다. 에셋은 안드로이드 APK에서 추출·재구성한 것과 DOS 원작(.PSP 해독으로 복원한 세트 포함)입니다.
 
 빌드 상태: v4.126이 GitHub Actions 빌드에서 오류 없이 빌드됐고, 기기에서 BGM 포함 동작이 확인됐습니다.
 (The Swift code was written without Xcode. v4.126 built cleanly with no errors; BGM verified on device.)
+v4.159는 아직 빌드·테스트 전입니다. 변경분: 게임오버 연출 연결 (원작 gameOver 기준 — GAMEOVE2 글자가 떨어져 튀며 착지마다 EffectQuake2 화면 흔들림, 반짝이와 함께 77틱 유지 후 ATTACK을 누르면 타이틀로; 팔레트 페이드는 생략).
 v4.158는 아직 빌드·테스트 전입니다. 변경분: Boss1 걷기 발자국 지진 연결 (원작 상태 0x0f 기준 — 걷기 프레임 47/64에서 EffectQuake 타입 1; 방향별 걷기 프레임 1/72와 프레임 107 상태, MAP007 Control2Stage7 출구 지진은 포트에 해당 이벤트가 없어 미연결).
 v4.157는 아직 빌드·테스트 전입니다. 변경분: Boss1(하드) 지면 지진 연결 (원작 기준 — 프레임 288 공격 도중과 몸통 박치기 착지 시 EffectQuake 타입 2 + B1FALL 효과음, 프레임 257 공격에서는 타입 1; 바닥 타일 물결 연출은 미포팅).
 v4.156는 아직 빌드·테스트 전입니다. 변경분: MAP002 ControlKey1Stage2 매복 연결 (원작 기준 — 카메라가 맵 위쪽 구역에 들어가면 (1907,898)/(2022,898)에 팡 경고 후 26틱 뒤 Trans1(HP 40, 젬 2)과 Condens(HP 32, 젬 2)가 나타나고, 둘 다 처치하면 60틱 뒤 디스크 59가 KeyPlace에서 나옴; 디스크 59는 이제 스테이지 시작 아이템이 아님; 포트 화면이 더 커서 근접 폴백도 함께 사용).
