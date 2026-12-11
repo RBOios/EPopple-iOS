@@ -2704,6 +2704,21 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "Diod" { if stepDiodLunge(i, dx: dx, dy: dy) { continue } }
             if enemies[i].kind == "Motor" && (enemies[i].bs == 5 || enemies[i].bs == 6 || enemies[i].bs == 7 || enemies[i].bs == 0x11) { stepMotorReaction(i); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
+            // v4.162: Boss1 frame-107 stomp (exe state 0x11, handler file 0xA6C75) is a far-range
+            // state, not a close attack: idle state 1 (file 0xA6987) picks it when the target is
+            // more than 90 px away on the facing side and a position hash is odd (sets at file
+            // 0xA6BA0 / 0xA6C14), instead of the diagonal walk 0x1e; it is also entered on the
+            // idle timeout (counter > 90, file 0xA6C54) and when a walk state is blocked. The
+            // port has no Boss1 idle/walk states, so the decision is approximated at cooldown
+            // expiry while chasing a far player: odd flip -> stomp (multiAttack #6), even ->
+            // keep chasing for another 45 ticks. See docs/ARENA.md v4.162.
+            if enemies[i].kind == "Boss1" && enemies[i].cooldown == 0 && abs(dx) > 90 {
+                if Int.random(in: 0..<2, using: &rng) == 1 {
+                    enemies[i].bs = 15; enemies[i].bt = 0
+                    stepMultiAttack(i, dx: dx, dy: dy); continue
+                }
+                enemies[i].cooldown = 45
+            }
             if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
             let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))
             if abs(dx) > reach || abs(dy) > 4 {
@@ -2720,10 +2735,14 @@ final class ArenaScene: SKScene {
                 // frames first appear at anim % 68 == 20 / 54; fire once per footfall there
                 // (the exe re-creates the effect on each of the 3 ticks a frame is held, which
                 // only restarts the same 13-tick table). The exe's other walk bases (1 / 72)
-                // and frame-107 state have no port equivalent — see docs/ARENA.md v4.158.
+                // have no port equivalent — see docs/ARENA.md v4.158; the frame-107 state is
+                // multiAttack #6 since v4.162.
                 if enemies[i].kind == "Boss1" && (enemies[i].anim % 68 == 20 || enemies[i].anim % 68 == 54) { startQuake(1) }
             } else if let m = Self.multiAttack[enemies[i].kind] {
-                if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
+                // v4.162: Boss1 #6 (frame-107 stomp) is far-range only (see above), so the
+                // close-range random pool stays #1...#5 for Boss1.
+                let pool = enemies[i].kind == "Boss1" ? 5 : m.count
+                if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<pool, using: &rng); enemies[i].bt = 0 }
             } else if Self.simpleAttack[enemies[i].kind] != nil {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
             } else if enemies[i].kind == "Monitor" {
@@ -3296,15 +3315,28 @@ final class ArenaScene: SKScene {
         // Snow: frame = base + t. #1 619, t <= 66, 10 dmg for 638 < f < 644; #2 688, t <= 142, 4 dmg for 710 < f < 716 and 720 < f < 737, 14 dmg for 757 < f < 772.
         // Trans1: frame/velocity from the 42-entry DS tables (transFrames/transVel), t <= 40, 4 dmg while the attack value is 3 (t 15...25 = frames 73...81).
         "Trans1": [(0, 41, 1, 0, [(72, 82, 4)])],
-        // Boss1 (HDD, set HDDBOSS): #1 base 209, c < 36, 6 dmg for 12 < c < 25; #2 base 448+96 (c starts at 96, ends 139), 10 dmg for 95 < c < 109;
-        // #3 base 288 (frame offset guessed = tick), t <= 116, 10 dmg for 98 < t < 112. Lunge speed from the frame records.
+        // Boss1 (HDD, set HDDBOSS; Boss1::process file 0xA6500, frames are the pre-intro copy —
+        // the exe adds +0x87 = 1100 after the intro, file 0xA68C8; the port uses the same copy
+        // for every Boss1 frame). #1 state 4 (file 0xA7311): frame 209 + c, scanAttack 6 dmg
+        // for 12 < c < 25, ends c > 35. #2/#5 are the two entries of state 0x13 (file 0xA78AA):
+        // frame 448 + c, ends c > 113; entered at c == 96 from idle-close (#2, frames 544...562,
+        // scanAttack 10 dmg for 95 < c < 109) or at c == 0 from the hit reactions (#5, which
+        // also has the c == 46 throw, 8 dmg, and the scanQuakeAttack 6 dmg for 47 < c < 54 —
+        // damage 1000+n = hits a grounded player anywhere, window in ticks, not frames).
+        // #3 state 0x34 (file 0xA7EF3): frame 288 + counter (counter starts at 13), scanAttack
+        // 10 dmg for 98 < counter < 112, ends counter > 116; the port starts at 288.
+        // #4 state 0x0D (file 0xA77F2): frame 412 + (c/4) % 35 (port c % 35), scanQuakeAttack
+        // 8 dmg while 0 < c < 11, ends c == 139. Ground quakes wired in v4.157 (stepMultiAttack).
+        // #6 state 0x11 (file 0xA6C75, v4.162): frame 107 + c for c 0...67, EffectQuake(1) at
+        // c == 16 / 43, no scanAttack/sound/movement at all (frame-record e[2] is 0 throughout
+        // 107...174, so lunge is a no-op) — a far-range stomp/taunt, entered from stepEnemies
+        // only, never from the close-range pool. Lunge speed from the frame records.
         "Boss1": [(209, 36, 1, 0, [(221, 234, 6)]),
-                  (544, 44, 1, 0, [(543, 557, 10)]),
+                  (544, 19, 1, 0, [(543, 557, 10)]),
                   (288, 117, 1, 0, [(386, 400, 10)]),
-                  // #4/#5 are scanQuakeAttack (0x83110): damage 1000+n = hits a grounded player anywhere, window in ticks (not frames).
-                  // #4 state 0x0D, frame 412 + (t/4) % 35 in the exe (port t % 35), scanQuakeAttack 8 dmg while 0 < t < 11, ends t == 139; #5 state 0x12, frame 257 + t, t 48...53, 6 dmg, 114 ticks. Ground quakes wired in v4.157 (see stepMultiAttack).
                   (412, 140, 1, 35, [(0, 11, 1008)]),
-                  (257, 114, 1, 0, [(47, 54, 1006)])],
+                  (448, 115, 1, 0, [(47, 54, 1006), (493, 495, 8), (543, 557, 10)]),
+                  (107, 68, 1, 0, [])],
         // Megatron (set MEGABOSS, HP 600, ctor 0xFB470): scanAttack/scanAttack2 call sites in process 0xFB830 with frame windows; the base frames come from
         // the process frame expressions (1272, 1291, 1316, 2943). Lengths are the distance to the next base (guess). The real boxes come from the frame's attack part.
         "Megatron": [(1272, 19, 1, 0, [(1277, 1286, 6)]),
@@ -3349,13 +3381,17 @@ final class ArenaScene: SKScene {
             // fires EffectQuake(2) on landing when the fall counter < 14 (call file 0xA6632), else sets
             // Badak state 3. The port has no fall/lift for Boss1, so the landing quake fires at attack
             // start (t 0), which is also where its scanQuakeAttack window opens.
-            // Attack #5 (frame 257 + c, state 0x12): Badak state 3 is set at c == 48 (file 0xA7C06),
-            // and Badak state 3 fires EffectQuake(1) + B1FALL (call file 0xAA071) -> port t 48.
-            // The Badak floor-tile wave itself (42 tile offsets) is not drawn in the port.
+            // Attack #5 (frame 448 + c, state 0x13; base corrected in v4.162 — 257 is the
+            // hit-reaction frame base, file 0xA7C95): Badak state 3 is set at c == 48 (file
+            // 0xA7C06), and Badak state 3 fires EffectQuake(1) + B1FALL (call file 0xAA071)
+            // -> port t 48. The Badak floor-tile wave itself (42 tile offsets) is not drawn.
+            // Attack #6 (frame 107 + c, state 0x11, v4.162): EffectQuake(1) at c == 16 / 43
+            // (call file 0xA6CB4) -> port t 16 / 43 (c starts at 0). No sound in the handler.
             let atk = enemies[i].bs - 10
             if atk == 2 && t == 23 { startQuake(2) }
             if atk == 3 && t == 0 { startQuake(2); Sfx.playSound(77) }
             if atk == 4 && t == 48 { startQuake(1); Sfx.playSound(77) }
+            if atk == 5 && (t == 16 || t == 43) { startQuake(1) }
         }
         if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
         for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg - 1000); break }
