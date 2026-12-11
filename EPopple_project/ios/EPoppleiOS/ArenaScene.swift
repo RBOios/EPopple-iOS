@@ -637,6 +637,7 @@ final class ArenaScene: SKScene {
         for it in items { it.node?.removeFromParent() }; items = []
         arenaFloor?.isHidden = false
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1   // v4.190: before applyOverrides — the SW seal reads it
         guard !stage.isEmpty else { return }
         // MAP000..MAP007 -> FLOOR0..FLOOR7 (no leading zeros), MAPBOSSn -> FLOORBSn, MAPOCK -> FLOOROCK
         let tail = String(stage.dropFirst(3))
@@ -686,6 +687,14 @@ final class ArenaScene: SKScene {
         eventDone = Array(repeating: false, count: Self.eventGroups[stage]?.count ?? 0)
         pending = []
         stageSpawns = Library.spawns(stage).filter { kinds.contains($0.cls) }
+            .filter { s in
+                // v4.190: MAP002 arena spots — the ev copies are Control2Stage2's
+                // waves (stepArena spawns them) and the plain Diod x4 exist only
+                // once DS:0x7b18 is clear (createObjects2 else-branch, file 0x55738).
+                guard stage == "MAP002", Self.arenaSpots.contains(where: { Int($0.0) == s.x && Int($0.1) == s.y }) else { return true }
+                if s.ev == true { return false }
+                return !(s.cls == "Diod" && !arenaDone)
+            }
             .map { (cls: $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: $0.ev == true ? 3 : 0) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain)
         // v4.169: Stage6Control3 guard Snow x7 (ctor file 0x11F990) — created with SnowBomb1
         // while DS:0x7baa is pending, so absent on a MAP006 entry after completion. Snow ctor
@@ -1087,7 +1096,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 }   // v4.177: speaker camera pans lock input
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 }   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -2221,6 +2230,231 @@ final class ArenaScene: SKScene {
     private var map003PendingEvent = 0
     private var map003Actors: [ActorNode] = []
     private var map003EventT = 0
+    // v4.190: MAP002 electric-wall arena (ControlStage2Event3 ctor file 0xBB720 /
+    // process file 0xBB8A0 + Control2Stage2 ctor file 0xB77E0 / process file
+    // 0xB7B10). createObjects2 (file 0x54190) creates Event3 while DS:0x7b18 == 1
+    // (Stage2SAVE+0x28, persisted; initNewGame sets it pending), else four plain
+    // Diod at the wave spots. Event3's ctor seals 11 floor cells on the SW
+    // diagonal to height 999 (changeBlockZHeight file 0x16E20); trigger rect
+    // x 500..740, y 750..990 (ctor fields +0x23/+0x2b/+0x27/+0x2f) unseals them
+    // to 803 (the arena floor height), freezes the player in the event stand/
+    // walk handlers (DS:0x7fb0/b4 thunks to A_StandEvent/A_WalkEvent), walks
+    // them to (628,958), pans the view to (510,340), creates Control2Stage2
+    // (EnemyInfo indices 11..14) and plays the 2-page TALK2X dialog (frames
+    // 175..184 at (132,133), 185..192 at (100,139): "뭐... 뭐야 이건?" /
+    // "갇혀 버린 건가?"), then restores the normal handlers and sets
+    // Control2Stage2 state 1. Control2Stage2's ctor builds six ElectricBar
+    // posts (BACKST2 frames 2629+, showBackFrame file 0xBC3C0) on a hexagon
+    // around (670,962) plus an ElectricBarShadow (BACKST2 sprites 193..198);
+    // state 1 fires EffectElecWall arcs (BACKST2 sprites 219..267, life 8,
+    // playSound 52 ELEFENCE) at counters 30/35/40/45/50/55, then state 2
+    // pangs at 125 and spawns wave 1 (Disc1 x4) after 150; states 3/4/5 wait
+    // for all four EnemyInfo bytes to clear, pang at counter 175 and spawn
+    // waves 2 (Stander1 x4) / 3 (Trans1 x4) / 4 (Disc1+Stander1+Stander1+
+    // Trans1) after 200; state 6 retracts the bars (ElectricBar state 4),
+    // kills the shadow, and state 7 clears DS:0x7b18, arms four ControlDiod
+    // respawn timers (14475..14485) at the wave spots and deletes itself.
+    // Every tick the process also confines the player and the four wave
+    // enemies to the hexagon (y bands 928/941/955/969/983/997 with x bounds
+    // 597..743 / 580..762 / 570..775 / 580..762 / 597..743, ctor fields
+    // +0x57..+0x93): outside = shock state 0x0f (sides, timer 17) or 0x45/
+    // 0x46 (bottom/top, y-knockback 0x200), 2 HP pending damage, arc spark on
+    // that segment; enemies get state 0x36 + knockback unless z > 870.
+    private var arenaDone = false   // exe DS:0x7b18 inverted; persisted (SaveData.map002ArenaDone)
+    private var arenaPhase = -1     // -1 inactive, 0 armed, 1 walk/pan, 2 dialog, 3 wall-on sparks, 4 waves, 5 retract
+    private var arenaT = 0
+    private var arenaWave = 0
+    private var arenaWaveT = 0      // ticks since the current wave spawned (exe state counter +0xc)
+    private var arenaPangAt = 125, arenaSpawnAt = 151
+    private var arenaPangDone = false, arenaScheduled = true
+    private var arenaBarNodes: [ActorNode] = []
+    private var arenaShadowNodes: [ActorNode] = []
+    private var arenaArcNodes: [(node: ActorNode, t: Int, base: Int)] = []
+    private var arenaBarState = 1, arenaBarT = 0   // ElectricBar +0x1d / +0x10
+    private static let arenaPosts: [(CGFloat, CGFloat)] = [(624, 929), (718, 929), (784, 955), (743, 996), (599, 996), (558, 955)]
+    private static let arenaShadows: [(CGFloat, CGFloat, Int)] = [(626, 929, 193), (720, 929, 194), (786, 955, 195), (745, 996, 196), (601, 996, 197), (560, 955, 198)]
+    private static let arenaArcs: [(CGFloat, CGFloat, Int)] = [(629, 929, 220), (723, 929, 228), (747, 996, 236), (604, 996, 244), (560, 996, 252), (563, 929, 260)]   // segment 1..6: top, right-upper, right-lower, bottom, left-lower, left-upper
+    private static let arenaSpots: [(CGFloat, CGFloat)] = [(638, 938), (699, 938), (623, 977), (716, 977)]
+    private static let arenaSealCells: [(Int, Int)] = [(549, 964), (556, 956), (567, 948), (572, 940), (578, 940), (586, 932), (593, 932), (603, 932), (610, 924), (617, 924), (625, 924)]
+    /// Hexagon segment the point is outside of (1 top, 2/3 right, 4 bottom, 5/6 left), nil inside.
+    private func arenaOutsideSeg(_ x: CGFloat, _ my: CGFloat) -> Int? {
+        if my <= 928 { return 1 }
+        if my >= 997 { return 4 }
+        let bands: [(CGFloat, CGFloat, CGFloat)] = [(941, 597, 743), (955, 580, 762), (969, 570, 775), (983, 580, 762), (997, 597, 743)]
+        for (i, b) in bands.enumerated() where my < b.0 {
+            if x < b.1 { return i < 2 ? 6 : 5 }
+            if x > b.2 { return i < 2 ? 2 : 3 }
+            return nil
+        }
+        return nil
+    }
+    private func arenaClampInside(_ x: CGFloat, _ my: CGFloat) -> (CGFloat, CGFloat) {
+        let cy = max(929, min(996, my))
+        let bands: [(CGFloat, CGFloat, CGFloat)] = [(941, 597, 743), (955, 580, 762), (969, 570, 775), (983, 580, 762), (997, 597, 743)]
+        for b in bands where cy < b.0 { return (max(b.1, min(b.2, x)), cy) }
+        return (x, cy)
+    }
+    private func spawnArenaArc(_ seg: Int) {
+        guard seg >= 1, seg <= 6, !arenaArcNodes.contains(where: { $0.base == Self.arenaArcs[seg - 1].2 }) else { return }
+        let a = Self.arenaArcs[seg - 1]
+        let n = ActorNode(set: "BACKST2"); n.showSprite(a.2 - 1)
+        n.position = CGPoint(x: a.0, y: sceneY(a.1) + 36); n.zPosition = 3000
+        addChild(n); arenaArcNodes.append((n, 0, a.2))
+        Sfx.playSound(52)   // EffectElecWall ctor (file 0x577F0): playSound(0x34) = ELEFENCE
+    }
+    private func stepArenaBarsArcs() {
+        if !arenaBarNodes.isEmpty {
+            arenaBarT += 1
+            let fr: Int
+            switch arenaBarState {
+            case 1: fr = 2630 + (arenaBarT / 4) % 11; if arenaBarT > 42 { arenaBarState = 2; arenaBarT = 0 }
+            case 4: fr = 2641 - (arenaBarT / 4) % 12
+            default: fr = 2640 + (arenaBarT / 4) % 13
+            }
+            for n in arenaBarNodes { n.show(fr) }
+        }
+        for i in arenaArcNodes.indices { arenaArcNodes[i].t += 1; arenaArcNodes[i].node.showSprite(arenaArcNodes[i].base - 1 + arenaArcNodes[i].t) }
+        arenaArcNodes.removeAll { if $0.t > 7 { $0.node.removeFromParent(); return true }; return false }
+    }
+    private func arenaPang() {
+        for s in Self.arenaSpots {
+            let n = ActorNode(set: "ITEM17"); n.show(556)
+            n.position = CGPoint(x: s.0, y: sceneY(s.1)); n.zPosition = 2000 - sceneY(s.1)
+            addChild(n); pangs.append((n, 0))
+        }
+    }
+    private func spawnArenaWave(_ w: Int) {
+        // Ctor args (process file 0xB7B10): Disc1/Stander1 speeds are the first
+        // two stack args, Trans1 gem value 2; HP from spawnHP as for stage spawns.
+        let waves: [[(String, [Int]?, Int)]] = [
+            [("Disc1", [40, 40], 0), ("Disc1", [35, 40], 0), ("Disc1", [60, 40], 0), ("Disc1", [45, 40], 0)],
+            [("Stander1", [60, 40], 0), ("Stander1", [35, 40], 0), ("Stander1", [70, 40], 0), ("Stander1", [50, 40], 0)],
+            [("Trans1", nil, 2), ("Trans1", nil, 2), ("Trans1", nil, 2), ("Trans1", nil, 2)],
+            [("Disc1", [60, 40], 0), ("Stander1", [35, 40], 0), ("Stander1", [60, 40], 0), ("Trans1", nil, 2)],
+        ]
+        for (i, s) in Self.arenaSpots.enumerated() {
+            let d = waves[w - 1][i]
+            pending.append((1, d.0, s.0, sceneY(s.1), d.1, nil, d.2, 10, 0, 0, false))
+        }
+        arenaWave = w; arenaWaveT = 0; arenaPangAt = 175; arenaSpawnAt = 201; arenaPangDone = false; arenaScheduled = false
+        camOverride = CGPoint(x: 670, y: sceneY(962))   // exe rewrites the view (510,340) at every wave spawn
+        GameLog.log("ARENA wave=\(w) spawn stage=MAP002")
+        onStatus?("Wave \(w)")
+    }
+    private func arenaConfine() {
+        guard arenaPhase >= 3, arenaPhase < 5 else { return }
+        let my = sceneY(py)
+        if !playerDead, px > 470, px < 870, my > 860, my < 1070, let seg = arenaOutsideSeg(px, my) {
+            let c = arenaClampInside(px, my); px = c.0; py = sceneY(c.1)
+            if invuln == 0, godTimer == 0 {
+                spawnArenaArc(seg)
+                GameLog.log("ARENA wall hit seg=\(seg) pos=(\(Int(px)),\(Int(my))) stage=MAP002")
+                hurtPlayer(2)   // exe: pending HP delta -2, shock state 0x0f/0x45/0x46
+            }
+        }
+        for i in enemies.indices where enemies[i].tag == 10 && !enemies[i].dead {
+            let ey = sceneY(enemies[i].y)
+            guard enemies[i].eZ <= 870, let seg = arenaOutsideSeg(enemies[i].x, ey) else { continue }
+            let c = arenaClampInside(enemies[i].x, ey)
+            enemies[i].x = c.0; enemies[i].y = sceneY(c.1)
+            enemies[i].stun = max(enemies[i].stun, 12)   // exe state 0x36 + knockback 0x200
+            enemies[i].kbVX = enemies[i].x < 670 ? 0.6 : -0.6
+            spawnArenaArc(seg)
+        }
+    }
+    private func arenaRearm(_ why: String) {
+        for i in enemies.indices where enemies[i].tag == 10 { enemies[i].dead = true; enemies[i].dying = 0; enemies[i].node.removeFromParent() }
+        pending.removeAll { $0.tag == 10 }
+        for n in arenaBarNodes { n.removeFromParent() }; arenaBarNodes = []
+        for n in arenaShadowNodes { n.removeFromParent() }; arenaShadowNodes = []
+        for a in arenaArcNodes { a.node.removeFromParent() }; arenaArcNodes = []
+        camOverride = nil; arenaPhase = 0; arenaWave = 0; applyOverrides()
+        GameLog.log("ARENA rearm why=\(why) stage=MAP002")
+    }
+    /// Returns true while the cutscene phases (walk/pan/dialog) freeze the world.
+    private func stepArena() -> Bool {
+        guard stage == "MAP002", arenaPhase >= 0 else { return false }
+        stepArenaBarsArcs()
+        switch arenaPhase {
+        case 0:
+            let my = sceneY(py)
+            guard !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 500, px < 740, my > 750, my < 990 else { return false }
+            arenaPhase = 1; arenaT = 0; applyOverrides()   // unseal the SW cells (999 -> 803)
+            GameLog.log("ARENA trigger pos=(\(Int(px)),\(Int(my))) stage=MAP002")
+            return true
+        case 1:
+            invuln = max(invuln, 2)
+            let tx: CGFloat = 628, ty = sceneY(958)
+            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
+            if d <= 2.5 { px = tx; py = ty; walkTick = 0 } else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+            let target = CGPoint(x: 670, y: sceneY(962))
+            let cur = camOverride ?? camBase
+            let cx = cur.x + max(-2, min(2, target.x - cur.x)), cy = cur.y + max(-2, min(2, target.y - cur.y))
+            camOverride = CGPoint(x: cx, y: cy)
+            if d <= 2.5, abs(cx - target.x) < 1, abs(cy - target.y) < 1 {
+                player.facingLeft = false
+                for p in Self.arenaPosts {
+                    let n = ActorNode(set: "BACKST2"); n.show(2629)
+                    n.position = CGPoint(x: p.0, y: sceneY(p.1)); n.zPosition = 2005 - sceneY(p.1)
+                    addChild(n); arenaBarNodes.append(n)
+                }
+                for s in Self.arenaShadows {
+                    let n = ActorNode(set: "BACKST2"); n.showSprite(s.2)
+                    n.position = CGPoint(x: s.0, y: sceneY(s.1)); n.zPosition = 1500 - sceneY(s.1)
+                    addChild(n); arenaShadowNodes.append(n)
+                }
+                arenaBarState = 1; arenaBarT = 0; arenaPhase = 2
+                GameLog.log("ARENA bars up, dialog start stage=MAP002")
+                startDialog("MAP002_ARENA", force: true)
+            }
+            return true
+        case 2:
+            invuln = max(invuln, 2)
+            if dialogActive { stepDialog(); return true }
+            arenaPhase = 3; arenaT = 0
+            GameLog.log("ARENA dialog done, wall on stage=MAP002")
+            return true
+        case 3:
+            arenaT += 1
+            if arenaT >= 30, arenaT <= 55, (arenaT - 30) % 5 == 0 { spawnArenaArc((arenaT - 30) / 5 + 1) }
+            arenaConfine()
+            if arenaT > 90 {
+                arenaPhase = 4; arenaWave = 0; arenaWaveT = 0; arenaPangAt = 125; arenaSpawnAt = 151; arenaPangDone = false; arenaScheduled = true
+                GameLog.log("ARENA waves start stage=MAP002")
+            }
+            return false
+        case 4:
+            if playerDead { arenaRearm("player dead"); return false }
+            arenaConfine()
+            arenaWaveT += 1
+            let alive = enemies.contains { $0.tag == 10 && !$0.dead } || pending.contains { $0.tag == 10 }
+            if !alive {
+                if arenaWave >= 4 {
+                    arenaPhase = 5; arenaT = 0; arenaBarState = 4; arenaBarT = 0
+                    for n in arenaShadowNodes { n.removeFromParent() }; arenaShadowNodes = []
+                    GameLog.log("ARENA cleared, bars retract stage=MAP002")
+                } else {
+                    if !arenaScheduled, arenaWaveT > arenaPangAt { arenaPangAt = arenaWaveT; arenaSpawnAt = arenaWaveT + 26; arenaScheduled = true }
+                    if arenaWaveT == arenaPangAt, !arenaPangDone { arenaPang(); arenaPangDone = true }
+                    if arenaWaveT >= arenaSpawnAt { spawnArenaWave(arenaWave + 1) }
+                }
+            }
+            return false
+        default:   // 5: retract, then done (exe state 6/7: bars state 4, DS:0x7b18 = 0, ControlDiod armed)
+            arenaT += 1
+            if arenaT > 50 {
+                for n in arenaBarNodes { n.removeFromParent() }; arenaBarNodes = []
+                camOverride = nil; arenaPhase = -1; arenaDone = true
+                // Exe arms ControlDiod counters 14475/14485/14495/14505 (spawn at
+                // 15000); on later MAP002 entries createObjects2 spawns plain Diod.
+                for (i, s) in Self.arenaSpots.enumerated() { pending.append((525 - 10 * i, "Diod", s.0, sceneY(s.1), nil, nil, 0, 0, 0, 0, false)) }
+                GameLog.log("ARENA done, Diod spawns armed stage=MAP002")
+                onStatus?("Arena clear")
+                autoSave()
+            }
+            return false
+        }
+    }
     private func glassOverrides() -> [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] {
         guard stage == "MAP003EV" else { return [] }
         var out: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
@@ -2627,6 +2861,12 @@ final class ArenaScene: SKScene {
         hqDlgNode?.removeFromParent(); hqDlgNode = nil
         for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
         stage7ExitState = 0; stage7ExitT = 0   // v4.160: Control2Stage7 is recreated on every MAP007 load; a reset cancels any run (camOverride cleared above, fade overlay removed below)
+        // v4.190: ControlStage2Event3/Control2Stage2 are recreated on every MAP002
+        // load while DS:0x7b18 is pending; a reset cancels any run and re-arms.
+        for n in arenaBarNodes { n.removeFromParent() }; arenaBarNodes = []
+        for n in arenaShadowNodes { n.removeFromParent() }; arenaShadowNodes = []
+        for a in arenaArcNodes { a.node.removeFromParent() }; arenaArcNodes = []
+        arenaPhase = stage == "MAP002" && !arenaDone ? 0 : -1; arenaWave = 0; arenaWaveT = 0; applyOverrides()
         if stage != "MAP006" { for p in snowPunches { for n in p.nodes { n.removeFromParent() }; p.shadow?.removeFromParent() }; snowPunches = []; snowFloorOverrides = []; sb1T = -1; sb2T = -1; for p in snowPangs { p.node.removeFromParent() }; snowPangs = []; for f in snowFlakes { f.node.removeFromParent() }; snowFlakes = []; snowIntensity = 0; snowT = 0 }   // v4.161: SnowBomb objects are MAP006-only (rebuildSnowPunches recreates them on MAP006 entry; completion flags persist in the save, v4.166)
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
@@ -2745,7 +2985,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage)
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone)
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -2769,6 +3009,7 @@ final class ArenaScene: SKScene {
         pickedKeyDisks = Set(s.pickedKeyDisks)   // v4.168: before buildStage/reset — rebuildItems and the quest elevators read it
         speakerPasswordSolved = s.speakerPasswordSolved; speakerPowerOn = s.speakerPowerOn; speakerBridgeDone = s.speakerBridgeDone   // v4.178: before buildStage — Elevator3 gating reads it
         map003EventStage = s.map003EventStage   // v4.188: before buildStage — disk 62/63 spawn gating reads it
+        arenaDone = s.map002ArenaDone   // v4.190: before buildStage — arena arming + Diod spawn gating read it
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -2796,6 +3037,7 @@ final class ArenaScene: SKScene {
         warpActive = []; specialRoomDone = false; pickedKeyDisks = []
         speakerPasswordSolved = false; speakerPowerOn = false; speakerBridgeDone = false   // v4.178
         map003EventStage = 0; map003PendingEvent = 0   // v4.188
+        arenaDone = false   // v4.190
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -2959,6 +3201,10 @@ final class ArenaScene: SKScene {
         "MAP003_E3": ("TALK31X", [DLine(x: 110, y: 140, a: 13, b: 21, sp: 5), DLine(x: 110, y: 140, a: 23, b: 40, sp: 5), DLine(x: 110, y: 140, a: 42, b: 56, sp: 5), DLine(x: 110, y: 140, a: 58, b: 66, sp: 5), DLine(x: 110, y: 140, a: 68, b: 87, sp: 5), DLine(x: 110, y: 140, a: 89, b: 111, sp: 5), DLine(x: 110, y: 140, a: 113, b: 121, sp: 5), DLine(x: 110, y: 140, a: 123, b: 128, sp: 5), DLine(x: 110, y: 140, a: 130, b: 149, sp: 5), DLine(x: 110, y: 140, a: 151, b: 168, sp: 5), DLine(x: 110, y: 140, a: 170, b: 187, sp: 5), DLine(x: 110, y: 140, a: 189, b: 198, sp: 5), DLine(x: 110, y: 140, a: 200, b: 216, sp: 5), DLine(x: 110, y: 140, a: 218, b: 222, sp: 5)]),
         "MAP001": ("TALK1X", [DLine(x: 175, y: 130, a: 480, b: 488, sp: 5), DLine(x: 174, y: 128, a: 490, b: 498, sp: 5), DLine(x: 151, y: 126, a: 500, b: 521, sp: 5), DLine(x: 152, y: 127, a: 523, b: 542, sp: 5), DLine(x: 174, y: 128, a: 544, b: 559, sp: 5), DLine(x: 151, y: 126, a: 561, b: 576, sp: 5), DLine(x: 172, y: 126, a: 578, b: 587, sp: 5), DLine(x: 174, y: 128, a: 589, b: 611, sp: 5), DLine(x: 173, y: 125, a: 613, b: 622, sp: 5), DLine(x: 174, y: 128, a: 624, b: 645, sp: 5), DLine(x: 172, y: 126, a: 647, b: 663, sp: 5), DLine(x: 151, y: 126, a: 665, b: 675, sp: 5), DLine(x: 148, y: 128, a: 677, b: 699, sp: 5)]),
         "MAP002": ("TALK2X", [DLine(x: 64, y: 138, a: 200, b: 212, sp: 5), DLine(x: 200, y: 136, a: 214, b: 221, sp: 5), DLine(x: 67, y: 139, a: 223, b: 241, sp: 5), DLine(x: 69, y: 138, a: 243, b: 262, sp: 5), DLine(x: 67, y: 140, a: 264, b: 275, sp: 5), DLine(x: 68, y: 139, a: 277, b: 300, sp: 5)]),
+        // v4.190: MAP002 electric-wall arena dialog (ControlStage2Event3 process
+        // file 0xBB8A0 state 6, show file 0xBC1D0; TALK2X da3[48]/FNT2X da4[52],
+        // already in packs). "뭐... 뭐야 이건?" / "갇혀 버린 건가?"
+        "MAP002_ARENA": ("TALK2X", [DLine(x: 132, y: 133, a: 175, b: 184, sp: 5), DLine(x: 100, y: 139, a: 185, b: 192, sp: 5)]),
         "MAP004": ("TALK4MX", [DLine(x: 64, y: 118, a: 800, b: 815, sp: 5), DLine(x: 67, y: 119, a: 817, b: 833, sp: 5), DLine(x: 160, y: 118, a: 835, b: 845, sp: 5), DLine(x: 162, y: 120, a: 847, b: 855, sp: 5), DLine(x: 68, y: 119, a: 857, b: 873, sp: 5), DLine(x: 67, y: 120, a: 875, b: 887, sp: 5), DLine(x: 67, y: 121, a: 889, b: 909, sp: 5), DLine(x: 164, y: 118, a: 911, b: 924, sp: 5), DLine(x: 165, y: 120, a: 926, b: 938, sp: 5), DLine(x: 68, y: 121, a: 954, b: 965, sp: 5), DLine(x: 67, y: 120, a: 967, b: 987, sp: 5), DLine(x: 68, y: 119, a: 989, b: 999, sp: 5), DLine(x: 69, y: 120, a: 1001, b: 1021, sp: 5), DLine(x: 68, y: 118, a: 1023, b: 1035, sp: 5), DLine(x: 69, y: 117, a: 1037, b: 1049, sp: 5), DLine(x: 164, y: 118, a: 1051, b: 1068, sp: 5)]),
         "MAP007": ("TALK7X", [DLine(x: 110, y: 130, a: 770, b: 781, sp: 5), DLine(x: 93, y: 110, a: 783, b: 790, sp: 5)]),
         "MAPBOSS3": ("TALK3X", [DLine(x: 106, y: 140, a: 0, b: 13, sp: 5), DLine(x: 104, y: 143, a: 15, b: 27, sp: 5), DLine(x: 110, y: 123, a: 29, b: 30, sp: 50), DLine(x: 110, y: 123, a: 31, b: 32, sp: 50), DLine(x: 110, y: 123, a: 33, b: 34, sp: 50), DLine(x: 106, y: 143, a: 35, b: 41, sp: 5), DLine(x: 104, y: 144, a: 43, b: 57, sp: 5), DLine(x: 110, y: 123, a: 59, b: 60, sp: 50), DLine(x: 110, y: 123, a: 61, b: 62, sp: 50), DLine(x: 106, y: 143, a: 63, b: 70, sp: 10)]),
@@ -3587,6 +3833,7 @@ final class ArenaScene: SKScene {
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if bossWalk { stepBossWalk(); return }
         if speakerPhase != 0, stepSpeakerCutscene() { return }   // v4.177: ControlSpeaker_ST7 camera pan / eye-open / OPEN cliff pan
+        if stepArena() { refreshPlayer(); return }   // v4.190: MAP002 electric-wall arena cutscene phases freeze the world (walk/pan/dialog)
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
@@ -3828,6 +4075,7 @@ final class ArenaScene: SKScene {
             + snowFloorOverrides   // v4.161: SnowBomb1/2 changeBlockZHeight walls / opened path
             + (stage == "MAP007" && bridgeKeysShown > 0 ? [(x0: 1488, y0: 1088, x1: 1584, y1: 1144, h: 332, mask: false)] : [])   // v4.178: Speaker_OPEN state 9 changeBlockZHeight (file 0x1375B0)
             + glassOverrides()   // v4.186: CtrRoom_St3 changeGlassFloor (file 0xF5650) 32x24 blocks at height 600
+            + (stage == "MAP002" && !arenaDone && arenaPhase == 0 ? Self.arenaSealCells.map { (x0: $0.0, y0: $0.1, x1: $0.0 + 8, y1: $0.1 + 8, h: 999, mask: false) } : [])   // v4.190: ControlStage2Event3 ctor seals the SW diagonal (changeBlockZHeight 999, file 0xBB720); trigger unseals to the baked 803
     }
     /// SunkBlock (process 0xC5A70): height h sinks 1/tick down to lo while the player stands on it (z == h, x / x±8 inside the box), else rises 1/tick up to hi; the player sinks with it.
     /// Drawing (exe show 0xC5CD0): PSP sprite `frame` from the stage BACK `set`. The exe draws it top-left at DOS screen row (base-h),
@@ -4591,6 +4839,7 @@ final class ArenaScene: SKScene {
         // then each enemy appears after its own delay (ticks = 15000 - ctor arg). Camera conditions not used.
         if let groups = Self.eventGroups[stage] {
             for (gi, g) in groups.enumerated() where gi < eventDone.count && !eventDone[gi] {
+                if g.ev == "Control2Stage2" { continue }   // v4.190: the arena waves are driven by stepArena, not the proximity event group
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
                 guard near else { continue }
                 eventDone[gi] = true

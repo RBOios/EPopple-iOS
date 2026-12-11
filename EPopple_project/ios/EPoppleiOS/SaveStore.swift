@@ -79,6 +79,11 @@ struct SaveData: Codable, Equatable {
     /// 0 Event3_1 pending, 1 Event3_2, 2 disk 62/door, 3 Event3_3, 4 disk 63.
     /// Default 0 so older saves decode (picked disks raise it on restore).
     var map003EventStage: Int = 0
+    /// v4.190: MAP002 electric-wall arena cleared — exe DS:0x7b18
+    /// (Stage2SAVE+0x28, snapshotted to save +0x86), inverted here (true =
+    /// done; exe flag 1 = pending, 0 = done, cleared by Control2Stage2
+    /// state 7, file 0xB8C13). Default false so older saves decode.
+    var map002ArenaDone: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
