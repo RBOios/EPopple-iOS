@@ -1,6 +1,6 @@
 name: EPoppleiOS
 options:
-  bundleIdPrefix: com.example.epopple
+  bundleIdPrefix: com.epopple
   deploymentTarget:
     iOS: "15.0"
 settings:
@@ -37,7 +37,7 @@ targets:
       - sdk: AVFoundation.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.epopple.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.epopple.ios
         GENERATE_INFOPLIST_FILE: "NO"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
