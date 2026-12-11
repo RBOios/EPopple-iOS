@@ -544,8 +544,23 @@ final class ArenaScene: SKScene {
         let z = enemies[i].eZ - 6
         return z > CGFloat(enemies[i].sampleL) && z > CGFloat(enemies[i].sampleC) && z > CGFloat(enemies[i].sampleR)
     }
-    private func startEnemyFall(_ i: Int, ret: Int, vx: CGFloat) {
-        enemies[i].fallT = 0; enemies[i].fallRet = ret; enemies[i].fallVX = vx; enemies[i].fallSpeed = 0
+    /// v4.182: exe movement gate for Motor/Boss1 — canMove (file 0x3E480: every
+    /// candidate sample <= z+6) plus the canMoveLeft/RightNotFall support check
+    /// (file 0x3E690/0x3E720: the leading sample >= z-6; canMoveNotFall file 0x3E7B0
+    /// uses the centre). No bridgeGap: a pit sample (1) fails the support check, so
+    /// they stop at an edge instead of walking over it, but knockback can still
+    /// push them past it into canFall. Rocks still block.
+    private func enemyCanMoveGate(_ i: Int, _ nx: CGFloat, _ ny: CGFloat) -> Bool {
+        if !rocks.isEmpty && rockBlocks(nx, ny) { return false }
+        guard let f = floorMap else { return true }
+        let my = Int(mapH - ny), h = enemies[i].half, z = enemies[i].eZ
+        let sl = f.z(Int(nx) - h, my), sc = f.z(Int(nx), my), sr = f.z(Int(nx) + h, my)
+        guard CGFloat(sl) <= z + 6, CGFloat(sc) <= z + 6, CGFloat(sr) <= z + 6 else { return false }
+        let support = nx < enemies[i].x ? sl : (nx > enemies[i].x ? sr : sc)
+        return CGFloat(support) >= z - 6
+    }
+    private func startEnemyFall(_ i: Int, ret: Int, vx: CGFloat, counter: Int = 0) {
+        enemies[i].fallT = 0; enemies[i].fallRet = ret; enemies[i].fallVX = vx; enemies[i].fallSpeed = counter
         enemies[i].kbVX = 0; enemies[i].stun = 0
         GameLog.log("FALL start \(enemies[i].kind) ret=\(ret) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y)))) z=\(Int(enemies[i].eZ))")
     }
@@ -554,9 +569,19 @@ final class ArenaScene: SKScene {
         guard Self.fallKinds.contains(enemies[i].kind), enemies[i].state.hp > 0, enemies[i].lift == 0, enemyCanFall(i) else { return }
         startEnemyFall(i, ret: 0, vx: 0)
     }
+    // v4.182: Boss1 fall state 0x0b (handler file 0xA65DE) uses the MovZEnemyFALL
+    // table (DS:0x1490, file 0x151A90): z += table[counter] (+0x93), counter++ while
+    // still falling; landing (canStandGround) returns to state +0x97 and fires
+    // EffectQuake(2) when counter < 14, else sets Boss1Badak state 3. Entries are
+    // -1,-1,-2,-2,...,-20,-20 (40 entries; the port caps the index there).
+    private static let movZEnemyFall: [Int] = (0..<40).map { -(($0 / 2) + 1) }
     private func stepEnemyFall(_ i: Int) {
         enemies[i].fallT += 1
-        enemies[i].eZ -= CGFloat(enemies[i].fallSpeed)
+        if enemies[i].kind == "Boss1" {
+            enemies[i].eZ += CGFloat(Self.movZEnemyFall[min(enemies[i].fallSpeed, 39)])
+        } else {
+            enemies[i].eZ -= CGFloat(enemies[i].fallSpeed)
+        }
         if enemies[i].fallVX != 0 {
             // canMoveinAir at the candidate x: every sample <= z, else drift stops.
             let nx = enemies[i].x + enemies[i].fallVX
@@ -573,14 +598,23 @@ final class ArenaScene: SKScene {
             // sample so a wall marker (9999) can never become the ground.
             enemies[i].groundZ = g; enemies[i].eZ = g; enemies[i].lift = 0
             let ret = enemies[i].fallRet
+            let counter = enemies[i].fallSpeed
             enemies[i].fallT = -1; enemies[i].fallVX = 0; enemies[i].fallSpeed = 0
-            if enemies[i].kind == "Motor" { enemies[i].bs = ret == 0 ? 0 : ret; if ret == 0 { enemies[i].fr = nil } }
+            if enemies[i].kind == "Boss1" {
+                // v4.182: landing counter < 14 -> EffectQuake(2), else Badak 3.
+                if counter < 14 { startQuake(2) } else { startBadak(3) }
+                enemies[i].bState = ret
+                if ret == 0x0d { enemies[i].bFallRet = 0x0b; boss1StartAttack(i, 3) }   // #4 resumes; suppress its t0 slam quake/Badak
+                else if ret == 0x36 { boss1StartAttack(i, 2) }                          // #3 resumes
+                else { boss1Idle(i) }
+            }
+            else if enemies[i].kind == "Motor" { enemies[i].bs = ret == 0 ? 0 : ret; if ret == 0 { enemies[i].fr = nil } }
             else { enemies[i].bs = 0; enemies[i].fr = nil }
             GameLog.log("FALL land \(enemies[i].kind) ret=\(ret) ground=\(Int(g))")
             return
         }
         let camL = cam.position.x - size.width / 2
-        if enemies[i].x < camL - 20 || enemies[i].eZ < enemies[i].groundZ - 280 {
+        if enemies[i].kind != "Boss1" && (enemies[i].x < camL - 20 || enemies[i].eZ < enemies[i].groundZ - 280) {
             // Off-screen deletion, no gems (exe ViewX-20 / ViewY+220; the port's
             // 280-below-ground bound approximates the 220-row view check).
             GameLog.log("FALL delete \(enemies[i].kind) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y)))) z=\(Int(enemies[i].eZ))")
@@ -3865,7 +3899,10 @@ final class ArenaScene: SKScene {
                 let vx = CGFloat(boss1FrameVel(f + enemies[i].bFrameOff, 2)) * (faceLeft ? -1 : 1)
                 let vy = st == 0x1e ? 0 : -CGFloat(boss1FrameVel(f + enemies[i].bFrameOff, 3))   // map y down -> scene y up
                 if vx != 0 || vy != 0 {
-                    if walkable(enemies[i].x + vx, enemies[i].y + vy) {
+                    // v4.182: Boss1 walk uses the exe canMove gate (no bridgeGap);
+                    // MAPBOSS1 floor is 300 (305/338/351 shelves, 999 markers), so
+                    // normal play is unchanged and canFall stays false there.
+                    if enemyCanMoveGate(i, enemies[i].x + vx, enemies[i].y + vy) {
                         enemies[i].x += vx; enemies[i].y += vy
                     } else { boss1Stomp(i, resetHitCount: false); return }
                 }
@@ -4134,8 +4171,11 @@ final class ArenaScene: SKScene {
                 // confined to the marked area. Port chase AI equivalent: refuse moves that
                 // would leave attr-0x20 cells while currently inside.
                 let confined = enemies[i].kind == "Condens" && floorMap?.attr(Int(enemies[i].x), Int(sceneY(enemies[i].y))) == 0x20
-                if walkable(nx, enemies[i].y) && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = nx }
-                if walkable(enemies[i].x, ny) && (!confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20) { enemies[i].y = ny }
+                // v4.182: Motor movement uses the exe canMove gate (no bridgeGap).
+                let gateX = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, nx, enemies[i].y) : walkable(nx, enemies[i].y)
+                let gateY = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, enemies[i].x, ny) : walkable(enemies[i].x, ny)
+                if gateX && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = nx }
+                if gateY && (!confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20) { enemies[i].y = ny }
                 enemies[i].anim += 1
             } else if let m = Self.multiAttack[enemies[i].kind] {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
@@ -5124,8 +5164,8 @@ final class ArenaScene: SKScene {
             // 0xA77A0), and Badak states 1/2 both fire EffectQuake(2) + playSound(77 = B1FALL)
             // (calls file 0xA9EB9 / 0xA9F99); the generic fall state 0x0b (handler file 0xA65DE) likewise
             // fires EffectQuake(2) on landing when the fall counter < 14 (call file 0xA6632), else sets
-            // Badak state 3. The port has no fall/lift for Boss1, so the landing quake fires at attack
-            // start (t 0), which is also where its scanQuakeAttack window opens.
+            // Badak state 3 (ported v4.182; a fall-resumed #4 suppresses the t 0 slam quake below).
+            // The slam landing quake fires at attack start (t 0), where its scan window opens.
             // Attack #5 (frame 448 + c, state 0x13; base corrected in v4.162 — 257 is the
             // hit-reaction frame base, file 0xA7C95): Badak state 3 is set at c == 48 (file
             // 0xA7C06), and Badak state 3 fires EffectQuake(1) + B1FALL (call file 0xAA071)
@@ -5134,11 +5174,22 @@ final class ArenaScene: SKScene {
             // (call file 0xA6CB4) -> port t 16 / 43 (c starts at 0). No sound in the handler.
             let atk = enemies[i].bs - 10
             if atk == 2 && t == 11 { startQuake(2) }
-            if atk == 3 && t == 0 { startQuake(2); Sfx.playSound(77); startBadak((Int(enemies[i].x) + Int(mapH - enemies[i].y)) & 1 == 1 ? 1 : 2) }
+            if atk == 3 && t == 0 {
+                if enemies[i].bFallRet == 0x0b { enemies[i].bFallRet = 0x0d }   // v4.182: resumed from fall landing, quake/Badak already fired there
+                else { startQuake(2); Sfx.playSound(77); startBadak((Int(enemies[i].x) + Int(mapH - enemies[i].y)) & 1 == 1 ? 1 : 2) }
+            }
             if atk == 4 && t == 48 { startQuake(1); Sfx.playSound(77); startBadak(3) }
             if atk == 5 && (t == 16 || t == 43) { startQuake(1) }
         }
         if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: enemies[i].kind == "Boss1" ? f + enemies[i].bFrameOff : f, scale: 1) }
+        if enemies[i].kind == "Boss1" && enemies[i].lift == 0 && enemyCanFall(i) {
+            // v4.182: Boss1 fall entries — #4/state 0x0d (file 0xA783F: counter +0x93
+            // = 6, return +0x97 = 0x0d) and #3/state 0x36 (file 0xA7FAB: counter 0,
+            // return 0x36, gated by canMove). Flat MAPBOSS1 never triggers this.
+            let atk = enemies[i].bs - 10
+            if atk == 3 { startEnemyFall(i, ret: 0x0d, vx: 0, counter: 6); return }
+            if atk == 2 && enemyCanMoveGate(i, enemies[i].x, enemies[i].y) { startEnemyFall(i, ret: 0x36, vx: 0, counter: 0); return }
+        }
         for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg - 1000); break }
         for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg); break }
         if t >= a.len - 1 {
