@@ -135,6 +135,7 @@ final class ArenaScene: SKScene {
         var mHold = 0          // Motor hit-reaction hold/shake counter (exe +0x6e): while > 0 the reaction frame is frozen and the sprite shakes
         var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
         var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
+        var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -223,7 +224,11 @@ final class ArenaScene: SKScene {
     private var arenaFloor: SKShapeNode?
     private static let eventGroups = Library.load([String: [EventGroupJSON]].self, "Data/_event_groups.json") ?? [:]
     private var eventDone: [Bool] = []
-    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat, sp: [Int]?)] = []
+    private var pending: [(t: Int, cls: String, x: CGFloat, y: CGFloat, sp: [Int]?, hp: Int?, gem: Int)] = []
+    /// v4.154: EffectItemPang spawn warnings (exe EffectPang ctor file 0x57870 / process file 0x578B0 /
+    /// show file 0x578F0): ITEM17 frame 556 + t/4, alive while t <= 28. ControlTrans1 (process file
+    /// 0x81160) creates one at timer 14975, 26 ticks before the Trans1 itself spawns at timer 15001.
+    private var pangs: [(node: ActorNode, t: Int)] = []
     /// v4.145: Motor respawn timers (ControlMotor, process file 0x81720). Every Motor built with index 0
     /// (all stage-load Motors) creates a ControlMotor at construction with counter 0; it spawns a
     /// replacement Motor (variant 0, HP 147) at the same spot when the counter passes 15000, then deletes
@@ -518,7 +523,7 @@ final class ArenaScene: SKScene {
     /// processItemCreate: 33% a random item (cascade below), else gems worth the enemy's value.
     private func dropGems(_ i: Int) {
         // Motor gem variant (ctor +0x53): MAP004's HP-100 variant drops 4 gems, the normal HP-147 one drops 6 (v4.129)
-        let g = enemies[i].kind == "Motor" && stage == "MAP004" ? 4 : (Self.gemValue[enemies[i].kind] ?? 2), x = enemies[i].x, y = enemies[i].y
+        let g = enemies[i].gem > 0 ? enemies[i].gem : (enemies[i].kind == "Motor" && stage == "MAP004" ? 4 : (Self.gemValue[enemies[i].kind] ?? 2)), x = enemies[i].x, y = enemies[i].y
         if Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(x, y); return }
         if g < 5 { addGem(x, y, g); return }
         addGem(x, y, 4)
@@ -1180,6 +1185,26 @@ final class ArenaScene: SKScene {
             arrowSigns.append(ArrowSign(cx: ax, cy: ay, nodes: nodes, t: 0))
         }
         if let ex = q.ex, let ey = q.ey, let i = elevs.firstIndex(where: { $0.x == Int(ex) && $0.y == Int(ey) }) { elevs[i].active = true }
+        if q.id == 59 {
+            // v4.154: KeyProcess disk 59 (file 0xC4D32) also builds two ControlTrans1 (ctor file 0x81100)
+            // at (1082,1022)/(1073,1006), timer preset to 14975. ControlTrans1::process (file 0x81160) is
+            // a delayed enemy spawner: at timer 14975 it drops an EffectItemPang warning (ITEM17 556 + t/4)
+            // at the spawn point, then counts up and at timer 15001 (26 ticks later) creates the Trans1
+            // (ctor file 0x46AA0) with patrol x 900..1100, speed bytes 3/1 (+0x60/+0x64 = 128/64),
+            // EnemyInfo index 0 and variant byte 0 (HP 40, gems 2 — not the port table's HP 90 / gems 3,
+            // which are the variant-1 values). The port has no A_UseKey, so — like the elevator above —
+            // the pair is armed on pickup instead of on key-use. Their self-respawn chain (each Trans1
+            // with EnemyInfo index 0 builds its own ControlTrans1 with timer = variant, added to the
+            // ControlList on death/despawn, e.g. file 0x47D4C) is the generic Trans1 respawn system the
+            // port does not have for any Trans1, so it is not reproduced here either.
+            for (sx, sy) in [(1082, 1022), (1073, 1006)] as [(CGFloat, CGFloat)] {
+                pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, 2))
+                let n = ActorNode(set: "ITEM17"); n.show(556)
+                n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
+                addChild(n); pangs.append((n, 0))
+            }
+            GameLog.log("KEYDISK59 ControlTrans1 armed pos=(1082,1022),(1073,1006) spawnIn=26 hp=40 gem=2")
+        }
         let arrow = q.ax != nil && q.ay != nil ? "(\(Int(q.ax!)),\(Int(q.ay!)))" : "none"
         let elev = q.ex != nil && q.ey != nil ? "(\(Int(q.ex!)),\(Int(q.ey!)))" : "none"
         GameLog.log("KEYDISK pickup id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=\(stage) arrow=\(arrow) elevator=\(elev)")
@@ -1330,6 +1355,7 @@ final class ArenaScene: SKScene {
         hqDlgNode?.removeFromParent(); hqDlgNode = nil
         for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
         for e in enemies { e.node.removeFromParent() }
+        for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
         for m in missiles { m.node.removeFromParent() }; missiles = []
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
         doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
@@ -2380,17 +2406,21 @@ final class ArenaScene: SKScene {
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < 300 && abs(sceneY(CGFloat($0.y)) - py) < 220 }
                 guard near else { continue }
                 eventDone[gi] = true
-                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp)) }
+                for s in g.spawns { pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0)) }
             }
         }
+        for i in pangs.indices { pangs[i].t += 1; pangs[i].node.show(556 + pangs[i].t / 4) }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0)
+        pangs.removeAll { if $0.t > 28 { $0.node.removeFromParent(); return true }; return false }
         for i in pending.indices { pending[i].t -= 1 }
         for p in pending where p.t <= 0 {
             guard let k = cfg.enemies[p.cls], walkable(p.x, p.y) else { continue }
             let node = ActorNode(set: k.set)
             addChild(node)
             nextID += 1
-            enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
+            enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: p.hp ?? Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
             let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            enemies[enemies.count - 1].gem = p.gem   // v4.154: variant gem override (disk 59 Trans1 pair: 2)
+            if p.hp != nil { GameLog.log("PENDING spawn \(p.cls) pos=(\(Int(p.x)),\(Int(sceneY(p.y)))) hp=\(p.hp!) gem=\(p.gem) stage=\(stage)") }
             if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)); enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.145: the event Motor also builds a ControlMotor (counter 0); v4.146: heavy-hit threshold follows the HP variant (spawnHP)
         }
         pending.removeAll { $0.t <= 0 }
