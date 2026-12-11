@@ -106,6 +106,13 @@ struct ArenaConfig: Codable {
     var enemies: [String: EnemyKind]   // v4.198: var so Bolt1/SummonBolt can be injected (absent from _arena.json)
 }
 
+/// v4.206: snapshot the SwiftUI overlay needs (swap portrait + item button).
+struct ArenaControlState: Equatable {
+    var character = "CPU"
+    var bombs = 0, mines = 0, rockets = 0, cards = 0
+    var selectedItem = 0   // 0 bomb, 1 mine, 2 rocket, 3 telephone card
+}
+
 final class ArenaScene: SKScene {
     // ---- tuning (rules from the exe are in Combat.swift / docs; speeds are NOT recovered, these are guesses) ----
     private let tickRate = 30.0
@@ -117,8 +124,21 @@ final class ArenaScene: SKScene {
     var level = "1" { didSet { if oldValue != level { rebuildPlayer() } } }
     var glove = false
     var showDebug = false { didSet { debugLayer.isHidden = !showDebug } }
-    /// "CPU" or "FAN"; changing it rebuilds the player and restarts.
-    var character = "CPU" { didSet { if oldValue != character { rebuildPlayer(); reset() } } }
+    /// "CPU" or "FAN"; changing it rebuilds the player and restarts, except
+    /// during an in-place v4.206 character swap (swapPressed sets the flag).
+    var character = "CPU" { didSet { if oldValue != character { rebuildPlayer(); if !swappingCharacter { reset() } } } }
+    private var swappingCharacter = false
+    /// v4.206 Android-style swap: each character keeps its own level/gems
+    /// (Android MainStatus _player1/2Level + _player1/2PoppleCount); HP,
+    /// lives, score and item counts are shared (_playerHealth, _item*Count).
+    private var otherLevel = "1", otherGems = 0
+    private(set) var selectedItem = 0
+    var onControlState: ((ArenaControlState) -> Void)?
+    private var lastControlState: ArenaControlState?
+    func publishControlState(force: Bool = false) {
+        let st = ArenaControlState(character: character, bombs: bombs, mines: mines, rockets: rockets, cards: cards, selectedItem: selectedItem)
+        if force || st != lastControlState { lastControlState = st; onControlState?(st) }
+    }
     /// Stage name ("MAP001"...) whose spawn list weights the enemy mix; "" = all kinds equally.
     var stageMix = "" { didSet { if oldValue != stageMix { buildPool(); reset() } } }
     var onStatus: ((String) -> Void)?
@@ -231,6 +251,8 @@ final class ArenaScene: SKScene {
     private let debugLayer = SKNode()
     private let hud = SKLabelNode(fontNamed: "Menlo")
     private var hudText = ""   // v4.201: last assigned HUD string (SKLabelNode.text re-rasterises on assignment)
+    private let hpBarBG = SKSpriteNode(color: SKColor(white: 0.25, alpha: 0.8), size: CGSize(width: 120, height: 6))
+    private let hpBarFill = SKSpriteNode(color: .systemBlue, size: CGSize(width: 120, height: 6))
     private var enemies: [Enemy] = []
     private var pool: [String] = ["Stander1"]
     private var rng = SplitMix64(seed: 2024)
@@ -461,7 +483,7 @@ final class ArenaScene: SKScene {
         super.init(size: size)
         Breadcrumb.log("ArenaScene init start cfg=\(cfg != nil)")
         scaleMode = .aspectFit
-        backgroundColor = SKColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1)
+        backgroundColor = .black   // v4.203: full-screen letterbox bars are black, like the original
         rebuildPlayer()
         Breadcrumb.log("ArenaScene player built")
         addChild(debugLayer); debugLayer.zPosition = 5000; debugLayer.isHidden = true
@@ -474,6 +496,9 @@ final class ArenaScene: SKScene {
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)   // flat arena at launch used to render with the camera at (0,0)
         hud.removeFromParent(); cam.addChild(hud)
         hud.position = CGPoint(x: -size.width / 2 + 8, y: size.height / 2 - 18)
+        // v4.206: Android-reference HP bar under the HUD text.
+        hpBarBG.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarBG.position = CGPoint(x: -size.width / 2 + 8, y: size.height / 2 - 34); hpBarBG.zPosition = 5999; cam.addChild(hpBarBG)
+        hpBarFill.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarFill.position = hpBarBG.position; hpBarFill.zPosition = 6000; cam.addChild(hpBarFill)
         buildPool()
         Breadcrumb.log("ArenaScene pool built")
         reset()
@@ -1967,16 +1992,16 @@ final class ArenaScene: SKScene {
             let n = max(1, it.n)
             if let pct = Self.energyPct[it.cls] { pHP = min(maxHP, pHP + maxHP * pct / 100) }
             else if it.cls == "ItemPowerGlove1" { glove = true }
-            else if it.cls == "ItemRocketPunch" { rockets = min(99, rockets + n) }
+            else if it.cls == "ItemRocketPunch" { rockets = min(99, rockets + n); selectedItem = 2 }   // v4.206: pickup selects it (Android InventoryManager active item)
             else if it.cls == "ItemBonus" { lives = min(99, lives + 1); if stage == "MAP006", it.x == 1098, !map006BonusDone { map006BonusDone = true; autoSave() } }   // v4.197: flagPtr DS:0x7bac cleared
             else if it.cls == "ItemDrinkHot" { heatPending += 80 }   // random-drop variant: ctor value +0x50 (sign opposite to the -0x50 Drink)
             else if it.cls == "ItemDrink" { heatPending -= 80 }   // drains 1/tick via the pending mechanism   // all stage Drinks are -80 (ctor value) on the fatigue gauge +0x9a
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
             else if it.cls == "ItemSpeedGlove1" || it.cls == "ItemRoller1" { speedMul = min(1.8, speedMul + 0.4) }
             else if it.cls == "ItemTimeWatch1" { freezeTimer = 1000 }
-            else if it.cls == "ItemBomb" { bombs = min(99, bombs + n) }
-            else if it.cls == "ItemMine1" { mines = min(99, mines + n) }
-            else if it.cls == "TelephoneCard" { cards += 1; if stage == "MAP004" { map004CardStage = 2; autoSave() } }   // v4.195: flagPtr DS:0x7b4e cleared, card never respawns
+            else if it.cls == "ItemBomb" { bombs = min(99, bombs + n); selectedItem = 0 }
+            else if it.cls == "ItemMine1" { mines = min(99, mines + n); selectedItem = 1 }
+            else if it.cls == "TelephoneCard" { cards += 1; selectedItem = 3; if stage == "MAP004" { map004CardStage = 2; autoSave() } }   // v4.195: flagPtr DS:0x7b4e cleared, card never respawns
             else if it.cls == "KeyOldman" { map001OldStage = 1; autoSave(); onStatus?("Got the jail key") }   // v4.196: exe pickup clears DS:0x7ace (file 0x7B66A) and adds item type 0x3a; the A_UseKey use is collapsed into the cutscene-zone trigger
             else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() }; if stage == "MAP001", it.x == 870 { map001OldStage = 3; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared); v4.196: old man's key picked (flagPtr DS:0x7ad3 cleared)
             else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
@@ -5277,7 +5302,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done)   // v4.200
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems)   // v4.206: inactive character level/gems
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -5317,6 +5342,8 @@ final class ArenaScene: SKScene {
         lives = s.lives; gems = s.gems; score = s.score
         specialKey = s.specialKey; cards = s.cards
         bombs = s.bombs; mines = s.mines; rockets = s.rockets
+        otherLevel = s.otherLevel; otherGems = s.otherGems   // v4.206
+        selectedItem = bombs > 0 ? 0 : (mines > 0 ? 1 : (rockets > 0 ? 2 : (cards > 0 ? 3 : 0)))
         warpActive = s.warpActive
         markWarpVisited()   // v4.139: a pre-v4.139 save has no visited set; the stage being continued into is visited
         // Entering the special room clears the flag in the exe (state 2 writes 0), so a
@@ -5346,6 +5373,7 @@ final class ArenaScene: SKScene {
         map006PunchDone = false; map006BonusDone = false; map006Rock280Done = false; map006Rock264Done = false   // v4.197
         extraCondensersDone = []   // v4.198
         map004Statue10Done = false   // v4.200
+        otherLevel = "1"; otherGems = 0; selectedItem = 0   // v4.206
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -5466,6 +5494,57 @@ final class ArenaScene: SKScene {
         jumpT = -1; fallT = -1; pz = 0
         pstate = .slip(0)
         GameLog.log("SLIP start pos=(\\(Int(px)),\\(Int(py)))")
+    }
+
+    /// v4.206: Android-style character swap (remaster feature; DOS 1P has no
+    /// swap key — P1 keys are only Up/Down/Left/Right/Attack/Jump/Down2/Item,
+    /// symbols file 0x3D33C..0x3D343). In place: position/facing/HP/lives/
+    /// score/items carry over; level+gems are per-character (Android
+    /// MainStatus), so swapping at Sp brings in the other character at its
+    /// own level (Sp only if it reached Sp itself). Blocked during dialog,
+    /// cutscenes (locked), warp select, game over, air/fall/drop, any
+    /// non-idle player state, and inside the special room.
+    func swapPressed() {
+        guard !dialogActive, !locked, !bossWalk, !warpSelectActive, gameOverPhase == 0,
+              stage != "MAPSPCL", jumpT < 0, fallT < 0, dropT < 0 else { return }
+        guard case .idle = pstate else { return }
+        let from = character, to = character == "FAN" ? "CPU" : "FAN"
+        let facing = player.facingLeft
+        let targetLevel = otherLevel, targetGems = otherGems
+        otherLevel = level; otherGems = gems
+        swappingCharacter = true
+        character = to                 // didSet rebuilds sprites, no reset
+        if level != targetLevel { level = targetLevel }   // didSet rebuilds at target level
+        swappingCharacter = false
+        gems = targetGems
+        player.facingLeft = facing
+        _ = loadMaxHP(); pHP = min(pHP, maxHP)   // shared HP, clamped to the new form's max
+        refreshPlayer(); publishControlState(force: true)
+        Sfx.playSound(36)   // ITEMCHAN
+        GameLog.log("SWAP \(from) Lv\(otherLevel) -> \(to) Lv\(level) gems=\(gems) hp=\(pHP)/\(maxHP) stage=\(stage.isEmpty ? "flat" : stage)")
+        autoSave()   // saved character/level/gems + other* now reflect the swap
+    }
+
+    /// v4.206: the Android item button shoots the current active item
+    /// (InventoryManager ACTIVE_ITEM_BOMB / ACTIVE_ITEM_ROCKET_PUNCH;
+    /// InputManager.IsItemShootButtonPressed). The port keeps mine + card
+    /// reachable too: tap uses the selected item, long-press cycles
+    /// bomb -> mine -> rocket -> card (ArenaView).
+    func itemPressed() {
+        switch selectedItem {
+        case 0: bombPressed()
+        case 1: minePressed()
+        case 2: rocketPressed()
+        default: cardPressed()
+        }
+        publishControlState(force: true)
+    }
+    func cycleItemPressed() {
+        guard !dialogActive, !warpSelectActive, gameOverPhase == 0 else { return }
+        selectedItem = (selectedItem + 1) % 4
+        Sfx.playSound(36)   // ITEMCHAN
+        publishControlState(force: true)
+        GameLog.log("ITEM select=\(selectedItem) bombs=\(bombs) mines=\(mines) rockets=\(rockets) cards=\(cards)")
     }
 
     func bombPressed() { startUse(0) }
@@ -6332,19 +6411,22 @@ final class ArenaScene: SKScene {
         refreshPlayer()
         updateDebug()
         let clearTag = bossClearTimer > 0 ? "  STAGE CLEAR" : ""
-        var t = clearTag + "  \(character) HP \(pHP)/\(maxHP)  KO \(score)  Lv\(level)"
+        // v4.206: HUD order aligned to the Android reference (gems, LV, HP, score).
+        let need = Self.gemNeed[level] ?? 0
+        var t = clearTag + "  GEM \(need < 100000 ? String(format: "%03d/%03d", gems, need) : "---")  LV\(level)  HP \(pHP)/\(maxHP)  KO \(String(format: "%04d", score))"
         if glove { t += " glove" }
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
         if heat > 0 { t += " HEAT \(heat)" }
         if rockets > 0 { t += " RKT \(rockets)" }
         t += " x\(lives)"
-        if (Self.gemNeed[level] ?? 0) < 100000 { t += " GEM \(gems)/\(Self.gemNeed[level] ?? 0)" }
         if cards > 0 { t += " CARD\(cards)" }
         if specialKey > 0 { t += " KEY\(specialKey)" }
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         if t != hudText { hudText = t; hud.text = t }   // v4.201: was assigned every tick
+        hpBarFill.xScale = maxHP > 0 ? max(0, min(1, CGFloat(pHP) / CGFloat(maxHP))) : 0
+        publishControlState()   // v4.206: overlay counts/portrait, only on change
     }
 
     private func stepPlayer() {

@@ -15,6 +15,12 @@ struct ArenaStartRequest: Equatable {
 /// v4.203: full-screen immersive game screen. The scene fills the display
 /// (480x270 aspect-fit inside, black bars) and touch controls are overlaid
 /// semi-transparent at the bottom corners.
+/// v4.206: controls follow the Android reference layout — joystick +
+/// character-swap button bottom-left; item / 공격 (attack) / 점프 (jump)
+/// round buttons bottom-right. Item tap uses the selected item
+/// (bomb/mine/rocket/card), long-press cycles the selection, so every
+/// pre-v4.206 action stays reachable; ATTACK+JUMP simultaneous press
+/// (thunder) is unchanged (same SwiftUI Buttons).
 /// v4.204: the finished build has no dev settings at all — the gear button,
 /// dev cover, tabs, and Arena pickers/toggles are removed. The scene runs
 /// with its normal defaults (Heights/Debug off, SFX/BGM on; title OPTION
@@ -23,6 +29,12 @@ struct ArenaStartRequest: Equatable {
 /// scene, same button actions (SwiftUI Buttons, so simultaneous
 /// ATTACK+JUMP for thunder works exactly as before), same JoystickView
 /// from v4.201.
+/// v4.206: overlay state pushed by the scene on change (swap portrait,
+/// item counts/selection). A class so the scene callback can write it.
+final class ArenaControlModel: ObservableObject {
+    @Published var state = ArenaControlState()
+}
+
 struct ArenaView: View {
     @Binding var startRequest: ArenaStartRequest
     var onEnding: (() -> Void)?
@@ -30,6 +42,8 @@ struct ArenaView: View {
     var onGameOver: (() -> Void)?
     @State private var appliedToken = 0
     @State private var scene = ArenaScene(size: CGSize(width: 480, height: 270))
+    @StateObject private var controls = ArenaControlModel()
+    @State private var suppressItemUntil = Date.distantPast   // v4.206: long-press cycle must not also fire item use on release
     init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil, onGameOver: (() -> Void)? = nil) {
         _startRequest = startRequest
         self.onEnding = onEnding
@@ -65,6 +79,9 @@ struct ArenaView: View {
         .statusBarHidden(true)
         .onDisappear { Bgm.stop() }
         .onAppear {
+            let model = controls
+            scene.onControlState = { [weak model] in model?.state = $0 }
+            scene.publishControlState(force: true)
             scene.syncBgm()
             scene.onEnding = { onEnding?() }
             scene.onGameOver = { onGameOver?() }
@@ -75,40 +92,86 @@ struct ArenaView: View {
         }
     }
 
-    /// Touch controls overlaid on the game: stick bottom-left, ATTACK
-    /// bottom-right, the small buttons in a column just left of ATTACK.
-    /// Semi-transparent so the game shows through; same Button actions as
-    /// the old layout, so multi-touch (thunder ATTACK+JUMP) is unchanged.
+    /// Touch controls overlaid on the game, Android-reference layout:
+    /// joystick + swap bottom-left, item/attack/jump round buttons
+    /// bottom-right, semi-transparent so the game shows through. Sizes
+    /// shrink on narrow (portrait phone) widths so nothing overlaps.
     private var controlsOverlay: some View {
-        VStack {
-            Spacer()
-            HStack(alignment: .bottom, spacing: 14) {
-                JoystickView { scene.move = $0 }   // v4.201: knob state lives in the child view (see below)
+        GeometryReader { geo in
+            let w = geo.size.width
+            let stick: CGFloat = min(120, max(84, w * 0.27))
+            let btn: CGFloat = min(88, max(60, w * 0.19))
+            VStack {
                 Spacer()
-                VStack(spacing: 6) {
-                    smallButton("JUMP", .green) { scene.jumpPressed() }
-                    smallButton("BOMB", .orange) { scene.bombPressed() }
-                    smallButton("ROCKET", .purple, caption2: true) { scene.rocketPressed() }
-                    smallButton("MINE", .blue) { scene.minePressed() }
-                    smallButton("CARD", .teal) { scene.cardPressed() }   // v4.139: use a TelephoneCard on a warp cell -> warp select screen
+                HStack(alignment: .bottom, spacing: 10) {
+                    JoystickView(size: stick) { scene.move = $0 }   // v4.201: knob state lives in the child view (see below)
+                    swapButton(diameter: btn * 0.72)
+                    Spacer()
+                    itemButton(diameter: btn)
+                    roundButton("공격", diameter: btn, color: .red) { scene.attackPressed() }
+                    roundButton("점프", diameter: btn, color: .green) { scene.jumpPressed() }
                 }
-                Button { scene.attackPressed() } label: {
-                    Text("ATTACK").font(Font.body.bold()).frame(width: 96, height: 96)
-                        .background(Circle().fill(Color.red.opacity(0.5))).foregroundColor(.white.opacity(0.9))
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 18)
         }
     }
 
-    private func smallButton(_ label: String, _ color: Color, caption2: Bool = false, action: @escaping () -> Void) -> some View {
+    /// Character swap: shows the character you will become (select-screen
+    /// portraits, cropped into the circle), tap swaps in place.
+    private func swapButton(diameter: CGFloat) -> some View {
+        let other = controls.state.character == "FAN" ? "CPU" : "FAN"
+        return Button { scene.swapPressed() } label: {
+            ZStack {
+                Circle().fill(Color.black.opacity(0.35))
+                if let img = TitleArt.image(other == "FAN" ? "select/portrait_fan.png" : "select/portrait_cpu.png") {
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: diameter, height: diameter).clipShape(Circle())
+                        .opacity(0.9)
+                } else {
+                    Text("교대").font(Font.caption.bold()).foregroundColor(.white.opacity(0.9))
+                }
+                Circle().stroke(Color.white.opacity(0.7), lineWidth: 2)
+            }
+            .frame(width: diameter, height: diameter)
+        }
+        .accessibilityLabel("캐릭터 교대")
+    }
+
+    /// Item button: selected item name + count; tap uses it, long-press
+    /// cycles bomb -> mine -> rocket -> card.
+    private func itemButton(diameter: CGFloat) -> some View {
+        let names = ["폭탄", "지뢰", "로켓", "카드"]
+        let counts = [controls.state.bombs, controls.state.mines, controls.state.rockets, controls.state.cards]
+        let sel = min(max(controls.state.selectedItem, 0), 3)
+        return Button {
+            if Date() < suppressItemUntil { return }   // release after a cycle long-press
+            scene.itemPressed()
+        } label: {
+            VStack(spacing: 0) {
+                Text(names[sel]).font(Font.caption.bold())
+                Text("\(counts[sel])").font(Font.caption2.bold())
+            }
+            .foregroundColor(.white.opacity(0.95))
+            .frame(width: diameter, height: diameter)
+            .background(Circle().fill(Color.blue.opacity(0.4)))
+            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
+        }
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+            suppressItemUntil = Date().addingTimeInterval(0.6)
+            scene.cycleItemPressed()
+        })
+        .accessibilityLabel("아이템 \(names[sel]) \(counts[sel])개, 길게 눌러 교체")
+    }
+
+    private func roundButton(_ label: String, diameter: CGFloat, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(caption2 ? Font.caption2.bold() : Font.caption.bold())
-                .frame(width: 56, height: 38)
-                .background(RoundedRectangle(cornerRadius: 8).fill(color.opacity(0.45)))
-                .foregroundColor(.white.opacity(0.9))
+                .font(Font.body.bold())
+                .foregroundColor(.white.opacity(0.95))
+                .frame(width: diameter, height: diameter)
+                .background(Circle().fill(color.opacity(0.4)))
+                .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
         }
     }
 }
@@ -119,15 +182,16 @@ struct ArenaView: View {
 /// the main thread, competing with the SpriteKit frame. Gesture maths and the
 /// values sent to the scene are unchanged.
 private struct JoystickView: View {
+    var size: CGFloat = 120
     var onMove: (CGVector) -> Void
     @State private var stick = CGSize.zero
     var body: some View {
         ZStack {
-            Circle().fill(Color.gray.opacity(0.25)).frame(width: 120, height: 120)
-            Circle().fill(Color.gray.opacity(0.6)).frame(width: 44, height: 44).offset(stick)
+            Circle().fill(Color.gray.opacity(0.25)).frame(width: size, height: size)
+            Circle().fill(Color.gray.opacity(0.6)).frame(width: size * 0.37, height: size * 0.37).offset(stick)
         }
         .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-            let r: CGFloat = 40
+            let r: CGFloat = size / 3
             let dx = g.translation.width, dy = g.translation.height
             let len = max(1, hypot(dx, dy))
             let k = min(1, r / len)

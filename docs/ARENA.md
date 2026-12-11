@@ -700,3 +700,13 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - 타이틀 OPTION 패널의 효과음/음악 볼륨 슬라이더 아래에 "HD 그래픽" 토글 행 추가(켜짐/꺼짐 표시). 저장소는 기존과 동일: `Library.hd`(UserDefaults 키 "hd")라 기존 설정 그대로 유지됨.
 - 적용 시점: `Library.textureWithSize`/`stageImage`가 호출마다 `hd`를 읽으므로, 타이틀에서 바꾸면 다음 게임 시작/스테이지 로드부터 적용됨(기존 개발 토글과 같은 방식). 게임 로직 변경 없음.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), OPTION에서 HD 켠 뒤 새 게임에서 HD 스프라이트/배경 표시, 앱 재실행 후 설정 유지.
+
+## v4.206 — 안드로이드식 컨트롤 레이아웃 + 캐릭터 교대
+
+- 조사(DOS): 1P 교대 키/메커니즘 없음. 심볼상 플레이어별 키는 Up/Down/Left/Right/Attack/Jump/Down2/Item 8개뿐(P1*Key 데이터 file 0x3D33C..0x3D343, initKey file 0x381B0)이고 교대 관련 심볼이 없음. DOS는 타이틀에서 고른 캐릭터로 1P 진행(2P는 동시 등장)하므로 교대는 리마스터(안드로이드) 기능으로 문서화.
+- 조사(안드로이드, IL2CPP 더미 선언만 있어 본문은 없음): SelectPlayer에 PLAYER_1/PLAYER_2/PLAYER_SWITCH 3모드, SwitchPlayer.TogglePlayer + 1P/2P 버튼 스프라이트, PlayerSwitchable.SwitchPlayer. MainStatus는 캐릭터별 레벨/젬(popple)/파츠 ID(_player1/2Level, _player1/2PoppleCount 등)를 따로 두고 체력(_playerHealth)·점수·폭탄/로켓/게이트키 개수는 공유. 아이템 버튼은 ItemShootButton + InventoryManager의 현재 활성 아이템(ACTIVE_ITEM_BOMB/ACTIVE_ITEM_ROCKET_PUNCH) 발사(InputManager.IsItemShootButtonPressed)이며, 지뢰/전화카드는 활성 아이템 목록에 없음(게이트키는 별도 개수).
+- 레이아웃: 왼쪽 아래 조이스틱 + 작은 원형 교대 버튼(교대될 캐릭터의 선택 화면 초상 select/portrait_cpu|fan.png를 원형으로 크롭), 오른쪽 아래 원형 아이템/공격/점프 버튼. 반투명 오버레이 유지, 좁은 세로 화면에서는 크기 축소. 공격+점프 동시 입력(썬더)은 기존 SwiftUI Button 그대로.
+- 아이템 버튼: 선택 아이템 이름+개수 표시, 탭=사용, 길게 누르기=폭탄→지뢰→로켓→카드 순환(길게 누른 뒤 손을 뗄 때 사용이 함께 발동하지 않도록 억제). 아이템을 주우면 그 아이템이 선택됨(안드로이드 활성 아이템 방식). 지뢰/카드도 계속 사용 가능(카드 워프 셀 규칙 기존과 동일).
+- 교대 규칙: 제자리 교대. 위치/방향/HP/목숨/점수/아이템/열쇠/카드/장갑·타이머는 공유·유지(HP는 새 폼 최대치로 클램프), 레벨과 젬은 캐릭터별로 따로 보관. Sp에서 교대하면 상대 캐릭터의 자기 레벨로 들어가고(상대도 Sp면 Sp), 스페셜 룸 안에서는 교대 불가. 대사/컷신(locked)/워프 선택/게임오버/공중·낙하·드롭인/공격·피격 등 비idle 상태에서는 교대 불가. 교대 즉시 자동 저장되며 SaveData.otherLevel/otherGems(기본 "1"/0, 구 세이브 디코딩 가능)에 비활성 캐릭터 레벨/젬 저장, CONTINUE는 현재+비활성 양쪽 복원. 새 게임은 양쪽 Lv1/젬0으로 초기화.
+- HUD: 안드로이드 참조 순서로 GEM 000/필요량, LV, HP, KO 점수 표기 + HUD 아래 HP 바 추가(텍스트/바만 변경, 게임 로직 불변).
+- 편차/미확인: 안드로이드 교대 연출(createEffects/startAnimation 본문 없음)은 재현하지 않고 즉시 교체 + ITEMCHAN 효과음. 파츠(몸/주먹/발) 캐릭터별 분리는 포트에 해당 시스템이 없어 장갑 등 공유. Swift 컴파일 미확인(VM 툴체인 없음 — 괄호 균형 검사만 수행). 기기 확인: 교대 버튼 초상/위치, 교대 후 레벨·젬·HP·세이브/CONTINUE, Sp 교대, 대사/컷신 중 교대 차단, 아이템 탭/길게 눌러 순환(사용 오발동 없는지), 카드 워프, 썬더 동시 입력, 세로/가로 레이아웃 겹침.

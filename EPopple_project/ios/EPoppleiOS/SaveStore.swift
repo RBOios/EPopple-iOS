@@ -154,6 +154,12 @@ struct SaveData: Codable, Equatable {
     /// (Stage4SAVE+0x03, cleared file 0xEFE57), inverted here. Default
     /// false so older saves decode (the statue replays once).
     var map004Statue10Done: Bool = false
+    /// v4.206: inactive character's level/gems for Android-style swap
+    /// (per-character level/popple count in Android MainStatus; HP/items
+    /// shared). Defaults Lv1/0 so older saves decode (the other character
+    /// starts fresh, exactly like a first swap).
+    var otherLevel: String = "1"
+    var otherGems: Int = 0
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
