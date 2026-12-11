@@ -2364,6 +2364,15 @@ final class ArenaScene: SKScene {
                 if walkable(nx, enemies[i].y) { enemies[i].x = nx }
                 if walkable(enemies[i].x, ny) { enemies[i].y = ny }
                 enemies[i].anim += 1
+                // v4.158: Boss1 walk footfalls. Exe state 0x0f (handler file 0xA7197) displays
+                // frame 37 + (c / 3) % 34 + facing offset and fires EffectQuake(1) when the
+                // displayed frame reaches 47 / 64 + facing offset (calls file 0xA71F7 / 0xA722B).
+                // The port's generic chase displays 37 + (anim / 2) % 34, so those footfall
+                // frames first appear at anim % 68 == 20 / 54; fire once per footfall there
+                // (the exe re-creates the effect on each of the 3 ticks a frame is held, which
+                // only restarts the same 13-tick table). The exe's other walk bases (1 / 72)
+                // and frame-107 state have no port equivalent — see docs/ARENA.md v4.158.
+                if enemies[i].kind == "Boss1" && (enemies[i].anim % 68 == 20 || enemies[i].anim % 68 == 54) { startQuake(1) }
             } else if let m = Self.multiAttack[enemies[i].kind] {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
             } else if Self.simpleAttack[enemies[i].kind] != nil {
