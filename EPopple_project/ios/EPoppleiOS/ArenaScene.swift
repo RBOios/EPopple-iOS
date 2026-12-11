@@ -126,6 +126,9 @@ final class ArenaScene: SKScene {
         var p2 = false         // Ock phase 2 (exe +0x84)
         var lockX: CGFloat = 0 // Diod dash target x
         var lift: CGFloat = 0  // Ock: height above the floor (exe z, +0x2d), drawn as a y offset
+        var mHold = 0          // Motor hit-reaction hold/shake counter (exe +0x6e): while > 0 the reaction frame is frozen and the sprite shakes
+        var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
+        var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64)]
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -904,11 +907,17 @@ final class ArenaScene: SKScene {
             r.t += 1; r.x += r.dir * 6
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
             var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
-            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
+            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && !Self.motorUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
                 let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
-                enemies[i].state = st; enemies[i].stun = 14; enemies[i].node.flash()
+                enemies[i].state = st
+                // v4.146: rocket (attack type 0x4E) sends a surviving Motor to the light reaction (see motorHitReaction),
+                // which replaces the generic 14-tick stun and plays the exe's hit sound 4 (HITS).
+                var motorSnd: String? = nil
+                if enemies[i].kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: 0x4e, dmg: dmg) }
+                if motorSnd == nil { enemies[i].stun = 14 } else { Sfx.play(motorSnd!) }
+                enemies[i].node.flash()
                 if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
                 done = true
             }
@@ -1310,13 +1319,18 @@ final class ArenaScene: SKScene {
     private func blast(x: CGFloat, y: CGFloat, kind: Int) -> Bool {
         let (dmg, rx, ry, type): (Int, CGFloat, CGFloat, Int) = kind == 0 ? (16, 40, 20, 0x4c) : (12, 20, 10, 0x4d)
         var any = false
-        for i in enemies.indices where !enemies[i].dead {
+        for i in enemies.indices where !enemies[i].dead && !Self.motorUnhittable(enemies[i]) {
             guard abs(enemies[i].x - x) < rx, abs(enemies[i].y - y) < ry else { continue }
             any = true
             var st = enemies[i].state
             _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: type, rng: &rng)
             enemies[i].state = st
-            enemies[i].stun = 10
+            // v4.146: bomb/mine (attack types 0x4C/0x4D) send a surviving Motor to reaction state 6 (see motorHitReaction);
+            // the reaction replaces the generic 10-tick stun and plays the exe's hit sound 4 (HITS) on top of EXPLODE.
+            var motorSnd: String? = nil
+            if enemies[i].kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: type, dmg: dmg) }
+            if motorSnd == nil { enemies[i].stun = 10 }
+            if let s = motorSnd { Sfx.play(s) }
             // HighQuality setAttacked (0x2ADC0) + tail: bomb/mine damage (attack types 0x4C/0x4D) also sends a surviving
             // HQ to the shield state 0x19 (95 ticks). No player stagger here: the exe's forced-stagger branch covers the
             // melee setAttacked path (see applyPlayerHits), not the 0x4B..0x4E branch.
@@ -1754,7 +1768,7 @@ final class ArenaScene: SKScene {
         let mv = PlayerMove.all[m]
         let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
-        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !hitThisAttack.contains(enemies[i].id) {
+        for i in enemies.indices where !enemies[i].dead && !(enemies[i].kind == "HighQuality" && enemies[i].bs == 0x22) && !Self.motorUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -1768,16 +1782,23 @@ final class ArenaScene: SKScene {
             var st = enemies[i].state
             _ = Combat.hit(enemy: e.kind, state: &st, damage: dmg, attackType: mv.attackType, rng: &rng)
             enemies[i].state = st
-            enemies[i].stun = 10
+            // v4.146: a Motor hit reaction (Motor::setAttacked, file 0xD9840) replaces the generic 10-tick stun + 6px
+            // knockback; other enemies keep them. motorHitReaction returns the exe's hit sound (4/5/6 = HITS/HITM/HITB),
+            // or nil when the attack type has no Motor reaction (0x30/0x4f, unused by the port) — then the generic handling applies.
+            var motorSnd: String? = nil
+            if e.kind == "Motor" && st.hp > 0 { motorSnd = motorHitReaction(i, attackType: mv.attackType, dmg: dmg) }
+            if motorSnd == nil {
+                enemies[i].stun = 10
+                enemies[i].x += player.facingLeft ? -6 : 6
+            }
             // HighQuality setAttacked (0x2ADC0) + tail: a surviving hit sends HQ to the shield state 0x19 (95 ticks)
             // and forces the player into the hurt state (exe +0x41=0x0D) with no HP damage. Stun is cleared so the shield starts at once.
             if e.kind == "HighQuality" && st.hp > 0 {
                 enemies[i].bs = 0x19; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].fr = 140
                 hurtPlayer(0)
             }
-            enemies[i].x += player.facingLeft ? -6 : 6
             e.node.flash()
-            if st.hp > 0 { Sfx.play(dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB")) }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
+            if st.hp > 0 { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
             if st.hp <= 0 { if !ockIntercept(i) { enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i) } }
         }
     }
@@ -1839,6 +1860,7 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "HighQuality" { stepHighQuality(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Monitor" && enemies[i].bs == 1 { stepMonitorAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Diod" { if stepDiodLunge(i, dx: dx, dy: dy) { continue } }
+            if enemies[i].kind == "Motor" && (enemies[i].bs == 5 || enemies[i].bs == 6 || enemies[i].bs == 7 || enemies[i].bs == 0x11) { stepMotorReaction(i); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
             if inStage && (abs(dx) > 320 || abs(dy) > 220) { continue }
             let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))
@@ -1872,7 +1894,13 @@ final class ArenaScene: SKScene {
             return false
         }
         for e in enemies {
-            e.node.position = CGPoint(x: e.x, y: e.y + e.lift)
+            // v4.146: Motor hit-reaction shake (Motor::show, file 0xD9380): while the hold counter [0x6e] runs, the sprite
+            // is drawn offset by +/-[0x7a] px, alternating with the counter's parity and the facing. Render-only: e.x is untouched.
+            var nx = e.x
+            if e.kind == "Motor" && e.mHold > 0 {
+                nx += ((e.mHold & 1) == 1) == e.node.facingLeft ? CGFloat(e.m7a) : -CGFloat(e.m7a)
+            }
+            e.node.position = CGPoint(x: nx, y: e.y + e.lift)
             e.node.zPosition = 2000 - e.y
             if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
         }
@@ -1906,7 +1934,7 @@ final class ArenaScene: SKScene {
             nextID += 1
             enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
             let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
-            if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)) }   // v4.145: the event Motor also builds a ControlMotor (counter 0)
+            if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)); enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.145: the event Motor also builds a ControlMotor (counter 0); v4.146: heavy-hit threshold follows the HP variant (spawnHP)
         }
         pending.removeAll { $0.t <= 0 }
         // v4.145: Motor respawn timers (see motorTimers). The replacement is always variant 0 (HP 147):
@@ -1933,7 +1961,124 @@ final class ArenaScene: SKScene {
             nextID += 1
             enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: s.cls, stage: stage, k: k)), x: s.x, y: s.y, strong: false))
             let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            if s.cls == "Motor" { enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.146: heavy-hit threshold follows the HP variant (spawnHP)
         }
+    }
+
+    /// Motor frame set (MOTORX, 1374 frames) for the hit-reaction z bounce (frame-record byte e[3]); the x velocity uses lunge().
+    private static let motorFrames = Library.frameSet("MOTORX")
+
+    /// Whether a Motor currently cannot be hit (exe +0x35 = 0): heavy reaction (7) throughout, medium (6) once the frame
+    /// reaches 432 (t >= 36) or while airborne ([0xbb] — not ported: the port has no enemy falling). Light (5/0x11) stays hittable.
+    private static func motorUnhittable(_ e: Enemy) -> Bool {
+        guard e.kind == "Motor" else { return false }
+        if e.bs == 7 { return true }
+        if e.bs == 6, let f = e.fr, f >= 432 { return true }
+        return false
+    }
+
+    /// Motor::setAttacked (file 0xD9840): picks the hit reaction from the attack type and damage, and returns the exe's
+    /// hit sound (playSoundStereo 4/5/6 = HITS/HITM/HITB), or nil when the attack type has no Motor reaction (0x30/0x4f,
+    /// unused by the port) — then the caller keeps the generic stun/knockback. The caller only calls this for a surviving
+    /// hit (a killing hit goes to death state 0x51 instead, handled by the caller's dead branch).
+    /// - Attack types 0x32 (Attack1/2/3) and 0x4e (rocket) -> light, sound 4.
+    /// - Attack types 0x4c/0x4d (bomb/mine) -> state 6 (medium), sound 4.
+    /// - Attack types 0x28..0x2b (jump/run) -> tiers by damage: < 7 (+0xb3) light, < +0xb7 medium (sound 5), >= +0xb7 heavy (sound 6).
+    /// Light is state 0x11 when the Motor faces away from the player (back hit: facingLeft == player on the right) and
+    /// state 5 when it faces the player (front hit). Medium/heavy turn the Motor to face the player. The pending state
+    /// (+0x41) is applied here at once (the exe applies it at the end of the walk tick); bs/bt start at 0 and the base
+    /// frame's impulse is applied immediately (the exe's first reaction tick, [0xad] = -1, treats the base frame as new).
+    /// Hold [0x6e] / shake [0x7a]: 4/1 light, 8/2 medium/heavy. The generic stun is cleared (the reaction replaces it).
+    private func motorHitReaction(_ i: Int, attackType: Int, dmg: Int) -> String? {
+        var state = 0
+        var snd = "HITS"
+        switch attackType {
+        case 0x32, 0x4e:
+            let backHit = enemies[i].node.facingLeft == (px > enemies[i].x)
+            state = backHit ? 0x11 : 5
+            snd = "HITS"
+        case 0x4c, 0x4d:
+            state = 6
+            snd = "HITS"
+        case 0x28...0x2b:
+            if dmg < 7 {
+                let backHit = enemies[i].node.facingLeft == (px > enemies[i].x)
+                state = backHit ? 0x11 : 5
+                snd = "HITS"
+            } else if dmg < enemies[i].mB7 {
+                state = 6
+                snd = "HITM"
+            } else {
+                state = 7
+                snd = "HITB"
+            }
+        default:
+            return nil
+        }
+        if state == 6 || state == 7 { enemies[i].node.facingLeft = px < enemies[i].x }   // face the player
+        enemies[i].bs = state; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].lift = 0
+        enemies[i].mHold = (state == 5 || state == 0x11) ? 4 : 8
+        enemies[i].m7a = (state == 5 || state == 0x11) ? 1 : 2
+        enemies[i].fr = Self.motorReactionFrame(state: state, t: 0)
+        motorReactionImpulse(i)
+        return snd
+    }
+
+    /// Frame for a Motor reaction state at tick t (Motor::process, file 0xD7240):
+    /// 5: 372 + t/2 % 23 (45 ticks); 0x11: 960 + t/2 % 17 (33 ticks); 6: 396 + t % 108 (107 ticks); 7: 1281 + t/2 % 93 (185 ticks).
+    private static func motorReactionFrame(state: Int, t: Int) -> Int {
+        switch state {
+        case 5: return 372 + (t / 2 % 23)
+        case 6: return 396 + (t % 108)
+        case 7: return 1281 + (t / 2 % 93)
+        case 0x11: return 960 + (t / 2 % 17)
+        default: return 0
+        }
+    }
+
+    /// Duration (ticks) of a Motor reaction state: the exe's exit threshold on t (5: 45, 6: 107, 7: 185, 0x11: 33).
+    private static func motorReactionDuration(state: Int) -> Int {
+        switch state {
+        case 5: return 45
+        case 6: return 107
+        case 7: return 185
+        case 0x11: return 33
+        default: return 0
+        }
+    }
+
+    /// Applies the current reaction frame's impulse (Motor::process frame-record reads): the x velocity (MOTORX e[2],
+    /// via lunge(), mirrored when facing left) on a new frame — odd frames only for states 5/0x11 — and, for heavy (7),
+    /// the z bounce (e[3]: lift -= byte, peaking at +29 and returning to 0 by frame 1299).
+    private func motorReactionImpulse(_ i: Int) {
+        guard let f = enemies[i].fr else { return }
+        let oddOnly = enemies[i].bs == 5 || enemies[i].bs == 0x11
+        if !(oddOnly && f % 2 == 0) { lunge(i, frame: f) }
+        if enemies[i].bs == 7, let fs = Self.motorFrames, f >= 0, f < fs.frames.count,
+           let e = fs.frames[f].e, e.count > 3, e[3] != 0 {
+            let z = e[3] > 127 ? e[3] - 256 : e[3]
+            enemies[i].lift = max(0, enemies[i].lift - CGFloat(z))
+        }
+    }
+
+    /// Motor hit reactions (Motor::process, file 0xD7240). While bs is 5/6/7/0x11 the Motor plays the reaction frames,
+    /// moves by the frame-record velocity, and — for heavy (7) — bounces on the frame-record z delta. The hold counter
+    /// (mHold, exe +0x6e) freezes the state tick t (the walk tail's t++ is cancelled) while the sprite shakes (see the
+    /// node-position loop). Ends at the exe duration -> bs=0 (back to the generic chase, state 0x0a in the exe).
+    /// canFall -> state 0x0b (falling) is not ported: the port has no enemy falling.
+    private func stepMotorReaction(_ i: Int) {
+        let bs = enemies[i].bs
+        guard bs == 5 || bs == 6 || bs == 7 || bs == 0x11 else { enemies[i].bs = 0; enemies[i].fr = nil; return }
+        let f = Self.motorReactionFrame(state: bs, t: enemies[i].bt)
+        let isNew = enemies[i].fr != f
+        enemies[i].fr = f
+        if isNew { motorReactionImpulse(i) }
+        // exe: the exit check uses t before the walk tail's t++; the hold freezes t (t-- cancels t++).
+        if enemies[i].bt >= Self.motorReactionDuration(state: bs) {
+            enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].lift = 0; enemies[i].mHold = 0; enemies[i].m7a = 0
+            return
+        }
+        if enemies[i].mHold > 0 { enemies[i].mHold -= 1 } else { enemies[i].bt += 1 }
     }
 
     /// MotorBoss, APPROXIMATE (docs/BOSS_MOTOR.md): idle frame 60 for 50 ticks, then a show animation (state 20/21, frame 30+(t/2)%28)
