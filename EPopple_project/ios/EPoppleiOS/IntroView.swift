@@ -18,6 +18,7 @@ struct IntroView: View {
     var onDone: () -> Void
     @State private var index = 0
     @State private var finished = false
+    @State private var gamepadHandlerID: UUID?   // v4.217: A/B/Menu skips, like tap
 
     /// (image path, seconds on screen), logo first then intro.
     private var steps: [(String, Double)] {
@@ -47,8 +48,19 @@ struct IntroView: View {
         .onAppear {
             GameLog.log("INTRO start (logo 10 + scene 36 frames, track 2)")
             Bgm.play(2)
+            if gamepadHandlerID == nil {
+                gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
+                buttonDown: { [self] button in
+                    if button == .a || button == .b || button == .menu { finish(skipped: true) }
+                    }
+                ))
+            }
         }
-        .onDisappear { Bgm.stop() }
+        .onDisappear {
+            Bgm.stop()
+            GamepadManager.shared.clearHandlers(gamepadHandlerID)
+            gamepadHandlerID = nil
+        }
         .task {
             for (i, step) in steps.enumerated() {
                 if Task.isCancelled { return }

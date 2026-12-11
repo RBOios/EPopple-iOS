@@ -35,6 +35,7 @@ targets:
     dependencies:
       - sdk: SpriteKit.framework
       - sdk: AVFoundation.framework
+      - sdk: GameController.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.epopple.ios

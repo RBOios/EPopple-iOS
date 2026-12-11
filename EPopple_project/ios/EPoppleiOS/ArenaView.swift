@@ -105,6 +105,87 @@ final class ArenaControlModel: ObservableObject {
     @Published var state = ArenaControlState()
 }
 
+/// v4.217: virtual-pad visibility + gamepad item-button timing.
+/// With a physical controller connected the pad fades out after 3 s
+/// without touch; any touch fades it back in (that first touch only
+/// reveals — the controls are not hit-testable while hidden, and
+/// ArenaView suppresses the warp-marker tap for the revealing touch).
+/// Without a controller the pad is always visible, as before.
+final class ArenaPadModel: ObservableObject {
+    @Published private(set) var padVisible = true
+    private var controllerConnected = false
+    private var touchActive = false
+    private var hideWork: DispatchWorkItem?
+
+    func setControllerConnected(_ connected: Bool) {
+        controllerConnected = connected
+        if connected {
+            scheduleHide()
+        } else {
+            hideWork?.cancel(); hideWork = nil
+            show()
+        }
+    }
+
+    func touchBegan() {
+        touchActive = true
+        hideWork?.cancel(); hideWork = nil
+        show()
+    }
+
+    func touchEnded() {
+        touchActive = false
+        scheduleHide()
+    }
+
+    private func show() {
+        if !padVisible {
+            withAnimation(.easeInOut(duration: 0.3)) { padVisible = true }
+        }
+    }
+
+    private func scheduleHide() {
+        hideWork?.cancel(); hideWork = nil
+        guard controllerConnected, !touchActive else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.controllerConnected, !self.touchActive else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { self.padVisible = false }
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: work)
+    }
+
+    // Gamepad X (item): tap uses on release, holding 0.45 s cycles —
+    // the same contract as the touch item button (v4.206), so a cycle
+    // never also fires item use.
+    private var itemWork: DispatchWorkItem?
+    private var itemLongPressed = false
+
+    func gamepadItemDown(scene: ArenaScene) {
+        itemLongPressed = false
+        itemWork?.cancel()
+        let work = DispatchWorkItem { [weak self, weak scene] in
+            guard let self = self, let scene = scene else { return }
+            self.itemLongPressed = true
+            scene.cycleItemPressed()
+        }
+        itemWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+    }
+
+    func gamepadItemUp(scene: ArenaScene) {
+        itemWork?.cancel(); itemWork = nil
+        if !itemLongPressed { scene.itemPressed() }
+        itemLongPressed = false
+    }
+
+    /// Controller disconnected mid-hold: drop the pending cycle/use.
+    func gamepadReset() {
+        itemWork?.cancel(); itemWork = nil
+        itemLongPressed = false
+    }
+}
+
 struct ArenaView: View {
     @Binding var startRequest: ArenaStartRequest
     var onEnding: (() -> Void)?
@@ -113,6 +194,9 @@ struct ArenaView: View {
     @State private var appliedToken = 0
     @State private var scene = ArenaScene(size: CGSize(width: 480, height: 270))
     @StateObject private var controls = ArenaControlModel()
+    @StateObject private var pad = ArenaPadModel()   // v4.217: virtual-pad auto-hide + gamepad item timing
+    @ObservedObject private var gamepad = GamepadManager.shared
+    @State private var gamepadHandlerID: UUID?
     @State private var suppressItemUntil = Date.distantPast   // v4.206: long-press cycle must not also fire item use on release
     init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil, onGameOver: (() -> Void)? = nil) {
         _startRequest = startRequest
@@ -140,6 +224,38 @@ struct ArenaView: View {
         }
     }
 
+    /// v4.217: physical controller mapping mirrors the diamond —
+    /// A (bottom) jump, B (right) attack, X (left) item, Y (top) swap;
+    /// LB/RB cycle the selected item backward/forward; left stick and
+    /// dpad feed scene.controllerMove (OR-combined with the touch
+    /// joystick in ArenaScene.move). Buttons call the exact same scene
+    /// entry points as the touch buttons, so dialogue advance (B),
+    /// warp select (stick/dpad + B confirm), and thunder (B+A pressed
+    /// together, via the scene's 6-tick window) work unchanged.
+    private func installGamepadHandler() {
+        guard gamepadHandlerID == nil else { return }
+        let scene = scene
+        let pad = pad
+        gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
+            move: { scene.controllerMove = $0 },
+            buttonDown: { button in
+                switch button {
+                case .a: scene.jumpPressed()
+                case .b: scene.attackPressed()
+                case .x: pad.gamepadItemDown(scene: scene)
+                case .y: scene.swapPressed()
+                case .leftShoulder: scene.cycleItemPressed(backward: true)
+                case .rightShoulder: scene.cycleItemPressed()
+                case .menu: break
+                }
+            },
+            buttonUp: { button in
+                if button == .x { pad.gamepadItemUp(scene: scene) }
+            },
+            reset: { pad.gamepadReset() }
+        ))
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -158,8 +274,27 @@ struct ArenaView: View {
             SpriteView(scene: scene).ignoresSafeArea()
             controlsOverlay
         }
+        // v4.217: passive touch observation for pad auto-hide. The
+        // revealing touch only reveals: controls are not hit-testable
+        // while hidden, and the warp-marker tap is suppressed briefly.
+        .background(TouchActivityTracker(
+            onTouchBegan: {
+                if !pad.padVisible {
+                    scene.warpTapSuppressedUntil = Date().addingTimeInterval(0.35)
+                }
+                pad.touchBegan()
+            },
+            onTouchEnded: { pad.touchEnded() }
+        ))
         .statusBarHidden(true)
-        .onDisappear { Bgm.stop() }
+        .onDisappear {
+            Bgm.stop()
+            GamepadManager.shared.clearHandlers(gamepadHandlerID)
+            gamepadHandlerID = nil
+            pad.gamepadReset()
+            scene.controllerMove = .zero
+            scene.touchMove = .zero
+        }
         .onAppear {
             let model = controls
             scene.onControlState = { [weak model] in model?.state = $0 }
@@ -167,7 +302,19 @@ struct ArenaView: View {
             scene.syncBgm()
             scene.onEnding = { onEnding?() }
             scene.onGameOver = { onGameOver?() }
+            installGamepadHandler()
+            pad.setControllerConnected(gamepad.isConnected)
             if startRequest.token != appliedToken { applyStartRequest(startRequest) }
+        }
+        .onChange(of: gamepad.isConnected) { connected in
+            pad.setControllerConnected(connected)
+        }
+        .onChange(of: pad.padVisible) { visible in
+            // While hidden, block warp-marker taps outright; the touch
+            // that reveals the pad then only reveals (0.35 s guard).
+            scene.warpTapSuppressedUntil = visible
+                ? Date().addingTimeInterval(0.35)
+                : .distantFuture
         }
         .onChange(of: startRequest.token) { _ in
             if startRequest.token != appliedToken { applyStartRequest(startRequest) }
@@ -202,7 +349,7 @@ struct ArenaView: View {
             VStack {
                 Spacer()
                 HStack(alignment: .bottom, spacing: 10) {
-                    JoystickView(size: stick) { scene.move = $0 }   // v4.201: knob state lives in the child view (see below)
+                    JoystickView(size: stick) { scene.touchMove = $0 }   // v4.201: knob state lives in the child view; v4.217: touch vector is OR-combined with the gamepad's in ArenaScene.move
                     Spacer()
                     diamondCluster(diameter: btn)
                 }
@@ -212,6 +359,13 @@ struct ArenaView: View {
             }
         }
         .ignoresSafeArea()
+        // v4.217: fade out while a physical controller is connected and
+        // the screen is untouched (ArenaPadModel); HUD is scene-space
+        // and always stays. Not hit-testable while hidden, so the
+        // revealing touch cannot press a button or grab the joystick.
+        .opacity(pad.padVisible ? 1 : 0)
+        .animation(.easeInOut(duration: 0.3), value: pad.padVisible)
+        .allowsHitTesting(pad.padVisible)
     }
 
     /// v4.213: in-button label size scales with the button diameter

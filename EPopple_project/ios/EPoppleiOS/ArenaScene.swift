@@ -228,7 +228,23 @@ final class ArenaScene: SKScene {
     private let floorMin: CGFloat = 50, floorMax: CGFloat = 190
 
     // ---- public controls ----
-    var move = CGVector(dx: 0, dy: 0)
+    /// v4.217: touch joystick and physical gamepad feed separate vectors
+    /// and `move` is their clamped sum (OR semantics): releasing one
+    /// source never clears a direction the other is still holding, and
+    /// opposite directions cancel. All gameplay/dialogue/warp code keeps
+    /// reading the single combined `move` exactly as before.
+    var touchMove = CGVector(dx: 0, dy: 0)
+    var controllerMove = CGVector(dx: 0, dy: 0)
+    var move: CGVector {
+        var v = CGVector(dx: touchMove.dx + controllerMove.dx,
+                         dy: touchMove.dy + controllerMove.dy)
+        let magnitude = hypot(v.dx, v.dy)
+        if magnitude > 1 { v.dx /= magnitude; v.dy /= magnitude }
+        return v
+    }
+    /// v4.217: set by ArenaView when a touch merely reveals the hidden
+    /// virtual pad, so that same touch cannot also tap a warp marker.
+    var warpTapSuppressedUntil = Date.distantPast
     var level = "1" { didSet { if oldValue != level { rebuildPlayer() } } }
     var glove = false
     var showDebug = false { didSet { debugLayer.isHidden = !showDebug } }
@@ -1831,7 +1847,8 @@ final class ArenaScene: SKScene {
     /// Tap a marker to select it; tap the selected marker again to confirm (iOS addition —
     /// DOS has no pointer; the joystick + ATTACK path is the faithful one).
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard warpSelectActive, warpT == 0, let map = warpMapNode, let t = touches.first, let view = self.view else { return }
+        guard warpSelectActive, warpT == 0, Date() >= warpTapSuppressedUntil,
+              let map = warpMapNode, let t = touches.first, let view = self.view else { return }
         let p = map.convert(convertPoint(fromView: t.location(in: view)), from: self)
         var best: (num: Int, d: CGFloat)?
         for d in Self.warpDests where warpActive.contains(d.num) {
@@ -5833,9 +5850,11 @@ final class ArenaScene: SKScene {
         }
         publishControlState(force: true)
     }
-    func cycleItemPressed() {
+    /// v4.217: `backward` is the gamepad LB shoulder (RB / touch
+    /// long-press cycle forward as before).
+    func cycleItemPressed(backward: Bool = false) {
         guard !dialogActive, !warpSelectActive, gameOverPhase == 0 else { return }
-        selectedItem = (selectedItem + 1) % 4
+        selectedItem = (selectedItem + (backward ? 3 : 1)) % 4
         Sfx.playSound(36)   // ITEMCHAN
         publishControlState(force: true)
         GameLog.log("ITEM select=\(selectedItem) bombs=\(bombs) mines=\(mines) rockets=\(rockets) cards=\(cards)")

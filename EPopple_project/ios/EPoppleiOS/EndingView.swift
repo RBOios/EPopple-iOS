@@ -25,6 +25,7 @@ struct EndingView: View {
     @State private var stillIndex = -1
     @State private var stillOpacity = 0.0
     @State private var finished = false
+    @State private var gamepadHandlerID: UUID?   // v4.217: A/B/Menu skips, like tap
 
     var body: some View {
         ZStack {
@@ -53,8 +54,19 @@ struct EndingView: View {
         .onAppear {
             GameLog.log("ENDING start (da6 20 frames + 12 stills, track 17)")
             Bgm.play(17)
+            if gamepadHandlerID == nil {
+                gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
+                buttonDown: { [self] button in
+                    if button == .a || button == .b || button == .menu { finish(skipped: true) }
+                    }
+                ))
+            }
         }
-        .onDisappear { Bgm.stop() }
+        .onDisappear {
+            Bgm.stop()
+            GamepadManager.shared.clearHandlers(gamepadHandlerID)
+            gamepadHandlerID = nil
+        }
         .task {
             for i in TitleArt.endingFrames.indices {
                 if Task.isCancelled { return }
