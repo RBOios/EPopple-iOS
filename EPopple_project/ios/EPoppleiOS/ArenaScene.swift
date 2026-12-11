@@ -121,7 +121,7 @@ final class ArenaScene: SKScene {
         }
     } }
 
-    private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int) }  // item(0 bomb | 1 mine, tick)
+    private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int), slip(Int), thunder(Int) }  // item(0 bomb | 1 mine, tick); slip/thunder = v4.199 exe states 0x13/0x32
     private struct HitboxFile: Codable {
         struct Box: Codable { let halfW: Int; let h: Int; let depth: Int? }
         let body: [String: Box]
@@ -159,6 +159,15 @@ final class ArenaScene: SKScene {
         var mHold = 0          // Motor hit-reaction hold/shake counter (exe +0x6e): while > 0 the reaction frame is frozen and the sprite shakes
         var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
         var mB7 = 10           // Motor heavy-hit damage threshold (exe +0xb7): 10 normal, 11 MAP004 variant
+        var react = 0          // v4.199: general hit-reaction exe state (0 = none); overlay separate from bs (multiAttack/simpleAttack/Piano/HQ meanings)
+        var reactT = 0         // v4.199: reaction counter (exe +0x43); frozen while mHold > 0
+        var reactDur = 0       // v4.199: reaction duration in counter ticks
+        var reactBase = 0      // v4.199: reaction frame base (frame = base + (t/div) % mod, mod 0 = no wrap)
+        var reactDiv = 1
+        var reactMod = 0
+        var reactUnhitFrom = -1 // v4.199: counter tick from which the reaction is unhittable (exe +0x35 = 0/4); -1 = hittable throughout
+        var reactAir = false   // v4.199: airborne reaction (exe +0x40 = 1): frame-record z bounce, canFall only at the end
+        var reactRoll: CGFloat = 0 // v4.199: WalkBomb bounce roll velocity (state 9)
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
         var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002); v4.169: 2 = guard Snow
         var patrolLo: CGFloat = 0, patrolHi: CGFloat = 0   // v4.170: Trans1 +0xab/+0xaf player-y activation band (map-y); 0/0 = none
@@ -583,7 +592,7 @@ final class ArenaScene: SKScene {
     }
     private static let fallKinds: Set<String> = ["Stander1", "Tracer1", "Trans1", "Chip1", "Chip2", "Disc1", "Condens", "Nut1", "Bolt1", "SummonBolt", "Roach", "Monitor", "Snow", "WalkBomb", "Mouse", "Enter", "Key2"]
     private func maybeStartGenericFall(_ i: Int) {
-        guard Self.fallKinds.contains(enemies[i].kind), enemies[i].state.hp > 0, enemies[i].lift == 0, enemyCanFall(i) else { return }
+        guard Self.fallKinds.contains(enemies[i].kind), enemies[i].state.hp > 0, enemies[i].lift == 0, !enemies[i].reactAir, enemyCanFall(i) else { return }   // v4.199: airborne reactions fall at their end instead
         startEnemyFall(i, ret: 0, vx: 0)
     }
     // v4.182: Boss1 fall state 0x0b (handler file 0xA65DE) uses the MovZEnemyFALL
@@ -626,6 +635,7 @@ final class ArenaScene: SKScene {
                 else { boss1Idle(i) }
             }
             else if enemies[i].kind == "Motor" { enemies[i].bs = ret == 0 ? 0 : ret; if ret == 0 { enemies[i].fr = nil } }
+            else if enemies[i].react != 0 { /* v4.199: landing resumes the hit reaction (exe return state) */ }
             else { enemies[i].bs = 0; enemies[i].fr = nil }
             GameLog.log("FALL land \(enemies[i].kind) ret=\(ret) ground=\(Int(g))")
             return
@@ -1715,7 +1725,7 @@ final class ArenaScene: SKScene {
             r.t += 1; r.x += r.dir * 6
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
             var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
-            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && enemies[$0].fallT < 0 && !Self.motorUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
+            if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && enemies[$0].fallT < 0 && !Self.motorUnhittable(enemies[$0]) && !Self.reactUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
                 let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
@@ -1729,8 +1739,10 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: r.dir < 0) }
                 if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
                 if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
-            if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
-                if motorSnd == nil && bossSnd == nil { enemies[i].stun = 14 } else if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd!) }
+                // v4.199: general hit reaction (also removes a stray duplicated Megatron line shipped in v4.198 that referenced undefined `type` here)
+                var reactSnd: Int? = nil
+                if motorSnd == nil && bossSnd == nil && st.hp > 0 { reactSnd = enemyHitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
+                if motorSnd == nil && bossSnd == nil && reactSnd == nil { enemies[i].stun = 14 } else if let bs = bossSnd { Sfx.playSound(bs) } else if let rs = reactSnd { Sfx.playSound(rs) } else { Sfx.play(motorSnd!) }
                 if st.hp > 0 { maybeStartGenericFall(i) }   // v4.181
                 enemies[i].node.flash()
                 if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
@@ -5176,6 +5188,9 @@ final class ArenaScene: SKScene {
         if hqEventActive { advanceHQEvent(); return }   // v4.153: ATTACK = the exe's Enter/P1AT advance key (checkKey(0x1c), file 0xB3D66)
         if dialogActive { advanceDialog(); return }
         if locked { return }
+        // v4.199: both buttons together = thunder attack (exe DS:0x6d50/0x6d51)
+        if tickNow - lastJumpTick <= 6, tryThunder() { lastAttackTick = tickNow; return }
+        lastAttackTick = tickNow
         let combo = chr?.attacks.count ?? 0
         switch pstate {
         case .idle: if jumpT < 0, fallT < 0 { startAttack(0) }
@@ -5198,8 +5213,92 @@ final class ArenaScene: SKScene {
 
     func jumpPressed() {
         if dialogActive || bossWalk || locked { return }
+        // v4.199: both buttons together = thunder attack (exe DS:0x6d50/0x6d51)
+        if tickNow - lastAttackTick <= 6, tryThunder() { lastJumpTick = tickNow; return }
+        lastJumpTick = tickNow
         if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; jumpRun = hypot(move.dx, move.dy) > 0.5; jumpKind = jumpRun ? (runT >= 17 ? 2 : 1) : 0; jumpLen = [32, 31, 39][jumpKind]; jumpDirX = player.facingLeft ? -1 : 1; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.playSound(character == "FAN" ? (jumpRun ? 3 : 2) : (jumpRun ? 1 : 0)) }   // exe takeoff sound is played by the current action: A_Stand/A_Walk -> 0 JUMPS1 (CPU) / 2 JUMPS2 (FAN), A_Run/A_RunFast -> 1 JUMPR1 / 3 JUMPR2; the port has no walk/run speed distinction at takeoff, so jumpRun stands in for "run"
     }
+    /// v4.199: player thunder attack (exe state 0x32, A_ThunderAttack file 0x8ACC0
+    /// CPU / 0x95610 FAN). Reachability: A_Stand/A_Walk/A_Attack1 etc. enter state
+    /// 0x32 when both button bytes DS:0x6d50 and DS:0x6d51 are in {1,3} (e.g.
+    /// A_Attack1 file 0x8AEBA, A_Stand file 0x8CAE5) — both buttons together. The
+    /// +0x36 < 6 gate at entry compares max HP (ctor 56 at Lv1) and never fires.
+    /// Effect: frame 2238+t (CPU) / 2225+t (FAN), scanThunderAttack (file 0x86A20)
+    /// at t 0 (CPU) / t 5 (FAN) hits every enemy in the body box (|dx| < +0x160
+    /// half-width, |dy| < +0x15f depth, |z| < 60, not +0x35 & 4) through
+    /// setThunderAttacked (Realactor file 0x89920: HP -= field 0x16f damage,
+    /// pending state 0x4b, +0x35 = 0), player HP -= 5, sound 13/14
+    /// (THUNDER1/THUNDER2), palette flash (not ported), 42 ticks, then tired by
+    /// heat tier (+0x96: >102/96/80 -> 86/64/42, else 20; state 0x3b). Port input:
+    /// ATTACK and JUMP pressed within 6 ticks of each other while idle/attacking.
+    private var tickNow = 0
+    private var lastAttackTick = -100, lastJumpTick = -100
+    private func tryThunder() -> Bool {
+        guard !dialogActive, !locked, jumpT < 0, fallT < 0 else { return false }
+        switch pstate { case .idle, .attack: break; default: return false }
+        pstate = .thunder(0)
+        GameLog.log("THUNDER start char=\(character) level=\(level)")
+        return true
+    }
+    private func stepThunder(_ t: Int) {
+        let scanT = character == "FAN" ? 5 : 0
+        if t == scanT {
+            let dmg = Combat.damageTable["Player\(character)Level\(level)"]?["0x16f"] ?? 2
+            Sfx.playSound(character == "FAN" ? 14 : 13)
+            pHP -= 5
+            if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=thunder"); return }
+            for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.reactUnhittable(enemies[i]) {
+                let b = box(enemies[i].kind)
+                guard abs(enemies[i].x - px) < CGFloat(b.hw + 24), abs(enemies[i].y - py) < CGFloat(b.depth + 16), enemies[i].lift < 60 else { continue }
+                var st = enemies[i].state
+                _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4f, rng: &rng)
+                enemies[i].state = st
+                enemies[i].node.flash()
+                if st.hp > 0 {
+                    // setThunderAttacked pending state 0x4b: shake in place, unhittable.
+                    if Self.reactSpecs[enemies[i].kind] != nil || enemies[i].kind == "Mouse" || enemies[i].kind == "Condens" || enemies[i].kind == "WalkBomb" {
+                        enemies[i].react = 0x4b; enemies[i].reactT = 0; enemies[i].reactDur = 30
+                        enemies[i].reactBase = enemies[i].fr ?? cfg?.enemies[enemies[i].kind]?.walkBase ?? 0
+                        enemies[i].reactDiv = 1; enemies[i].reactMod = 0
+                        enemies[i].reactUnhitFrom = 0; enemies[i].reactAir = false; enemies[i].reactRoll = 0
+                        enemies[i].stun = 0; enemies[i].mHold = 12; enemies[i].m7a = 2
+                        if enemies[i].bs >= 10 || enemies[i].bs == 1 { enemies[i].bs = 0; enemies[i].bt = 0 }
+                    } else if enemies[i].kind == "Motor" {
+                        _ = motorHitReaction(i, attackType: 0x4c, dmg: dmg)
+                    } else {
+                        enemies[i].stun = 10
+                    }
+                }
+                if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
+            }
+        }
+        if t >= 41 {
+            pstate = .tired(heat > 102 ? 86 : (heat > 96 ? 64 : (heat > 80 ? 42 : 20)), 0)
+            invuln = max(invuln, 20)   // +0x128 = 0x32 cooldown byte at exit (file 0x8AE12), approximated
+        } else {
+            pstate = .thunder(t + 1)
+        }
+    }
+
+    /// v4.199: player slip (exe state 0x13, A_Slip file 0x951C0 CPU / 0x9F540 FAN).
+    /// Reachability: Banana::scanAttack (file 0xFE770) calls the player's
+    /// setBodyAttacked (Realactor file 0x898D0: pending = bl, HP -= dmg) with
+    /// bl = 0x13, dmg = 4 on body contact at equal z — so touching a Banana slips
+    /// the player instead of a plain hurt. Frames 1127+t (CPU) / 1117+t (FAN),
+    /// +0x35 = 4 (unhittable), z from the frame record, landing quake at counter
+    /// > 10 (EffectQuake 1, counter reset to 20), stand again at counter > 0x9e.
+    /// Port: slide in the facing direction decaying over ~159 ticks.
+    private func startSlip() {
+        if godTimer > 0 { return }
+        pHP -= 4; invuln = 40
+        player.flash()
+        Sfx.playSound(62)   // BANANA
+        if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=slip"); return }
+        jumpT = -1; fallT = -1; pz = 0
+        pstate = .slip(0)
+        GameLog.log("SLIP start pos=(\\(Int(px)),\\(Int(py)))")
+    }
+
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
     func rocketPressed() { startUse(2) }
@@ -5214,7 +5313,7 @@ final class ArenaScene: SKScene {
     private func blast(x: CGFloat, y: CGFloat, kind: Int) -> Bool {
         let (dmg, rx, ry, type): (Int, CGFloat, CGFloat, Int) = kind == 0 ? (16, 40, 20, 0x4c) : (12, 20, 10, 0x4d)
         var any = false
-        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) {
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.motorUnhittable(enemies[i]) && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) {
             guard abs(enemies[i].x - x) < rx, abs(enemies[i].y - y) < ry else { continue }
             any = true
             var st = enemies[i].state
@@ -5228,12 +5327,15 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "Boss1" && st.hp > 0 { bossSnd = boss1HitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
-                if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: 0x4e, dmg: dmg, attackerFacingLeft: r.dir < 0) }
             if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
-            if motorSnd == nil && bossSnd == nil { enemies[i].stun = 10 }
+            // v4.199: general hit reaction (also removes a stray duplicated Megatron line shipped in v4.198 that referenced undefined `r` here)
+            var reactSnd: Int? = nil
+            if motorSnd == nil && bossSnd == nil && st.hp > 0 { reactSnd = enemyHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if motorSnd == nil && bossSnd == nil && reactSnd == nil { enemies[i].stun = 10 }
             if st.hp > 0 { maybeStartGenericFall(i) }   // v4.181
             if let s = motorSnd { Sfx.play(s) }
             if let bs = bossSnd { Sfx.playSound(bs) }
+            if let rs = reactSnd { Sfx.playSound(rs) }   // v4.199
             // HighQuality setAttacked (0x2ADC0) + tail: bomb/mine damage (attack types 0x4C/0x4D) also sends a surviving
             // HQ to the shield state 0x19 (95 ticks). No player stagger here: the exe's forced-stagger branch covers the
             // melee setAttacked path (see applyPlayerHits), not the 0x4B..0x4E branch.
@@ -6075,6 +6177,7 @@ final class ArenaScene: SKScene {
     }
 
     private func stepPlayer() {
+        tickNow += 1   // v4.199: button-combo clock for thunder
         if invuln > 0 { invuln -= 1 }
         if godTimer > 0 { godTimer -= 1 }
         if freezeTimer > 0 { freezeTimer -= 1 }
@@ -6086,6 +6189,15 @@ final class ArenaScene: SKScene {
         case .dead: return
         case .hurt(let t):
             pstate = t >= 19 ? .idle : .hurt(t + 1)
+        case .thunder(let t):   // v4.199
+            stepThunder(t)
+        case .slip(let t):   // v4.199: A_Slip, ~159 ticks, decaying slide, landing quake
+            if t == 11 { startQuake(1) }
+            let dir: CGFloat = player.facingLeft ? -1 : 1
+            let vx = max(0, 3 - CGFloat(t) / 40)
+            let nx = px + dir * vx
+            if !inStage || walkable(nx, py) { px = nx }
+            pstate = t >= 158 ? .idle : .slip(t + 1)
         case .item(let k, let t):
             guard let a = Self.useAnim[character]?[k] else { pstate = .idle; break }
             if t == a.release && k == 2 {            // A_RocketPunch phase 30: spawn the flying fist (ctor 0x52780) 25 px in front
@@ -6468,7 +6580,7 @@ final class ArenaScene: SKScene {
         hitExtraCondensers(hx: hx, hy: hy, dmg: dmg)   // v4.198: remaining ExpCondensers
         if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy) }   // v4.161: Snow_Punch setAttacked
         // v4.191: HQ event pose states 0x0A..0x0F are +0x35 = 4 / unhittable in the exe, like runaway 0x22.
-        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id) {
             let e = enemies[i]
             let b = box(e.kind)
             // glove width allowance (+12) and depth slack (+8) are guesses; the engine adds its own +4 shift
@@ -6493,7 +6605,11 @@ final class ArenaScene: SKScene {
             if e.kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }   // v4.171: also on the killing hit (death state)
             if e.kind == "Cooler" { bossSnd = coolerHitReaction(i) }   // v4.172
             if e.kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }   // v4.173
-            if motorSnd == nil && bossSnd == nil {
+            // v4.199: general hit reaction replaces the generic stun/knockback and
+            // the guessed damage-tier sound for kinds with a ported setAttacked.
+            var reactSnd: Int? = nil
+            if motorSnd == nil && bossSnd == nil && st.hp > 0 { reactSnd = enemyHitReaction(i, attackType: mv.attackType, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if motorSnd == nil && bossSnd == nil && reactSnd == nil {
                 enemies[i].stun = 10
                 enemies[i].kbVX = player.facingLeft ? -0.6 : 0.6   // v4.181: slide 6 px over the stun, canFall checked per tick
             }
@@ -6504,7 +6620,7 @@ final class ArenaScene: SKScene {
                 hurtPlayer(0)
             }
             e.node.flash()
-            if st.hp > 0 || e.kind == "MotorBoss" || e.kind == "Cooler" || e.kind == "Megatron" { if let bs = bossSnd { Sfx.playSound(bs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // exe: enemy setAttacked picks {4,5,6} by damage; the 5/6 boundary is dmg 15 (Mouse.setAttacked); the 4/5 boundary (8 here) is still a guess
+            if st.hp > 0 || e.kind == "MotorBoss" || e.kind == "Cooler" || e.kind == "Megatron" { if let bs = bossSnd { Sfx.playSound(bs) } else if let rs = reactSnd { Sfx.playSound(rs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }   // v4.199: reactSnd is the exe setAttacked sound; the fallback tier guess remains for kinds without a ported reaction
             if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
         }
     }
@@ -6866,6 +6982,7 @@ final class ArenaScene: SKScene {
                 continue
             }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
+            if enemies[i].react != 0 { stepEnemyReaction(i); continue }   // v4.199: hit reaction overlay interrupts attacks/AI
             if enemies[i].kind == "MotorBoss" { stepMotorBoss(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Megatron" { stepMegatron(i, dx: dx, dy: dy); continue }   // v4.173
             if enemies[i].kind == "Ocking2" {
@@ -6920,9 +7037,13 @@ final class ArenaScene: SKScene {
                 enemies[i].dead = true; enemies[i].dying = 33; enemies[i].anim = 0; enemies[i].fr = 42
             } else if enemies[i].cooldown == 0 && invuln == 0 && godTimer == 0 && !playerDead {
                 enemies[i].cooldown = 45
-                let k = cfg?.enemies[enemies[i].kind]
-                let dmg = k.map { enemies[i].strong ? $0.contact[max(0, min(1, $0.contact.count - 1))] : ($0.contact.first ?? 3) } ?? 3
-                hurtPlayer(dmg)
+                if enemies[i].kind == "Banana" {
+                    startSlip()   // v4.199: Banana::scanAttack (file 0xFE770) -> setBodyAttacked state 0x13, dmg 4
+                } else {
+                    let k = cfg?.enemies[enemies[i].kind]
+                    let dmg = k.map { enemies[i].strong ? $0.contact[max(0, min(1, $0.contact.count - 1))] : ($0.contact.first ?? 3) } ?? 3
+                    hurtPlayer(dmg)
+                }
             }
             enemies[i].node.facingLeft = dx < 0
         }
@@ -6935,7 +7056,7 @@ final class ArenaScene: SKScene {
             // v4.146: Motor hit-reaction shake (Motor::show, file 0xD9380): while the hold counter [0x6e] runs, the sprite
             // is drawn offset by +/-[0x7a] px, alternating with the counter's parity and the facing. Render-only: e.x is untouched.
             var nx = e.x
-            if (e.kind == "Motor" || e.kind == "MotorBoss") && e.mHold > 0 {   // v4.171: MotorBoss::show (file 0xE7490) shakes on +0x6e too
+            if (e.kind == "Motor" || e.kind == "MotorBoss" || e.react != 0) && e.mHold > 0 {   // v4.171: MotorBoss::show (file 0xE7490) shakes on +0x6e too; v4.199: general reactions shake the same way
                 nx += ((e.mHold & 1) == 1) == e.node.facingLeft ? CGFloat(e.m7a) : -CGFloat(e.m7a)
             }
             if e.kind == "Cooler" {   // v4.175: CoolerShow top-left (x-17, top), PSP sprite index in fr
@@ -7120,6 +7241,224 @@ final class ArenaScene: SKScene {
         if e.bs == 7 { return true }
         if e.bs == 6, let f = e.fr, f >= 432 { return true }
         return false
+    }
+
+    // v4.199: general enemy hit reactions (exe setAttacked dispatch + process reaction
+    // states), following the v4.146 Motor pattern. Evidence (file = symbols.json addr
+    // + 0x36600): setAttacked Stander1 0x427F0, Tracer1 0x467E0, Disc1 0x503F0,
+    // Nut1 0xCF360, Bolt1 0xD2790, SummonBolt 0xD5820, Piano 0x105990, Snow 0x1167E0,
+    // Enter 0x1313A0, Trans1 0x49730, Roach 0x100710, Monitor 0x108820, Mouse
+    // 0x11BC90, Condens 0xC7890, WalkBomb 0x118B80. Common shape: melee 0x32 / rocket
+    // 0x4e -> light state (front/back by bl == facing byte +0x14), jump/run 0x28-0x2b
+    // -> damage tiers, bomb/mine 0x4c/0x4d -> kind-specific state; hold +0x6e freezes
+    // the reaction counter while the sprite shakes by +0x7a. Odd states (0x33/0x35/
+    // 0x37) flip facing and fall into the even state, so the port flips at entry.
+    // Frame bases/divisors below are the handler expressions (e.g. Stander1 0x34
+    // handler file 0x41D87 frame 950+counter, +0x35 = 0, airborne; 0x36 file 0x40654
+    // frame 163+counter; 0x4a file 0x40F5D frame 650+counter; light front is the word
+    // table DS:0x1570, approximated by 75+counter/2). Durations are the handler exit /
+    // landing counter thresholds where decoded, else the frame-sequence length.
+    // Knockback uses the frame-record impulse (lunge, e[2]) on each new frame and the
+    // z bounce (e[3]) for airborne tiers, like Motor; the exe DS velocity tables
+    // (e.g. Stander1 medium DS:0x1AB4/0x1ADC) are not reproduced per kind.
+    private struct ReactSpec {
+        let t1: Int, t2: Int                 // jump/run damage tier thresholds
+        let light: (Int, Int, Int)           // frame base, div, duration
+        let back: (Int, Int, Int)?           // back-hit light variant, if distinct
+        let med: (Int, Int, Int)
+        let heavy: (Int, Int, Int)
+        let bomb: (Int, Int, Int)
+        let medUnhit: Bool, heavyUnhit: Bool, bombUnhit: Bool
+        let sndLight: Int, sndMed: Int, sndHeavy: Int, sndBomb: Int
+        let holdLight: Int, holdMed: Int, holdHeavy: Int, holdBomb: Int
+    }
+    private static let reactSpecs: [String: ReactSpec] = [
+        // Stander1/Tracer1 share REGISTX reaction frames; thresholds differ (Stander1
+        // 2/4, strong +0x89 6/10 handled at entry; Tracer1 3/5).
+        "Stander1": ReactSpec(t1: 2, t2: 4, light: (75, 2, 29), back: (105, 1, 58), med: (950, 1, 20), heavy: (163, 1, 28), bomb: (650, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: true, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        "Tracer1": ReactSpec(t1: 3, t2: 5, light: (75, 2, 29), back: (105, 1, 58), med: (950, 1, 20), heavy: (163, 1, 28), bomb: (650, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: true, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        "Disc1": ReactSpec(t1: 2, t2: 4, light: (504, 2, 30), back: (1290, 1, 30), med: (854, 1, 20), heavy: (1073, 1, 28), bomb: (1200, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: true, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 10, holdBomb: 0),
+        "Nut1": ReactSpec(t1: 7, t2: 10, light: (770, 2, 20), back: nil, med: (780, 1, 20), heavy: (960, 1, 28), bomb: (1190, 1, 24), medUnhit: false, heavyUnhit: true, bombUnhit: false, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        "Bolt1": ReactSpec(t1: 5, t2: 9, light: (380, 1, 30), back: nil, med: (410, 1, 30), heavy: (480, 1, 30), bomb: (1320, 1, 24), medUnhit: false, heavyUnhit: false, bombUnhit: false, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        "SummonBolt": ReactSpec(t1: 5, t2: 9, light: (380, 1, 30), back: nil, med: (410, 1, 30), heavy: (480, 1, 30), bomb: (1320, 1, 24), medUnhit: false, heavyUnhit: false, bombUnhit: false, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        // Piano sounds are 0x49/0x4a (PIANO1/PIANO2), thresholds 11/18.
+        "Piano": ReactSpec(t1: 11, t2: 18, light: (601, 1, 13), back: nil, med: (614, 1, 20), heavy: (646, 1, 28), bomb: (1215, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: false, sndLight: 73, sndMed: 73, sndHeavy: 74, sndBomb: 73, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        // Snow heavy frame is 991 + counter % 27 (handler file 0x114AC6).
+        "Snow": ReactSpec(t1: 10, t2: 13, light: (859, 1, 21), back: nil, med: (880, 1, 20), heavy: (991, 1, 28), bomb: (1385, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: false, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        "Enter": ReactSpec(t1: 11, t2: 18, light: (463, 1, 19), back: nil, med: (482, 1, 20), heavy: (552, 1, 28), bomb: (920, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: false, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 0),
+        // Trans1 light/medium frames are byte tables (ActEnemyATTACKED1 112..123,
+        // ATTACKED3LV1 126..132), approximated by base + t/2; bomb -> heavy state.
+        // Thresholds are ctor variant fields +0x83/+0x87 (3/5, 7/10, 4/7), picked by
+        // pre-hit HP at entry (the port stores no variant).
+        "Trans1": ReactSpec(t1: 4, t2: 7, light: (112, 2, 22), back: nil, med: (126, 2, 41), heavy: (398, 1, 20), bomb: (398, 1, 20), medUnhit: false, heavyUnhit: true, bombUnhit: true, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 8, holdBomb: 8),
+        // Roach: single threshold 7, all sounds 0x53 (ROAHIT); bomb -> medium state,
+        // rocket -> state 0x0a/0x0b frame 282+counter (setAttacked file 0x10077E).
+        "Roach": ReactSpec(t1: 7, t2: 7, light: (838, 1, 16), back: (282, 1, 16), med: (291, 1, 24), heavy: (291, 1, 24), bomb: (291, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: true, sndLight: 83, sndMed: 83, sndHeavy: 83, sndBomb: 83, holdLight: 4, holdMed: 10, holdHeavy: 10, holdBomb: 8),
+        // Monitor: single threshold 10; bomb -> medium state. Melee refunds dmg/2 HP
+        // in setAttacked (file 0x108862), applied at entry below.
+        "Monitor": ReactSpec(t1: 10, t2: 10, light: (574, 1, 17), back: nil, med: (591, 1, 24), heavy: (591, 1, 24), bomb: (591, 1, 24), medUnhit: true, heavyUnhit: true, bombUnhit: true, sndLight: 4, sndMed: 6, sndHeavy: 6, sndBomb: 4, holdLight: 4, holdMed: 12, holdHeavy: 12, holdBomb: 8),
+    ]
+
+    /// v4.199: whether a general enemy in a hit reaction currently cannot be hit
+    /// (exe +0x35 = 0/4 in the reaction handler).
+    private static func reactUnhittable(_ e: Enemy) -> Bool {
+        e.react != 0 && e.reactUnhitFrom >= 0 && e.reactT >= e.reactUnhitFrom
+    }
+
+    /// v4.199: enter a general hit reaction for a surviving hit; returns the exe hit
+    /// sound id, or nil when the kind/attack type has no ported reaction (caller keeps
+    /// the generic stun). Mouse/Condens/WalkBomb have Motor-like own state sets.
+    private func enemyHitReaction(_ i: Int, attackType: Int, dmg: Int, attackerFacingLeft: Bool) -> Int? {
+        let kind = enemies[i].kind
+        let backHit = enemies[i].node.facingLeft == (px > enemies[i].x)
+        func enter(state: Int, base: Int, div: Int, mod: Int, dur: Int, hold: Int, shake: Int, unhitFrom: Int, air: Bool, snd: Int) -> Int {
+            enemies[i].react = state; enemies[i].reactT = 0; enemies[i].reactDur = dur
+            enemies[i].reactBase = base; enemies[i].reactDiv = div; enemies[i].reactMod = mod
+            enemies[i].reactUnhitFrom = unhitFrom; enemies[i].reactAir = air; enemies[i].reactRoll = 0
+            enemies[i].stun = 0; enemies[i].kbVX = 0; enemies[i].lift = 0
+            enemies[i].mHold = hold; enemies[i].m7a = shake
+            if enemies[i].bs >= 10 || enemies[i].bs == 1 { enemies[i].bs = 0; enemies[i].bt = 0 }   // interrupt the current attack
+            enemies[i].fr = base
+            reactImpulse(i)
+            return snd
+        }
+        switch kind {
+        case "Mouse":
+            // setAttacked file 0x11BC90; handlers file 0x11A450 (5), 0x11A8CC (0x11),
+            // 0x11A5A8 (6, unhittable once +0xb2 sets — approximated from t 32),
+            // 0x11A6EA (7, unhittable, z bounce).
+            switch attackType {
+            case 0x32, 0x4e:
+                return backHit ? enter(state: 0x11, base: 1170, div: 2, mod: 16, dur: 32, hold: attackType == 0x32 ? 4 : 0, shake: 1, unhitFrom: -1, air: false, snd: 4)
+                               : enter(state: 5, base: 731, div: 2, mod: 9, dur: 18, hold: attackType == 0x32 ? 4 : 0, shake: 1, unhitFrom: -1, air: false, snd: 4)
+            case 0x4c, 0x4d:
+                enemies[i].node.facingLeft = px < enemies[i].x
+                return enter(state: 6, base: 750, div: 2, mod: 32, dur: 64, hold: 8, shake: 2, unhitFrom: 32, air: false, snd: 4)
+            case 0x28...0x2b:
+                if dmg < 10 {
+                    return backHit ? enter(state: 0x11, base: 1170, div: 2, mod: 16, dur: 32, hold: 4, shake: 1, unhitFrom: -1, air: false, snd: 4)
+                                   : enter(state: 5, base: 731, div: 2, mod: 9, dur: 18, hold: 4, shake: 1, unhitFrom: -1, air: false, snd: 4)
+                }
+                enemies[i].node.facingLeft = px < enemies[i].x
+                if dmg < 15 { return enter(state: 6, base: 750, div: 2, mod: 32, dur: 64, hold: 8, shake: 2, unhitFrom: 32, air: false, snd: 5) }
+                return enter(state: 7, base: 791, div: 2, mod: 85, dur: 170, hold: 8, shake: 2, unhitFrom: 0, air: true, snd: 6)
+            default: return nil
+            }
+        case "Condens":
+            // setAttacked file 0xC7890; handlers file 0xC6099 (4), 0xC7220 (5),
+            // 0xC6505 (6, unhittable, z bounce). All turn to face the player.
+            enemies[i].node.facingLeft = px < enemies[i].x
+            switch attackType {
+            case 0x32, 0x4e:
+                return enter(state: 4, base: 170, div: 2, mod: 25, dur: 50, hold: 4, shake: 1, unhitFrom: -1, air: false, snd: 4)
+            case 0x4c, 0x4d:
+                return enter(state: 5, base: 196, div: 1, mod: 99, dur: 99, hold: 8, shake: 2, unhitFrom: 20, air: false, snd: 4)
+            case 0x28...0x2b:
+                if dmg < 3 { return enter(state: 4, base: 170, div: 2, mod: 25, dur: 50, hold: 4, shake: 1, unhitFrom: -1, air: false, snd: 4) }
+                if dmg < 4 { return enter(state: 5, base: 196, div: 1, mod: 99, dur: 99, hold: 8, shake: 2, unhitFrom: 20, air: false, snd: 5) }
+                return enter(state: 6, base: 296, div: 1, mod: 84, dur: 84, hold: 8, shake: 2, unhitFrom: 0, air: true, snd: 6)
+            default: return nil
+            }
+        case "WalkBomb":
+            // setAttacked file 0x118B80: no HP subtraction in the exe and the bounce
+            // states 9/10 belong to the fully grown form (+0xa0 = 0x28f), which the
+            // port does not model (no growth). Port deviation: HP damage stays, and
+            // the port WalkBomb is treated as the grown form — jump/run types or
+            // dmg > 6 bounce it away (state 9, handler file 0x11859F, frame
+            // 802+counter%12, +0x35 = 4), other hits shake it in place (state 10,
+            // handler file 0x118731). Sound 6, face the player.
+            enemies[i].node.facingLeft = px < enemies[i].x
+            if (0x28...0x2b).contains(attackType) || dmg > 6 {
+                let snd = enter(state: 9, base: 802, div: 1, mod: 12, dur: 90, hold: 0, shake: 0, unhitFrom: 0, air: false, snd: 6)
+                enemies[i].reactRoll = px < enemies[i].x ? 3 : -3   // roll away from the player
+                return snd
+            }
+            return enter(state: 10, base: 802, div: 1, mod: 12, dur: 30, hold: 4, shake: 2, unhitFrom: 0, air: false, snd: 6)
+        default:
+            break
+        }
+        guard let spec = Self.reactSpecs[kind] else { return nil }
+        var t1 = spec.t1, t2 = spec.t2
+        if kind == "Stander1" && enemies[i].strong { t1 = 6; t2 = 10 }
+        if kind == "Trans1" {
+            let preHP = enemies[i].state.hp + dmg
+            if preHP >= 80 { t1 = 7; t2 = 10 } else if preHP <= 45 { t1 = 3; t2 = 5 }
+        }
+        func tier(_ s: Int, _ f: (Int, Int, Int), hold: Int, shake: Int, unhit: Bool, air: Bool, snd: Int) -> Int {
+            enter(state: s, base: f.0, div: f.1, mod: kind == "Snow" && s == 0x36 ? 27 : 0, dur: f.2, hold: hold, shake: shake, unhitFrom: unhit ? 0 : -1, air: air, snd: snd)
+        }
+        switch attackType {
+        case 0x32, 0x4e:
+            if kind == "Monitor" && attackType == 0x32 { enemies[i].state.hp += dmg / 2 }   // setAttacked file 0x108862: net melee damage is dmg/2
+            if kind == "Roach" && attackType == 0x4e {
+                if backHit { enemies[i].node.facingLeft.toggle() }
+                return tier(0x0a, spec.back ?? spec.light, hold: 0, shake: 1, unhit: false, air: false, snd: spec.sndLight)
+            }
+            if backHit, let b = spec.back { return tier(0x33, b, hold: spec.holdLight, shake: 1, unhit: false, air: false, snd: spec.sndLight) }
+            if backHit { enemies[i].node.facingLeft.toggle() }   // odd state flips facing into the even state
+            return tier(0x32, spec.light, hold: spec.holdLight, shake: 1, unhit: false, air: false, snd: spec.sndLight)
+        case 0x4c, 0x4d:
+            if backHit { enemies[i].node.facingLeft.toggle() }
+            return tier(0x4a, spec.bomb, hold: spec.holdBomb, shake: 2, unhit: spec.bombUnhit, air: true, snd: spec.sndBomb)
+        case 0x28...0x2b:
+            if backHit { enemies[i].node.facingLeft.toggle() }
+            if dmg < t1 {
+                // Airborne light tier becomes medium in the exe (e.g. Stander1 file
+                // 0x4293B: +0x40 == 1 -> 0x34/0x35); the port enemy is grounded here.
+                return tier(0x32, spec.light, hold: 0, shake: 1, unhit: false, air: false, snd: spec.sndLight)
+            }
+            if dmg < t2 { return tier(0x34, spec.med, hold: spec.holdMed, shake: 2, unhit: spec.medUnhit, air: true, snd: spec.sndMed) }
+            return tier(0x36, spec.heavy, hold: spec.holdHeavy, shake: 2, unhit: spec.heavyUnhit, air: true, snd: spec.sndHeavy)
+        default:
+            return nil
+        }
+    }
+
+    /// v4.199: frame-record impulse for a general reaction (x velocity e[2] via
+    /// lunge on each new frame; z bounce e[3] for airborne tiers, like Motor heavy).
+    private func reactImpulse(_ i: Int) {
+        guard let f = enemies[i].fr else { return }
+        lunge(i, frame: f)
+        if enemies[i].reactAir, let k = cfg?.enemies[enemies[i].kind], let fs = Library.frameSet(k.set),
+           f >= 0, f < fs.frames.count, let e = fs.frames[f].e, e.count > 3, e[3] != 0 {
+            let z = e[3] > 127 ? e[3] - 256 : e[3]
+            enemies[i].lift = max(0, enemies[i].lift - CGFloat(z))
+        }
+    }
+
+    /// v4.199: step a general hit reaction. Hold freezes the counter (shake in the
+    /// node-position loop); grounded tiers check canFall every tick and airborne
+    /// tiers at the end (landing resumes the reaction, v4.181 overlay). WalkBomb
+    /// state 9 rolls away and body-checks the player for 13 (state 10 scanAttack
+    /// in the exe, file 0x118731; port: contact during the roll explodes it).
+    private func stepEnemyReaction(_ i: Int) {
+        let t = enemies[i].reactT
+        var f = enemies[i].reactBase + t / max(1, enemies[i].reactDiv)
+        if enemies[i].reactMod > 0 { f = enemies[i].reactBase + (t / max(1, enemies[i].reactDiv)) % enemies[i].reactMod }
+        if enemies[i].fr != f { enemies[i].fr = f; reactImpulse(i) }
+        if enemies[i].kind == "WalkBomb" && enemies[i].react == 9 {
+            let nx = enemies[i].x + enemies[i].reactRoll
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx } else { enemies[i].reactRoll = -enemies[i].reactRoll }
+            enemies[i].node.facingLeft = enemies[i].reactRoll < 0
+            if abs(px - enemies[i].x) < 30 && abs(py - enemies[i].y) < 16 && invuln == 0 && godTimer == 0 && !playerDead {
+                enemies[i].react = 0; enemies[i].fr = nil
+                hurtPlayer(13)
+                enemies[i].state.hp = 0; killEnemy(i)
+                return
+            }
+        }
+        if t >= enemies[i].reactDur {
+            let air = enemies[i].reactAir
+            enemies[i].react = 0; enemies[i].reactT = 0; enemies[i].fr = nil
+            enemies[i].lift = 0; enemies[i].mHold = 0; enemies[i].m7a = 0; enemies[i].reactRoll = 0
+            if enemies[i].kind == "Piano" { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
+            if air { maybeStartGenericFall(i) }
+            return
+        }
+        if !enemies[i].reactAir && enemies[i].lift == 0 && Self.fallKinds.contains(enemies[i].kind) && enemyCanFall(i) {
+            startEnemyFall(i, ret: enemies[i].react, vx: 0); return
+        }
+        if enemies[i].mHold > 0 { enemies[i].mHold -= 1 } else { enemies[i].reactT += 1 }
     }
 
     /// Motor::setAttacked (file 0xD9840): picks the hit reaction from the attack type and damage, and returns the exe's
@@ -8535,6 +8874,8 @@ final class ArenaScene: SKScene {
         case .idle: player.show(walkTick > 0 ? c.walkBase + (walkTick / 2) % max(1, c.walkMod) : c.idle)
         case .attack(let m, let t): player.show(attackFrame(m, t))
         case .hurt(let t): player.show(c.hurtBase + min(t, 19))
+        case .slip(let t): player.show((character == "FAN" ? 1117 : 1127) + min(t, 60))   // v4.199 A_Slip frames
+        case .thunder(let t): player.show((character == "FAN" ? 2225 : 2238) + min(t, 41))   // v4.199 A_ThunderAttack frames
         case .tired(_, let t): player.show((character == "FAN" ? 353 : 348) + t % 22)
         case .item(let k, let t): if let a = Self.useAnim[character]?[k] { player.show(a.base + t) }
         case .dead: player.show(c.deadFrame)
