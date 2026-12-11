@@ -2944,7 +2944,7 @@ final class ArenaScene: SKScene {
                   (544, 44, 1, 0, [(543, 557, 10)]),
                   (288, 117, 1, 0, [(386, 400, 10)]),
                   // #4/#5 are scanQuakeAttack (0x83110): damage 1000+n = hits a grounded player anywhere, window in ticks (not frames).
-                  // #4 state 0x0B, frame 412 + t % 35, t 1...10, 8 dmg, 140 ticks; #5 state 0x12, frame 257 + t, t 48...53, 6 dmg, 114 ticks.
+                  // #4 state 0x0D, frame 412 + (t/4) % 35 in the exe (port t % 35), scanQuakeAttack 8 dmg while 0 < t < 11, ends t == 139; #5 state 0x12, frame 257 + t, t 48...53, 6 dmg, 114 ticks. Ground quakes wired in v4.157 (see stepMultiAttack).
                   (412, 140, 1, 35, [(0, 11, 1008)]),
                   (257, 114, 1, 0, [(47, 54, 1006)])],
         // Megatron (set MEGABOSS, HP 600, ctor 0xFB470): scanAttack/scanAttack2 call sites in process 0xFB830 with frame windows; the base frames come from
@@ -2980,6 +2980,25 @@ final class ArenaScene: SKScene {
             }
         }
         enemies[i].fr = f
+        if enemies[i].kind == "Boss1" {
+            // v4.157: Boss1 ground quakes (EffectQuake ctor file 0x58C70; Boss1::process file 0xA6500,
+            // Boss1Badak::process file 0xA9E70). Attack #3 (frame 288 + c, handler file 0xA7EF3):
+            // EffectQuake(2) at c == 24 (call file 0xA7FE5) -> port t 23 (c starts at 1).
+            // Attack #4 (frame 412, state 0x0d) is entered from the body-slam fall (frame 407, handler
+            // file 0xA7533): on landing it sets Boss1Badak state 1 or 2 by (x + y) parity (file 0xA7794 /
+            // 0xA77A0), and Badak states 1/2 both fire EffectQuake(2) + playSound(77 = B1FALL)
+            // (calls file 0xA9EB9 / 0xA9F99); the generic fall state 0x0b (handler file 0xA65DE) likewise
+            // fires EffectQuake(2) on landing when the fall counter < 14 (call file 0xA6632), else sets
+            // Badak state 3. The port has no fall/lift for Boss1, so the landing quake fires at attack
+            // start (t 0), which is also where its scanQuakeAttack window opens.
+            // Attack #5 (frame 257 + c, state 0x12): Badak state 3 is set at c == 48 (file 0xA7C06),
+            // and Badak state 3 fires EffectQuake(1) + B1FALL (call file 0xAA071) -> port t 48.
+            // The Badak floor-tile wave itself (42 tile offsets) is not drawn in the port.
+            let atk = enemies[i].bs - 10
+            if atk == 2 && t == 23 { startQuake(2) }
+            if atk == 3 && t == 0 { startQuake(2); Sfx.playSound(77) }
+            if atk == 4 && t == 48 { startQuake(1); Sfx.playSound(77) }
+        }
         if enemies[i].kind == "Nut1" { lunge(i, frame: f, scale: 2) } else if enemies[i].kind == "Snow" || enemies[i].kind == "Boss1" || enemies[i].kind == "Megatron" { lunge(i, frame: f, scale: 1) }
         for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg - 1000); break }
         for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(w.dmg); break }
