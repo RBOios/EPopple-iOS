@@ -693,3 +693,10 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - 개발 전용 파일 삭제: `EPopple_project/ios/EPoppleiOS/Views.swift`(Frames/Stage/Effects 탭), `EPopple_project/ios/EPoppleiOS/CombatView.swift`(Combat 탭), `EPopple_project/ios/EPoppleiOS/Scenes.swift`(FrameScene/EffectScene). `Combat.swift`는 ArenaScene이 피해 규칙에 사용하므로 유지. EPoppleApp의 LazyTab도 함께 제거.
 - 삭제 후 전체 Swift 폴더에서 삭제된 타입/심볼(FramesView/StagesView/EffectsView/CombatView/FrameScene/EffectScene/LazyTab/showDev/devTab/devView/arenaControls)과 TabView/Picker/Toggle 잔재를 grep해 없음 확인. iOS 16+ API 미사용.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 타이틀→새 게임/CONTINUE 진입, 게임오버/엔딩 후 타이틀 복귀와 재시작, 썬더 동시 입력과 CARD 워프.
+
+## v4.205 — HD 토글을 타이틀 OPTION으로 이동
+
+- v4.204에서 개발 탭을 제거하면서 HD 켜기/끄기 토글도 함께 사라져, 새 설치(번들 ID com.epopple.ios)에서는 SD로 시작해 HD 리소스를 켤 방법이 없었음.
+- 타이틀 OPTION 패널의 효과음/음악 볼륨 슬라이더 아래에 "HD 그래픽" 토글 행 추가(켜짐/꺼짐 표시). 저장소는 기존과 동일: `Library.hd`(UserDefaults 키 "hd")라 기존 설정 그대로 유지됨.
+- 적용 시점: `Library.textureWithSize`/`stageImage`가 호출마다 `hd`를 읽으므로, 타이틀에서 바꾸면 다음 게임 시작/스테이지 로드부터 적용됨(기존 개발 토글과 같은 방식). 게임 로직 변경 없음.
+- 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), OPTION에서 HD 켠 뒤 새 게임에서 HD 스프라이트/배경 표시, 앱 재실행 후 설정 유지.

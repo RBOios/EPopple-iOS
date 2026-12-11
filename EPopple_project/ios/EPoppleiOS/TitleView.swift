@@ -42,6 +42,9 @@ struct TitleView: View {
     @State private var page = 0
     @State private var soundVolume = Double(Sfx.volume)
     @State private var musicVolume = Double(Bgm.volume)
+    /// v4.205: HD toggle moved here from the removed dev tab; same storage
+    /// (Library.hd, UserDefaults key "hd") so existing settings carry over.
+    @State private var hdEnabled = Library.hd
 
     var body: some View {
         ZStack {
@@ -192,10 +195,11 @@ struct TitleView: View {
             Text("OPTION").font(.headline).foregroundColor(.white)
             volumeRow(label: "효과음 볼륨", value: $soundVolume) { Sfx.volume = Float($0) }
             volumeRow(label: "음악 볼륨", value: $musicVolume) { Bgm.volume = Float($0) }
+            hdRow
             Text("조작: 왼쪽 스틱 이동 · ATTACK 공격 · JUMP 점프 · BOMB 폭탄 · ROCKET 로켓 · MINE 지뢰 · CARD 전화카드")
                 .font(.caption2).foregroundColor(.gray)
                 .multilineTextAlignment(.center)
-            Text("원작의 프레임 속도(50/60/70)·다중 스크롤·조이스틱 조정은 iOS에 해당이 없어 생략했습니다. 볼륨 설정은 자동 저장됩니다.")
+            Text("원작의 프레임 속도(50/60/70)·다중 스크롤·조이스틱 조정은 iOS에 해당이 없어 생략했습니다. 볼륨·HD 설정은 자동 저장됩니다.")
                 .font(.caption2).foregroundColor(.gray)
                 .multilineTextAlignment(.center)
             Button("뒤로") { panel = .menu }
@@ -222,6 +226,21 @@ struct TitleView: View {
             Slider(value: value, in: 0...1, step: 1.0 / 64.0)
                 .onChange(of: value.wrappedValue) { apply($0) }
             Text("크게").font(.caption2).foregroundColor(.gray)
+        }
+    }
+
+    /// v4.205: HD on/off (upscaled resources, hd1~hd8.pack). Writes the same
+    /// Library.hd the removed dev toggle used; texture lookups read it per
+    /// call, so it applies from the next game start / stage load.
+    private var hdRow: some View {
+        HStack(spacing: 12) {
+            Text("HD 그래픽").font(.caption).foregroundColor(.white)
+                .frame(width: 76, alignment: .leading)
+            Text(hdEnabled ? "켜짐" : "꺼짐").font(.caption2).foregroundColor(.gray)
+            Spacer()
+            Toggle("", isOn: $hdEnabled)
+                .labelsHidden()
+                .onChange(of: hdEnabled) { Library.hd = $0 }
         }
     }
 
