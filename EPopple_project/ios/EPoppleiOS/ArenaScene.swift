@@ -400,6 +400,7 @@ final class ArenaScene: SKScene {
         var fallRet = 0              // v4.181: landing return state (exe +0xb1)
         var fallVX: CGFloat = 0      // v4.181: x drift while falling (exe +0xa9, fixed point)
         var fallSpeed = 0            // v4.181: fall speed (exe +0x90, +1 per tick)
+        var fallPit = false          // v4.270: fall started over a pit cell (centre sample == 1); same-height floor across the pit is not a landing
         var kbVX: CGFloat = 0        // v4.181: generic knockback slide velocity during stun
         var mHold = 0          // Motor hit-reaction hold/shake counter (exe +0x6e): while > 0 the reaction frame is frozen and the sprite shakes
         var m7a = 0            // Motor hit-reaction shake amplitude in px (exe +0x7a): 1 light, 2 medium/heavy
@@ -1048,7 +1049,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.269 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.270 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1852,6 +1853,18 @@ final class ArenaScene: SKScene {
         return footPitCount(nx, ny, halfX: fh) <= footPitCount(enemies[i].x, enemies[i].y, halfX: fh)
     }
     private func startEnemyFall(_ i: Int, ret: Int, vx: CGFloat, counter: Int = 0) {
+        refreshEnemySamples(i)
+        // v4.270: a fall whose centre is over a pit cell is a cliff fall,
+        // not a step down: it may only land on a substantially lower
+        // terrace (ground < takeoff groundZ - 40), never on the
+        // same-height floor across the pit, and it is deleted sooner
+        // (below) so the sinking sprite does not come to rest looking
+        // alive on the lower floor art (user: carried off the MAP000
+        // conveyor, fell to the south-east floor and did not die).
+        // DOS state 0x0b deletes off-screen without gems (file
+        // 0xD7785/0xD77E4, see above); a short drop onto a lower floor
+        // still lands via canStandGround, as in the exe.
+        enemies[i].fallPit = enemies[i].sampleC == 1
         enemies[i].fallT = 0; enemies[i].fallRet = ret; enemies[i].fallVX = vx; enemies[i].fallSpeed = counter
         enemies[i].kbVX = 0; enemies[i].stun = 0
         enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0   // v4.269
@@ -1886,13 +1899,13 @@ final class ArenaScene: SKScene {
         }
         refreshEnemySamples(i)
         let samples = [enemies[i].sampleL, enemies[i].sampleC, enemies[i].sampleR]
-        if samples.contains(where: { CGFloat($0) >= enemies[i].eZ }), let g = medianRealSample(i), g <= enemies[i].eZ + 6, g >= enemies[i].eZ - 40 {
+        if samples.contains(where: { CGFloat($0) >= enemies[i].eZ }), let g = medianRealSample(i), g <= enemies[i].eZ + 6, g >= enemies[i].eZ - 40, !(enemies[i].fallPit && g >= enemies[i].groundZ - 40) {   // v4.270: pit fall does not land on same-height floor across the pit
             // canStandGround -> setCurHeight (median); port snaps to the median real
             // sample so a wall marker (9999) can never become the ground.
             enemies[i].groundZ = g; enemies[i].eZ = g; enemies[i].lift = 0
             let ret = enemies[i].fallRet
             let counter = enemies[i].fallSpeed
-            enemies[i].fallT = -1; enemies[i].fallVX = 0; enemies[i].fallSpeed = 0
+            enemies[i].fallT = -1; enemies[i].fallVX = 0; enemies[i].fallSpeed = 0; enemies[i].fallPit = false
             if enemies[i].kind == "Boss1" {
                 // v4.182: landing counter < 14 -> EffectQuake(2), else Badak 3.
                 if counter < 14 { startQuake(2) } else { startBadak(3) }
@@ -1908,11 +1921,14 @@ final class ArenaScene: SKScene {
             return
         }
         let camL = cam.position.x - size.width / 2
-        if enemies[i].kind != "Boss1" && (enemies[i].x < camL - 20 || enemies[i].eZ < enemies[i].groundZ - 280) {
+        if enemies[i].kind != "Boss1" && (enemies[i].x < camL - 20 || enemies[i].eZ < enemies[i].groundZ - (enemies[i].fallPit ? 180 : 280)) {
             // Off-screen deletion, no gems (exe ViewX-20 / ViewY+220; the port's
             // 280-below-ground bound approximates the 220-row view check).
+            // v4.270: pit falls delete at 180 below ground so the body does
+            // not sink across the lower floor art looking alive; a lower
+            // terrace within reach still lands first (landing check above).
             GameLog.log("FALL delete \(enemies[i].kind) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y)))) z=\(Int(enemies[i].eZ))")
-            enemies[i].fallT = -1; enemies[i].dead = true; enemies[i].dying = 0
+            enemies[i].fallT = -1; enemies[i].fallPit = false; enemies[i].dead = true; enemies[i].dying = 0
             return
         }
         enemies[i].fallSpeed += 1
@@ -3499,7 +3515,8 @@ final class ArenaScene: SKScene {
                 && (enemies[i].downT > 0 || enemies[i].stun > 0 || enemies[i].beltMomentumT > 0)
             if downCarry {
                 var vx: CGFloat, vy: CGFloat
-                if let b = belt(enemies[i].x, enemies[i].y) {
+                let onBelt = belt(enemies[i].x, enemies[i].y)
+                if let b = onBelt {
                     vx = b.0; vy = b.1
                     enemies[i].beltVX = vx; enemies[i].beltVY = vy
                     enemies[i].beltMomentumT = 30; enemies[i].beltMomentumAge = 0
@@ -3521,7 +3538,24 @@ final class ArenaScene: SKScene {
                 if airOK(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx; moved = true }
                 if airOK(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy; moved = true }
                 if !moved { enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0; continue }
-                maybeStartGenericFall(i)
+                // v4.270: momentum past the belt end must not carry the
+                // body across a pit corner onto the far floor. On the
+                // MAP000 diagonal the south-east floor lobe (x>=2160,
+                // y1176+) sits past the pit row, and a body sliding
+                // south-east could keep one support sample on the lobe
+                // edge the whole way, so canFall (all samples below
+                // z-6) never fired and it came to rest alive on the
+                // lower floor. Once the centre is over a pit cell with
+                // incomplete support in the momentum phase, it is off
+                // the cliff: start the pit fall now (fallPit landing
+                // rules above keep it from re-landing on the edge).
+                if onBelt == nil, f.z(Int(enemies[i].x), Int(mapH - enemies[i].y)) == 1,
+                   supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half) < 3,
+                   Self.fallKinds.contains(enemies[i].kind), enemies[i].state.hp > 0 {
+                    startEnemyFall(i, ret: 0, vx: 0)
+                } else {
+                    maybeStartGenericFall(i)
+                }
                 if enemies[i].fallT >= 0 { enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0 }
                 continue
             }
