@@ -707,6 +707,8 @@ final class ArenaScene: SKScene {
     private static let jumpDZ: [CGFloat] = [0,0,5,4,6,6,3,5,2,4,2,2,2,3,0,4,0,0,-4,0,-3,-2,-2,-2,-4,-2,-5,-3,-6,-6,-4,-5]
     private static let jumpFrame: [Int] = [148,149,150,151,152,153,153,154,154,155,155,156,156,157,157,158,158,158,157,157,156,156,155,155,154,154,153,153,152,151,150,150]
     private var jumpT = -1, pz: CGFloat = 0
+    private var playerVisualZ: CGFloat = 0   // v4.272: MAP000 east terrace draw offset (see refreshPlayer)
+    private var lastVisualZTick = -1
     /// Running jump (exe A_LongRunJump: horizontal 0x400/256 = 4 px/tick vs short 3 px/tick).
     private var jumpRun = false, jumpLen = 32
     /// 0 = standing/walk jump, 1 = short run jump (exe state 0x21), 2 = long run jump (state 0x20). See ARENA.md v4.124/v4.125.
@@ -1049,7 +1051,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.271 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.272 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1707,6 +1709,29 @@ final class ArenaScene: SKScene {
         guard floorMap != nil, enemies[i].lift == 0, enemies[i].fallT < 0,
               !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler"].contains(enemies[i].kind)
         else { return walkable(nx, ny) }
+        // v4.272: DOS height-step gate. canMoveNotFall (file 0x3E7B0,
+        // most ground kinds) needs every candidate sample within
+        // z+-6, so an enemy on the MAP000 east terrace (364) cannot
+        // walk south onto the ground (300) or north up the next step
+        // (475) — it stays on its level. Trans1/Key2/Monitor use
+        // canMoveLeft/RightNotFall (file 0x3E690/0x3E720, leading
+        // sample only), so their southward move to a lower floor
+        // passes and the canFall tail drops them (refreshEnemyZ
+        // step-down fall below) instead of the port's old glide:
+        // supportCount counted any real floor at any height, so
+        // terrace enemies slid smoothly down to the ground fight.
+        if let f = floorMap {
+            let my = Int(mapH - ny), h = enemies[i].half
+            let hs = [Int(nx) - h, Int(nx), Int(nx) + h].map { f.z($0, my) }.filter { f.isReal($0) }
+            if let hi = hs.max(), CGFloat(hi) > enemies[i].eZ + 6,
+               !overrideSupport(nx, ny) { return false }   // step up: blocked (DOS canMove)
+            if hs.count == 3 {
+                let med = hs.sorted()[1]
+                if CGFloat(med) < enemies[i].eZ - 12,
+                   !["Trans1", "Key2", "Monitor"].contains(enemies[i].kind),
+                   !overrideSupport(nx, ny) { return false }   // step down: canMoveNotFall kinds stay
+            }
+        }
         let cand = supportCount(nx, ny, half: enemies[i].half)
         // v4.250: foot box (12-16x6 by kind) must also stay off the pit,
         // so enemy feet do not hang over the edge; escape clause mirrors
@@ -1818,7 +1843,28 @@ final class ArenaScene: SKScene {
             enemies[i].eZ = enemies[i].bZ
             return
         }
-        if enemies[i].lift == 0, let g = medianRealSample(i) { enemies[i].groundZ = g }
+        if enemies[i].lift == 0, let g = medianRealSample(i) {
+            // v4.272: step-down fall. Walking from a terrace to a
+            // substantially lower floor (MAP000 east 364 -> ground
+            // 300) used to snap groundZ to the new median, so the
+            // enemy glided down at walk speed. DOS: the move passes
+            // (canMove samples <= z+6) and the canFall tail
+            // (z-6 above every sample) enters fall state 0x0b,
+            // accelerating down to the lower floor. Keep the old
+            // groundZ/eZ and start that fall; landing snaps to the
+            // lower median in stepEnemyFall. Elevator/SunkBlock
+            // overrides carry the rider down instead (exempt), and
+            // gradual slopes (<=12) still snap as before.
+            if g < enemies[i].groundZ - 12, enemies[i].fallT < 0, !enemies[i].dead,
+               enemies[i].state.hp > 0, enemies[i].throwT < 0, enemies[i].downT == 0,
+               Self.fallKinds.contains(enemies[i].kind),
+               !overrideSupport(enemies[i].x, enemies[i].y) {
+                startEnemyFall(i, ret: 0, vx: 0)
+                enemies[i].lift = enemies[i].eZ - enemies[i].groundZ
+                return
+            }
+            enemies[i].groundZ = g
+        }
         enemies[i].eZ = enemies[i].groundZ + enemies[i].lift
     }
 
@@ -11240,7 +11286,17 @@ final class ArenaScene: SKScene {
                 e.node.showSprite(e.fr ?? 71)
                 continue
             }
-            e.node.position = CGPoint(x: nx, y: e.y + (e.kind == "MotorBoss" ? max(0, e.eZ - e.groundZ) : e.eZ - e.groundZ))   // v4.180/181: drawn by z (signed while falling); == e.y + e.lift by the sync invariant
+            // v4.272: MAP000 east terrace visual z. DOS draws screen
+            // row y-z+300, so a terrace enemy (z364) stands 64px
+            // north of its map row, on the platform art; the flat
+            // port drew it at the map row, on the canister front
+            // below the platform (floating fight, user photo), then
+            // glided south. Offset by groundZ-300 in this area only
+            // (global z drawing would need camera-follow changes);
+            // while falling eZ drops 364->300 so the sprite sinks
+            // south to the ground fight instead of sliding.
+            let zOff: CGFloat = (stage == "MAP000" && e.x > 2550 && e.groundZ > 300) ? e.groundZ - 300 : 0
+            e.node.position = CGPoint(x: nx, y: e.y + (e.kind == "MotorBoss" ? max(0, e.eZ - e.groundZ) : e.eZ - e.groundZ) + zOff)   // v4.180/181: drawn by z (signed while falling); == e.y + e.lift by the sync invariant
             e.node.zPosition = 2000 - e.y
             if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
         }
@@ -13402,7 +13458,25 @@ final class ArenaScene: SKScene {
 
     private func refreshPlayer() {
         guard let c = chr else { return }
-        player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0))   // v4.247: no descent; character materializes at ground point
+        // v4.272: MAP000 east pedestal/terrace visual z (enemy twin
+        // above). The fight is on the ground (300); the pedestal
+        // structure that appears after the HQ dialogue is the step
+        // up to the 364 terrace and the gate above. Drawing the
+        // player at the map row put them on the platform front
+        // face, floating over the canister. Offset north by
+        // floorH-300 (capped 80 so the 475 gate shelf stays in
+        // view under the py-based camera) in this area only;
+        // stepping up snaps (the pedestal step), stepping back
+        // down decays at fall speed instead of gliding/snap.
+        if tickNow != lastVisualZTick {
+            lastVisualZTick = tickNow
+            let fh = floorH(px, py)
+            let target: CGFloat = (stage == "MAP000" && px > 2550 && fh > 300 && fh < 900)
+                ? min(80, CGFloat(fh - 300)) : 0
+            if target >= playerVisualZ { playerVisualZ = target }
+            else { playerVisualZ = max(target, playerVisualZ - 6) }
+        }
+        player.position = CGPoint(x: px, y: py + pz + playerVisualZ + (dropT >= 0 ? dropZ : 0))   // v4.247: no descent; character materializes at ground point
         if inStage {
             // v4.214: follow/MAPOCK centres are clamped into the map for
             // the current viewport (clampedCamera; small maps like the
