@@ -120,11 +120,23 @@ enum Library {
     }
     static func effects() -> [EffectClip] { load(EffectList.self, "Data/_effects.json")?.clips ?? [] }
     private static var frameSetCache: [String: FrameSetJSON] = [:]
+    /// v4.244: stage-entry warm-up decodes/composes on background queues
+    /// (the v4.243 synchronous warm-up blocked the main thread and
+    /// stretched NOW LOADING past its 0.9 s). All Library caches are
+    /// therefore guarded by this lock; only the dictionary/set access
+    /// is locked, decode/composition happens outside it so parallel
+    /// warm-up jobs actually run in parallel. Duplicate concurrent
+    /// loads of the same key are benign (last store wins, same bytes).
+    private static let cacheLock = NSLock()
+    private static func withCacheLock<T>(_ body: () -> T) -> T {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        return body()
+    }
     /// Parsed frame sets are large (thousands of frames); cache them so spawning an actor does not re-parse the JSON.
     static func frameSet(_ name: String) -> FrameSetJSON? {
-        if let c = frameSetCache[name] { return c }
+        if let c = withCacheLock({ frameSetCache[name] }) { return c }
         guard let f = load(FrameSetJSON.self, "Data/\(name).json") else { return nil }
-        frameSetCache[name] = f
+        withCacheLock { frameSetCache[name] = f }
         return f
     }
 
@@ -138,8 +150,16 @@ enum Library {
     /// true = use the upscaled copies under Resources/HD (falls back to the original if missing).
     /// The HD layer mixes 2x and 4x assets (v4.189), so the scale divisor is derived per asset
     /// (see hdDivisor) instead of assuming everything is 2x.
-    static var hd: Bool = UserDefaults.standard.bool(forKey: "hd") {
-        didSet { UserDefaults.standard.set(hd, forKey: "hd") }
+    /// v4.244: lock-guarded so background warm-up can read it while the
+    /// title OPTION toggle writes it on the main thread.
+    private static let hdLock = NSLock()
+    private static var hdValue: Bool = UserDefaults.standard.bool(forKey: "hd")
+    static var hd: Bool {
+        get { hdLock.lock(); defer { hdLock.unlock() }; return hdValue }
+        set {
+            hdLock.lock(); hdValue = newValue; hdLock.unlock()
+            UserDefaults.standard.set(newValue, forKey: "hd")
+        }
     }
 
     private static var cache: [String: SKTexture] = [:]
@@ -152,16 +172,16 @@ enum Library {
     /// Pixel-art texture (nearest filtering). `relPath` is relative to Resources/, with extension.
     static func texture(_ relPath: String) -> SKTexture? { texture(relPath, logMiss: true) }
     private static func texture(_ relPath: String, logMiss: Bool) -> SKTexture? {
-        if let t = cache[relPath] { return t }
-        if missing.contains(relPath) { return nil }
+        if let t = withCacheLock({ cache[relPath] }) { return t }
+        if withCacheLock({ missing.contains(relPath) }) { return nil }
         guard let d = data(relPath), let img = UIImage(data: d) else {
-            missing.insert(relPath)
+            withCacheLock { _ = missing.insert(relPath) }
             if logMiss { GameLog.log("RES texture missing \(relPath)", key: "tex:\(relPath)") }
             return nil
         }
         let t = SKTexture(image: img)
         t.filteringMode = .nearest
-        cache[relPath] = t
+        withCacheLock { cache[relPath] = t }
         return t
     }
 
@@ -180,12 +200,12 @@ enum Library {
     /// HD scale divisor for an asset: round(hdPixelWidth / sdPixelWidth), so 2x assets divide
     /// by 2 and 4x assets by 4. Defaults to 2 when the SD counterpart is missing or unreadable.
     private static func hdDivisor(_ relPath: String, hdWidth: CGFloat) -> CGFloat {
-        if let c = divisorCache[relPath] { return c }
+        if let c = withCacheLock({ divisorCache[relPath] }) { return c }
         var div: CGFloat = 2
         if let sdWidth = pngPixelWidth(relPath), sdWidth > 0 {
             div = max(1, (hdWidth / sdWidth).rounded())
         }
-        divisorCache[relPath] = div
+        withCacheLock { divisorCache[relPath] = div }
         return div
     }
 
@@ -200,7 +220,7 @@ enum Library {
         // synchronous launch.log file writes (open/stat/write per asset)
         // during READY, contributing to the stage-start stutter. The SD
         // fallback itself is unchanged.
-        if hd { _ = hdMissLogged.insert(relPath) }
+        if hd { withCacheLock { _ = hdMissLogged.insert(relPath) } }
         guard let t = texture(relPath) else { return nil }
         return (t, t.size())
     }
@@ -211,13 +231,13 @@ enum Library {
         // box on bright backgrounds (Boss 4). Strip those halo pixels (and solidify translucent coloured rims) once and cache the result.
         if set.hasPrefix("CPULV") || set.hasPrefix("FANLV") {
             let key = "clean2:" + rel + (hd ? ":hd" : "")
-            if let c = cleanCache[key] { return c }
+            if let c = withCacheLock({ cleanCache[key] }) { return c }
             // v4.235: the teal Lv1 glove parts in the packs were recoloured to the DOS
             // glove colours (CPU red / FAN blue) in the assets themselves, so the old
             // one-part runtime tint workaround is gone; only halo stripping remains.
             if let r = textureWithSize(rel), let out = stripHalo(r.0.cgImage()) {
                 let t = SKTexture(cgImage: out); t.filteringMode = .nearest
-                cleanCache[key] = (t, r.1)
+                withCacheLock { cleanCache[key] = (t, r.1) }
                 return (t, r.1)
             }
         }
@@ -235,7 +255,7 @@ enum Library {
     /// mode because SwiftUI may rebuild the button label repeatedly.
     static func frameImage(set: String, frame: Int) -> UIImage? {
         let key = "\(set):\(frame):\(hd ? "hd" : "sd")"
-        if let cached = frameImageCache[key] { return cached }
+        if let cached = withCacheLock({ frameImageCache[key] }) { return cached }
         guard let frameSet = frameSet(set), frame >= 0, frame < frameSet.frames.count else { return nil }
 
         let values = frameSet.frames[frame].p
@@ -261,6 +281,12 @@ enum Library {
             maxY = max(maxY, origin.y + logicalSize.height)
             renderScale = max(renderScale, scale)
         }
+        // v4.244: composed frames are only ever shown small (HUD icon
+        // ~20 scene units, control buttons ~58 pt), so cap the render
+        // scale at 2x: HD 4x composition cost quarters with no visible
+        // loss at those sizes, and warm-up of the 23-32 frame HUD run
+        // cycle gets proportionally cheaper.
+        renderScale = min(renderScale, 2)
         guard !parts.isEmpty, maxX > minX, maxY > minY else { return nil }
 
         let logicalBounds = CGSize(width: maxX - minX, height: maxY - minY)
@@ -279,7 +305,7 @@ enum Library {
                 part.image.draw(in: rect)
             }
         }
-        frameImageCache[key] = image
+        withCacheLock { frameImageCache[key] = image }
         return image
     }
 
@@ -292,12 +318,12 @@ enum Library {
     /// texture itself so the cycle is a dictionary hit after warm-up.
     static func frameTexture(set: String, frame: Int) -> (SKTexture, CGSize)? {
         let key = "\(set):\(frame):\(hd ? "hd" : "sd")"
-        if let c = frameTextureCache[key] { return c }
+        if let c = withCacheLock({ frameTextureCache[key] }) { return c }
         guard let img = frameImage(set: set, frame: frame) else { return nil }
         let t = SKTexture(image: img)
         t.filteringMode = .nearest
         let out = (t, img.size)
-        frameTextureCache[key] = out
+        withCacheLock { frameTextureCache[key] = out }
         return out
     }
 
@@ -305,8 +331,14 @@ enum Library {
     /// under the NOW LOADING screen) so the first rendered frames do
     /// not pay decode/upload per texture during READY.
     static func preloadTextures(_ textures: [SKTexture]) {
-        guard !textures.isEmpty else { return }
-        SKTexture.preload(textures) { }
+        preloadTextures(textures) { }
+    }
+    /// v4.244: async GPU upload with completion (SpriteKit does the
+    /// decode/upload off the main thread); warm-up logs its duration
+    /// from the completion instead of blocking NOW LOADING.
+    static func preloadTextures(_ textures: [SKTexture], completion: @escaping () -> Void) {
+        guard !textures.isEmpty else { completion(); return }
+        SKTexture.preload(textures, withCompletionHandler: completion)
     }
 
     /// Idle frame 62 of a CPU set: parts[0] is the right (glove) hand, parts[3] the left hand. The art ships them in different colours

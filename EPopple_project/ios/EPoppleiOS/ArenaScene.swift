@@ -633,6 +633,14 @@ final class ArenaScene: SKScene {
     private let heatBarFill = SKSpriteNode(color: SKColor(red: 0.95, green: 0.15, blue: 0.1, alpha: 1), size: CGSize(width: 108, height: 3))
     private let heatShine = SKSpriteNode(color: SKColor(red: 1, green: 0.6, blue: 0.45, alpha: 0.9), size: CGSize(width: 108, height: 1))
     private var readyT = -1   // v4.221: Effect_READY counter, -1 = off
+    /// v4.244: cancellation token for background stage warm-up; a new
+    /// stage entry cancels the previous stage's deferred jobs.
+    private final class WarmupToken {
+        private let lock = NSLock(); private var cancelled = false
+        func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    }
+    private var warmupToken: WarmupToken?
     private var entryFadeT = -1   // v4.230 (P4): stage-entry fade-in from black, -1 = off
     private var cutscenePanTarget: CGPoint?   // v4.230 (P6): MAP003/MAP003EV 2px/tick pan
     private var rainActive = false   // v4.230 (P6): EffectRainServer after Event3_3
@@ -1009,7 +1017,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.243 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.244 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1884,76 +1892,152 @@ final class ArenaScene: SKScene {
 
     /// v4.243: stage-entry warm-up, called by ArenaView on the next
     /// run-loop tick after a stage load, while the NOW LOADING screen
-    /// is up and the scene is paused. User report: heavy stutter while
-    /// READY shows, smoothing out after a bit — first-use costs were
-    /// all landing in the first gameplay seconds: HD stage/backdrop
-    /// texture upload, per-part PNG decode + player halo-strip for
-    /// every newly seen sprite, HUD run-icon frame composition
-    /// (23-32 frames) plus a fresh SKTexture upload every 2 ticks
-    /// (now cached, Library.frameTexture), and a burst of synchronous
-    /// launch.log writes for HD-missing assets (now silent). This
-    /// decodes/composes the stage's working set up front and asks
-    /// SpriteKit to GPU-upload it during the loading pause; the
-    /// synchronous decode blocks one loading-screen frame instead of
-    /// gameplay frames. NOW LOADING duration/flow unchanged.
+    /// is up and the scene is paused. First-use costs (HD texture
+    /// upload, per-part PNG decode + halo-strip, HUD run-cycle
+    /// composition, HD-miss log writes) used to land in the READY
+    /// seconds and stutter; v4.243 moved them into the loading pause.
+    /// v4.244: that synchronous warm-up blocked the main thread, so
+    /// the 0.9 s NOW LOADING timer (scheduled before warm-up) could
+    /// not fire until warm-up finished — loading visibly lengthened.
+    /// Warm-up now snapshots what it needs on the main thread, then
+    /// decodes/composes on background queues (Library caches are
+    /// lock-guarded, decode outside the lock) and GPU-uploads via
+    /// SKTexture.preload's async completion, so NOW LOADING keeps its
+    /// ~0.9 s and the work overlaps it. Priority set (stage/backdrop/
+    /// READY textures, HUD row, active character run cycle + parts,
+    /// near-spawn enemy kinds) runs user-initiated in parallel;
+    /// the rest (inactive character cycle/parts, item-button images,
+    /// far enemy kinds) is deferred to a 2-wide utility queue after
+    /// stage start, throttled so it cannot contend with gameplay,
+    /// and cancelled if another stage loads first. WARM log lines
+    /// carry the measured durations.
     func warmUpStageAssets() {
-        var textures: [SKTexture] = []
+        warmupToken?.cancel()
+        let token = WarmupToken()
+        warmupToken = token
+        let stageName = stage.isEmpty ? "flat" : stage
+        let hd = Library.hd
+        let t0 = Date()
+        // Already-created node textures: async decode/upload only.
+        var nodeTextures: [SKTexture] = []
         var seen = Set<ObjectIdentifier>()
-        func add(_ t: SKTexture?) {
-            guard let t, seen.insert(ObjectIdentifier(t)).inserted else { return }
-            textures.append(t)
+        var nodes: [SKSpriteNode] = backdropNodes + edgeFillNodes + readyNodes
+        if let bg { nodes.append(bg) }
+        for n in nodes {
+            if let t = n.texture, seen.insert(ObjectIdentifier(t)).inserted { nodeTextures.append(t) }
         }
-        add(bg?.texture)
-        for n in backdropNodes { add(n.texture) }
-        for n in edgeFillNodes { add(n.texture) }
-        for n in readyNodes { add(n.texture) }
+        Library.preloadTextures(nodeTextures) {
+            GameLog.log("WARM stage=\(stageName) nodeTextures=\(nodeTextures.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000)) hd=\(hd)")
+        }
+        // Build decode/compose jobs from a main-thread snapshot.
+        var priority: [() -> SKTexture?] = []
+        var deferred: [() -> SKTexture?] = []
         // HUD sprite row: gem animation, digits, slash, LV, lives, READY.
         for idx in Array(0x171...0x17A) + Array(0x117...0x120) + [0x223, 0x1BF, 0x1C1]
             + Array(0x121...0x12A) + [455, 456] {
-            add(Library.partTexture(set: "ITEM17", index: idx)?.0)
+            priority.append { Library.partTexture(set: "ITEM17", index: idx)?.0 }
         }
-        // Item-button pickup sprites (ArenaView frames).
+        // Item-button pickup sprites (ArenaView frames): only needed
+        // once an item is held/selected, so deferred.
         for f in [224, 193, 219, 323, 245, 271, 112, 121] {
-            _ = Library.frameImage(set: "ITEM17", frame: f)
+            deferred.append { _ = Library.frameImage(set: "ITEM17", frame: f); return nil }
         }
-        // Both characters at their stored forms: HUD run cycle + idle
-        // (frameTexture cache), attack/jump/swap button images, and
-        // the player part textures for idle/walk/run/attack frames
-        // (decode + halo-strip happen here, not mid-READY).
-        for (ch, lv) in [(character, level), (otherCharacter, otherLevel)] {
+        // Characters at their stored forms. Active: HUD run cycle +
+        // idle, attack/jump button images, idle/walk/run/attack parts
+        // (all reachable during READY). Inactive: idle only up front
+        // (HUD static icon + swap button); its run cycle, button
+        // images and parts are deferred — a tag in the first seconds
+        // may compose a few frames on demand, cached thereafter.
+        for (ch, lv, active) in [(character, level, true), (otherCharacter, otherLevel, false)] {
             let set = ch + "LV" + (lv == "Sp" ? "SP" : lv) + "X"
             let runBase = ch == "FAN" ? 120 : 124
             let runCount = ch == "FAN" ? 32 : 23
-            for f in runBase..<(runBase + runCount) { add(Library.frameTexture(set: set, frame: f)?.0) }
-            add(Library.frameTexture(set: set, frame: ch == "FAN" ? 30 : 62)?.0)
-            for f in [ch == "FAN" ? 1550 : 1559, 158] { _ = Library.frameImage(set: set, frame: f) }
-            if let fs = Library.frameSet(set), let c = cfg?.chars[ch] {
+            let idleFrame = ch == "FAN" ? 30 : 62
+            priority.append { Library.frameTexture(set: set, frame: idleFrame)?.0 }
+            for f in runBase..<(runBase + runCount) {
+                let job: () -> SKTexture? = { Library.frameTexture(set: set, frame: f)?.0 }
+                if active { priority.append(job) } else { deferred.append(job) }
+            }
+            for f in [ch == "FAN" ? 1550 : 1559, 158] {
+                let job: () -> SKTexture? = { _ = Library.frameImage(set: set, frame: f); return nil }
+                if active { priority.append(job) } else { deferred.append(job) }
+            }
+            if let c = cfg?.chars[ch] {
                 var frames = Set<Int>([c.idle, c.hurtBase])
                 for f in c.walkBase..<(c.walkBase + max(1, c.walkMod)) { frames.insert(f) }
                 for f in runBase..<(runBase + runCount) { frames.insert(f) }
                 for a in c.attacks { for f in a.base..<(a.base + 24) { frames.insert(f) } }
-                var parts = Set<Int>()
-                for f in frames where f >= 0 && f < fs.frames.count {
-                    let p = fs.frames[f].p
-                    for i in stride(from: 0, to: p.count - 2, by: 3) { parts.insert(p[i]) }
+                let frameList = Array(frames)
+                let job: () -> SKTexture? = {
+                    guard let fs = Library.frameSet(set) else { return nil }
+                    var parts = Set<Int>()
+                    for f in frameList where f >= 0 && f < fs.frames.count {
+                        let p = fs.frames[f].p
+                        for i in stride(from: 0, to: p.count - 2, by: 3) { parts.insert(p[i]) }
+                    }
+                    for idx in parts { _ = Library.partTexture(set: set, index: idx) }
+                    return nil
                 }
-                for idx in parts { add(Library.partTexture(set: set, index: idx)?.0) }
+                if active { priority.append(job) } else { deferred.append(job) }
             }
         }
         // Enemy kinds placed in this stage: walk-cycle part textures.
-        var kinds = Set<String>()
-        for s in stageSpawns { kinds.insert(s.cls) }
-        for kind in kinds {
-            guard let k = cfg?.enemies[kind], let fs = Library.frameSet(k.set) else { continue }
-            var parts = Set<Int>()
-            for f in k.walkBase..<(k.walkBase + max(1, k.walkMod)) where f >= 0 && f < fs.frames.count {
-                let p = fs.frames[f].p
-                for i in stride(from: 0, to: p.count - 2, by: 3) { parts.insert(p[i]) }
-            }
-            for idx in parts { add(Library.partTexture(set: k.set, index: idx)?.0) }
+        // Kinds spawning near the entry point are priority; the rest
+        // cannot be seen in the first seconds and are deferred.
+        var nearKinds = Set<String>(), farKinds = Set<String>()
+        for sp in stageSpawns {
+            if abs(sp.x - px) < 700, abs(sp.y - py) < 400 { nearKinds.insert(sp.cls) }
+            else { farKinds.insert(sp.cls) }
         }
-        Library.preloadTextures(textures)
-        GameLog.log("WARM stage=\(stage.isEmpty ? "flat" : stage) textures=\(textures.count) hd=\(Library.hd)")
+        farKinds.subtract(nearKinds)
+        for (kinds, isNear) in [(nearKinds, true), (farKinds, false)] {
+            for kind in kinds {
+                guard let k = cfg?.enemies[kind] else { continue }
+                let set = k.set, walkBase = k.walkBase, walkMod = max(1, k.walkMod)
+                let job: () -> SKTexture? = {
+                    guard let fs = Library.frameSet(set) else { return nil }
+                    var parts = Set<Int>()
+                    for f in walkBase..<(walkBase + walkMod) where f >= 0 && f < fs.frames.count {
+                        let p = fs.frames[f].p
+                        for i in stride(from: 0, to: p.count - 2, by: 3) { parts.insert(p[i]) }
+                    }
+                    for idx in parts { _ = Library.partTexture(set: set, index: idx) }
+                    return nil
+                }
+                if isNear { priority.append(job) } else { deferred.append(job) }
+            }
+        }
+        // Priority: parallel decode/compose off the main thread, then
+        // async GPU upload. NOW LOADING's 0.9 s timer is no longer
+        // blocked by any of this.
+        let priorityJobs = priority, deferredJobs = deferred
+        DispatchQueue.global(qos: .userInitiated).async {
+            let collectLock = NSLock()
+            var textures: [SKTexture] = []
+            DispatchQueue.concurrentPerform(iterations: priorityJobs.count) { i in
+                if token.isCancelled { return }
+                if let t = priorityJobs[i]() {
+                    collectLock.lock(); textures.append(t); collectLock.unlock()
+                }
+            }
+            Library.preloadTextures(textures) {
+                GameLog.log("WARM stage=\(stageName) priority=\(priorityJobs.count) textures=\(textures.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000)) hd=\(hd) cancelled=\(token.isCancelled)")
+            }
+            // Deferred: 2-wide utility queue, after priority, so the
+            // tail of the working set fills in during early gameplay
+            // without competing with it for cores.
+            let queue = OperationQueue()
+            queue.maxConcurrentOperationCount = 2
+            queue.qualityOfService = .utility
+            for job in deferredJobs {
+                queue.addOperation {
+                    if !token.isCancelled { _ = job() }
+                }
+            }
+            queue.addOperation {
+                GameLog.log("WARM stage=\(stageName) deferred=\(deferredJobs.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000)) cancelled=\(token.isCancelled)")
+            }
+        }
     }
 
     // DiskSaw floor trap (exe 0x379F0 ctor / 0x37A60 process / 0x37BC0 scan; set KEY2X, frames 0xa2e..0xa44). Cycle: hidden (wait) -> emerge (frames 0xa2e+t/div,
@@ -8554,18 +8638,23 @@ final class ArenaScene: SKScene {
 
     /// Effect_READY::process/show (files 0x588F0/0x58910): counter
     /// increments each tick, deletes past 150; visible while
-    /// (counter >> 3) & 1 (8 ticks on, 8 off, starting hidden).
-    /// v4.233: presentation timing scaled x2 (300 ticks, 16 on/16 off)
-    /// so the real-time duration/blink is unchanged at 60 ticks/sec.
+    /// (counter >> 3) & 1 (8 ticks on, 8 off, starting hidden). The
+    /// effect never locks the player in DOS (it is a pure overlay
+    /// effect in the effect list), so movement during READY is
+    /// original behaviour and stays allowed.
+    /// v4.244: user found READY long at the v4.233 real-time-faithful
+    /// 300 ticks/60Hz = 5 s, so it now runs the DOS tick counts
+    /// unscaled: 150 ticks at 60 = 2.5 s, blink 8 on/8 off. Deliberate
+    /// deviation from the DOS real-time duration, user-directed.
     private func stepReady() {
         guard readyT >= 0 else { return }
         readyT += 1
-        if readyT > 300 {   // v4.233: was 150 at 30Hz
+        if readyT > 150 {   // v4.244: 2.5 s at 60 ticks (was 300 = 5 s)
             readyT = -1
             for n in readyNodes { n.removeFromParent() }; readyNodes = []
             return
         }
-        let vis = (readyT >> 4) & 1 == 1   // v4.233: 16 ticks on/off
+        let vis = (readyT >> 3) & 1 == 1   // v4.244: 8 ticks on/off
         for n in readyNodes { n.isHidden = !vis }
     }
 
@@ -8801,7 +8890,11 @@ final class ArenaScene: SKScene {
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 60)s" }
         if cards > 0 { t += " CARD\(cards)" }
         if specialKey > 0 { t += " KEY\(specialKey)" }
-        if heatPending != 0 { t += " DRINK\(abs(heatPending))" }   // SDProcessShow drink/heat pending, minimal
+        // v4.244: no DRINK suffix. heatPending also carries the idle
+        // cooling tick (-1 every 16 ticks, v4.227), so the old suffix
+        // blinked "DRINK1" under the HP bar at stage start with no
+        // drink involved (user video). The heat gauge itself shows
+        // drink/hot-drink drain; DOS has no such text.
         if t != hudText { hudText = t; hud.text = t }   // v4.201: was assigned every tick
         // v4.230 (P3): displayed HP drains 1/tick toward actual
         // (processEnergyBar file 0x84F50); 108px segments up to 3

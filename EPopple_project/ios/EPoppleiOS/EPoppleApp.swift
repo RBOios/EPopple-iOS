@@ -29,6 +29,9 @@ enum GameLog {
         return f
     }()
     private static var lastByKey: [String: Date] = [:]
+    /// v4.244: background warm-up can log (RES misses) off the main
+    /// thread; serialize file access + the throttle table.
+    private static let lock = NSLock()
     // v4.201: resolved once (the Documents directory never moves); was a
     // FileManager lookup on every log line.
     private static let url: URL? =
@@ -36,6 +39,7 @@ enum GameLog {
             .appendingPathComponent("launch.log")
     /// - Parameter key: when given, at most one line per second is written for that key.
     static func log(_ msg: String, key: String? = nil) {
+        lock.lock(); defer { lock.unlock() }
         if let key = key {
             let now = Date()
             if let last = lastByKey[key], now.timeIntervalSince(last) < 1.0 { return }
@@ -80,7 +84,7 @@ struct EPoppleApp: App {
     @State private var saves: [SaveData] = []
     init() {
         Breadcrumb.log("launch; resources=\(Library.root.path) exists=\(FileManager.default.fileExists(atPath: Library.root.path))")
-        GameLog.log("LAUNCH v4.243")
+        GameLog.log("LAUNCH v4.244")
         _ = GamepadManager.shared   // v4.217: register connect/disconnect + scan already-connected pads at launch
         Library.logInventory()
         saves = SaveStore.loadAll()   // v4.133: also migrates a v4.132 EPoppleSave.json into slot 1
