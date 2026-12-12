@@ -591,6 +591,13 @@ final class ArenaScene: SKScene {
     private var player = ActorNode(set: "CPULV1X")
     private let debugLayer = SKNode()
     private let hud = SKLabelNode(fontNamed: "Menlo")
+    // v4.268: run-jump hint at the MAP000 ? sign (x~2450, gap x2536..2670).
+    // The crossing is the DOS long run jump (double-tap direction to run,
+    // run counter >= 17, jump at the edge: 136px reach vs ~112px gap), but
+    // nothing in-game explained the double-tap, so show it once per entry.
+    private var runJumpHintShown = false
+    private var runJumpHintNode: SKNode?
+    private var runJumpHintT = 0
     private var hudText = ""   // v4.201: last assigned HUD string (SKLabelNode.text re-rasterises on assignment)
     // v4.222: DOS-style bottom-left HUD cluster (see layoutViewport):
     // character icon + lives number, framed blue energy (HP) bar, red
@@ -1038,7 +1045,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.267 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.268 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1942,6 +1949,7 @@ final class ArenaScene: SKScene {
     }
 
     private func buildStage() {
+        runJumpHintShown = false; runJumpHintNode?.removeFromParent(); runJumpHintNode = nil; runJumpHintT = 0   // v4.268
         interpSnapAll = true   // v4.215: stage load — reused nodes (player/camera) must not slide across maps
         bg?.removeFromParent(); bg = nil; for n in backdropNodes { n.removeFromParent() }; backdropNodes = []; for n in edgeFillNodes { n.removeFromParent() }; edgeFillNodes = []; for t in ockBackNodes { t.n.removeFromParent() }; ockBackNodes = []; floorMap = nil; stageSpawns = []
         for e in elevs { e.node?.removeFromParent(); e.actor?.removeFromParent() }; elevs = []
@@ -9453,7 +9461,39 @@ final class ArenaScene: SKScene {
         }
     }
 
+    /// v4.268: near the MAP000 ? signpost before the wide east gap
+    /// (left floor ends x2535..2559 by row, right floor starts x2664..2696,
+    /// both height 300; no elevator/button/warp spawn there — the red
+    /// pillar is baked Backobj art), show how to cross once per stage
+    /// entry: double-tap right to run, keep running, jump at the edge.
+    /// Offline sim (FLOOR0.DAT + port jump rules): long run jump moves
+    /// 4px/tick for ticks 5..38 = 136px; takeoff x2520..2560 at y1112..1128
+    /// lands with support on the far side (margin ~24px past the gap).
+    private func stepRunJumpHint() {
+        if let n = runJumpHintNode {
+            runJumpHintT += 1
+            if runJumpHintT > 360 { n.removeFromParent(); runJumpHintNode = nil }
+            else if runJumpHintT > 300 { n.alpha = CGFloat(360 - runJumpHintT) / 60 }
+            return
+        }
+        guard !runJumpHintShown, stage == "MAP000", inStage, !dialogActive, !locked,
+              px > 2280, px < 2560, sceneY(py) > 1060, sceneY(py) < 1180 else { return }
+        runJumpHintShown = true; runJumpHintT = 0
+        let label = SKLabelNode(fontNamed: "Menlo-Bold")
+        label.text = "오른쪽 두 번 눌러 달리기 → 끝에서 점프!"
+        label.fontSize = 13; label.fontColor = .white
+        label.horizontalAlignmentMode = .center; label.verticalAlignmentMode = .center
+        let bg = SKShapeNode(rectOf: CGSize(width: 330, height: 30), cornerRadius: 8)
+        bg.fillColor = SKColor(white: 0, alpha: 0.55); bg.strokeColor = .clear
+        let root = SKNode(); root.zPosition = 6150
+        root.position = CGPoint(x: 0, y: size.height / 2 - safeInsetsScene.top - 42)
+        root.addChild(bg); root.addChild(label); cam.addChild(root)
+        runJumpHintNode = root
+        GameLog.log("HINT run-jump sign pos=(\(Int(px)),\(Int(py))) stage=MAP000")
+    }
+
     private func step() {
+        stepRunJumpHint()   // v4.268
         halfRateTick += 1   // v4.233: presentation half-rate gate
         stepEntryFade()   // v4.230 (P4): fade-in ticks through dialog/drop freezes
         stepCutscenePanRain()   // v4.230 (P6): pan + rain tick through dialog freezes
