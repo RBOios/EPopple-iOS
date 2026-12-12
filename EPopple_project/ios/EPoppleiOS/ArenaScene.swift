@@ -344,6 +344,10 @@ final class ArenaScene: SKScene {
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
         var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002); v4.169: 2 = guard Snow
         var patrolLo: CGFloat = 0, patrolHi: CGFloat = 0   // v4.170: Trans1 +0xab/+0xaf player-y activation band (map-y); 0/0 = none
+        var contactDmg = 0     // v4.228: per-spawn contact/attack damage override (Trans1 variant); 0 = cfg table
+        var rangeX: CGFloat = 0, rangeY: CGFloat = 0   // v4.228: Trans1 activation range (ctor range selector); 0 = none
+        var patrolXLo: CGFloat = 0, patrolXHi: CGFloat = 0   // v4.228: Chip1 patrol x bounds (spawn x +- ecx)
+        var waitT = 0          // v4.228: Monitor pre-attack wait (50 ticks)
         var bState = 1, bTick = 0   // v4.163: Boss1 exe state (+0x42) and its counter (+0x83, or +0x43 in reactions)
         var bHitCount = 0      // Boss1 +0x8b: reactions since the last reset; == 2 (pre-transform) / == 1 (post) arms the state-0x13 counterattack
         var bHitFlag = false   // Boss1 +0x98: set when an attack scan connects, cleared on attack entry
@@ -355,12 +359,124 @@ final class ArenaScene: SKScene {
         var bTargetX: CGFloat = 246, bTargetY: CGFloat = 357   // v4.171: MotorBoss target (+0x98/+0x9c, map coords)
         var bZ: CGFloat = 0    // v4.171: MotorBoss absolute z (+0x2d); lift is derived against the floor
     }
-    private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (192, 128), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64), "Bolt1": (192, 90), "SummonBolt": (192, 90)]   // v4.198: commander/summon speeds (ctor +0x60/+0x64)
+    private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (128, 64), "Key2": (170, 80), "Chip1": (30, 40), "Nut1": (64, 40), "Snow": (64, 40), "Enter": (64, 40), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64), "Bolt1": (192, 90), "SummonBolt": (192, 90)]   // v4.198: commander/summon speeds (ctor +0x60/+0x64)
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
         if let sp = sp, sp.count >= 2 { return (sp[0], sp[1]) }
         return Self.speedTable[kind] ?? (64, 40)
     }
     private var nextID = 0
+    /// v4.228: per-spawn ctor args exported from docs/analysis/spawns.json (code-side table;
+    /// packs unchanged — safer than regenerating game1.pack for spawn metadata).
+    /// (speeds, hp, gem, patrolYLo, patrolYHi, rangeX, rangeY, strong, patrolXLo, patrolXHi);
+    /// gem -1 = drops nothing (MAP002 Condens). Trans1: patrol band = ecx..stack[0],
+    /// range selector stack[1] (0:256/220 1:128/170 2:96/130 3:64/100), speed byte stack[2]
+    /// (0:90/32 1:128/64 2:160/96 3:192/128) — stage counts 128/64 x15, 160/96 x7, 192/128 x1.
+    /// Stander1: last ctor arg = strong flag (MAP004 x11 strong HP60/gem3, early HP16/gem1).
+    /// Nut1/Snow/Enter: s60 = ctor arg 0, s64 = 40 (HP/gem 94/4, 86/3, 200/8).
+    private static let spawnArgs: [String: ([Int], Int, Int, CGFloat, CGFloat, CGFloat, CGFloat, Bool, CGFloat, CGFloat)] = [
+        "MAP000:Trans1:1735,1116": ([160, 96], 40, 2, 1024, 1200, 128, 170, false, 0, 0),
+        "MAP000:Trans1:2722,996": ([160, 96], 40, 2, 1024, 1068, 128, 170, false, 0, 0),
+        "MAP000:Trans1:2844,997": ([128, 64], 40, 2, 1024, 1068, 128, 170, false, 0, 0),
+        "MAP000:Stander1:2780,1004": ([64, 40], 16, 1, 0, 0, 0, 0, false, 0, 0),
+        "MAP001:Stander1:471,1176": ([64, 40], 16, 1, 0, 0, 0, 0, false, 0, 0),
+        "MAP001:Stander1:1172,1103": ([34, 40], 16, 1, 0, 0, 0, 0, false, 0, 0),
+        "MAP001:Stander1:1226,1135": ([64, 40], 16, 1, 0, 0, 0, 0, false, 0, 0),
+        "MAP001:Stander1:126,848": ([54, 40], 16, 1, 0, 0, 0, 0, false, 0, 0),
+        "MAP001:Trans1:144,929": ([128, 64], 40, 2, 800, 1000, 64, 100, false, 0, 0),
+        "MAP001:Stander1:634,819": ([60, 40], 16, 1, 0, 0, 0, 0, false, 0, 0),
+        "MAP001:Chip1:1195,747": ([30, 40], 50, 8, 0, 0, 0, 0, false, 1105, 1285),
+        "MAP001:Chip1:1201,787": ([30, 40], 50, 8, 0, 0, 0, 0, false, 1111, 1291),
+        "MAP001:Trans1:1274,700": ([128, 64], 40, 2, 600, 800, 96, 130, false, 0, 0),
+        "MAP002:Trans1:150,1290": ([128, 64], 40, 2, 1200, 1400, 128, 170, false, 0, 0),
+        "MAP002:Trans1:394,1292": ([160, 96], 40, 2, 1200, 1400, 128, 170, false, 0, 0),
+        "MAP002:Stander1:1216,1094": ([34, 40], 16, 1, 0, 0, 0, 0, false, 0, 0),
+        "MAP002:Condens:1362,1124": ([128, 64], 32, -1, 0, 0, 0, 0, false, 0, 0),
+        "MAP002:Trans1:1580,1072": ([160, 96], 40, 2, 800, 1200, 64, 100, false, 0, 0),
+        "MAP002:Trans1:1436,1060": ([128, 64], 40, 2, 800, 1200, 64, 100, false, 0, 0),
+        "MAP002:Trans1:917,1043": ([128, 64], 40, 2, 900, 1120, 64, 100, false, 0, 0),
+        "MAP002:Trans1:909,1061": ([160, 96], 40, 2, 900, 1120, 64, 100, false, 0, 0),
+        "MAP003:Nut1:428,1096": ([64, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:856,983": ([128, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:1224,1000": ([128, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Trans1:698,1022": ([128, 64], 40, 2, 800, 1100, 64, 100, false, 0, 0),
+        "MAP003:Trans1:634,992": ([160, 96], 40, 2, 800, 1100, 96, 130, false, 0, 0),
+        "MAP003:Nut1:728,922": ([128, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:1163,917": ([96, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:1742,928": ([128, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:1862,900": ([112, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:2042,1072": ([128, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:2074,1096": ([96, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP003:Nut1:2281,938": ([128, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP004:Trans1:293,2350": ([128, 64], 40, 2, 2100, 2400, 64, 100, false, 0, 0),
+        "MAP004:Trans1:560,2360": ([128, 64], 40, 2, 2100, 2400, 64, 100, false, 0, 0),
+        "MAP004:Stander1:642,2315": ([34, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Stander1:789,2243": ([32, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Trans1:1005,2314": ([128, 64], 40, 2, 2100, 2400, 96, 130, false, 0, 0),
+        "MAP004:Trans1:920,2288": ([192, 128], 40, 2, 2100, 2400, 128, 170, false, 0, 0),
+        "MAP004:Trans1:906,2312": ([160, 96], 40, 2, 2100, 2400, 64, 100, false, 0, 0),
+        "MAP004:Stander1:708,2305": ([32, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Stander1:1043,2190": ([32, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Stander1:795,2051": ([20, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Trans1:880,2060": ([128, 64], 40, 2, 1900, 2400, 128, 170, false, 0, 0),
+        "MAP004:Trans1:424,2040": ([128, 64], 40, 2, 1900, 2400, 128, 170, false, 0, 0),
+        "MAP004:Stander1:145,2038": ([32, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Stander1:217,1974": ([20, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Stander1:575,1952": ([32, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Stander1:637,1910": ([30, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Trans1:420,1900": ([128, 64], 40, 2, 1800, 2400, 128, 170, false, 0, 0),
+        "MAP004:Trans1:256,1764": ([128, 64], 40, 2, 1700, 2400, 128, 170, false, 0, 0),
+        "MAP004:Stander1:167,1698": ([32, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP004:Trans1:825,897": ([128, 64], 40, 2, 800, 1000, 128, 170, false, 0, 0),
+        "MAP004:Stander1:779,964": ([32, 40], 60, 3, 0, 0, 0, 0, true, 0, 0),
+        "MAP006:Nut1:1000,1737": ([64, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Nut1:467,1725": ([34, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Nut1:329,1731": ([64, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Nut1:626,1617": ([34, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Nut1:320,1592": ([64, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Nut1:858,1659": ([54, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Nut1:70,1606": ([64, 40], 94, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:561,1360": ([124, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:608,1378": ([64, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:668,1399": ([90, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:705,1423": ([100, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:1180,1255": ([60, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:1284,1290": ([80, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:796,1250": ([50, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:425,1236": ([50, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP006:Snow:489,1203": ([40, 40], 86, 3, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1102,1092": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1425,1087": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1336,1134": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:780,1155": ([60, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:568,1167": ([80, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:225,1152": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:294,1110": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:552,1070": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:893,1082": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:465,1020": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:330,1075": ([70, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:817,934": ([50, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1316,1024": ([50, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1414,968": ([90, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1250,968": ([60, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1408,1010": ([70, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1498,1032": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1285,990": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:810,840": ([60, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1010,832": ([50, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:714,872": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:734,902": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1090,722": ([50, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1416,740": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1452,776": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1958,1090": ([50, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:1912,1094": ([70, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:2042,1024": ([50, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Enter:2412,1046": ([70, 40], 200, 8, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:2330,1098": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1832,1024": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+        "MAP007:Key2:1892,1026": ([170, 80], 115, 4, 0, 0, 0, 0, false, 0, 0),
+    ]
 
     // v4.198: Bolt1/SummonBolt are missing from _arena.json (so the MAP003
     // ControlSummonBoltCommander spawns were filtered out and never appeared);
@@ -370,12 +486,22 @@ final class ArenaScene: SKScene {
     // Contact damage is a guess (scanAttack not decoded).
     private let cfg: ArenaConfig? = {
         guard var c = Library.load(ArenaConfig.self, "Data/_arena.json") else { return nil }
-        if c.enemies["Bolt1"] == nil {
-            c.enemies["Bolt1"] = ArenaConfig.EnemyKind(set: "BOLTX", walkBase: 30, walkMod: 60, still: nil, hp: [40, 40], contact: [4, 4], guess: ["contact damage"])
-        }
-        if c.enemies["SummonBolt"] == nil {
-            c.enemies["SummonBolt"] = ArenaConfig.EnemyKind(set: "BOLTX", walkBase: 30, walkMod: 60, still: nil, hp: [1, 1], contact: [3, 3], guess: ["contact damage"])
-        }
+        // v4.228: Bolt1/SummonBolt contact damage 5/5 (scanAttack); trigger |dx|<35, |dy|<30 in stepEnemies.
+        c.enemies["Bolt1"] = ArenaConfig.EnemyKind(set: "BOLTX", walkBase: 30, walkMod: 60, still: nil, hp: [40, 40], contact: [5, 5], guess: [])
+        c.enemies["SummonBolt"] = ArenaConfig.EnemyKind(set: "BOLTX", walkBase: 30, walkMod: 60, still: nil, hp: [1, 1], contact: [5, 5], guess: [])
+        // v4.228: Key2 (MAP007 x17) and Chip1 (MAP001 x2) were missing from _arena.json, so their
+        // stage spawns were filtered out and they never appeared. Code-side cfg (pack unchanged):
+        // Key2 ctor file 0x12BDA0 HP 115, gems 4, speeds 170/80, halfW 18, h 36, depth 5 (bodies
+        // already in _hitboxes.json); attacks dmg 4 t22-29 / dmg 8 t43-49 (scanAttack file
+        // 0x12DBB0) via multiAttack — walk/attack frame bases are not decoded (0/30 guess).
+        // Chip1 ctor file 0x49950 HP 50, gems 8, halfW 9, h 5, depth 8; melee-invulnerable
+        // (base setAttacked returns 0), contact dmg 3 ground / 6 air (scanAttack file 0x4AEA0),
+        // patrol x +- ecx (90) from the spawn args; walk frame 470+%4 (enemy_states.json).
+        c.enemies["Key2"] = ArenaConfig.EnemyKind(set: "KEY2X", walkBase: 0, walkMod: 30, still: nil, hp: [115, 115], contact: [4, 4], guess: ["walk/attack frames"])
+        c.enemies["Chip1"] = ArenaConfig.EnemyKind(set: "CHIPX", walkBase: 470, walkMod: 4, still: nil, hp: [50, 50], contact: [3, 6], guess: ["speeds 30/40 from spawn args"])
+        // v4.228: stage Trans1 are all variant 0 (HP 40, gems 2, dmg 4); _arena.json carried the
+        // variant-1 HP 90. Variants: v0 HP40/gem2/dmg4, v1 HP90/gem4/dmg5, v2 HP64/gem3/dmg4.
+        c.enemies["Trans1"] = ArenaConfig.EnemyKind(set: "TRANSX", walkBase: 141, walkMod: 25, still: nil, hp: [40, 40], contact: [4, 4], guess: [])
         return c
     }()
     private let atr: [String: [Int]] = Library.load([String: [Int]].self, "Data/_atr_tables.json") ?? [:]
@@ -649,7 +775,7 @@ final class ArenaScene: SKScene {
         "KeyOldman": (1327, 16),
         "SpecialKey": (1491, 13)]
     /// SpecialKey appearance by keys held (ITEM17 NFS frames, verified against Popple.da3 ITEM17.NFS + the pack's ITEM17.json).
-    private var specialKeyAnim: (base: Int, n: Int) { let k = min(specialKey, 4); return ([1491, 1505, 1519, 1533, 1547][k], k == 4 ? 1 : 13) }
+    private var specialKeyAnim: (base: Int, n: Int) { let k = min(specialKey, 4); return ([1547, 1533, 1491, 1505, 1519][k], k == 4 ? 1 : 13) }   // v4.228: field sprite order by keys held
     /// v4.143: KeyDisk quest (MAP001) — exe KeyDisk ctor (file 0x7ACD0) frame base/count by disk id (55: 565/12, 56: 578/12);
     /// arrow centre (ax,ay) from KeyDisk::process (file 0x7AE40) + EffectArrowSign::show (file 0x58F20) — the show draws at
     /// (edx,ecx), not the actor position (edx,ebx); elevator (ex,ey) from KeyProcess (file 0xC4B60). The arrow is four
@@ -749,7 +875,11 @@ final class ArenaScene: SKScene {
     private var planted: [Planted] = []
     private struct Missile { var node: SKShapeNode; var x: CGFloat, y: CGFloat; var vx: CGFloat, vy: CGFloat; var ex: Int, ey: Int; var t = 0 }
     private var missiles: [Missile] = []
-    private var items: [(cls: String, x: CGFloat, y: CGFloat, node: ActorNode?, n: Int)] = []
+    private var items: [(cls: String, x: CGFloat, y: CGFloat, node: ActorNode?, n: Int, key: String)] = []   // v4.228: key = one-time stage-item id ("" = drop, respawns freely)
+    private var pickedItems: Set<String> = []   // v4.228: one-time stage items taken (persisted in SaveData.pickedItems)
+    private var eventItems: [(cls: String, x: CGFloat, y: CGFloat, n: Int, key: String)] = []   // v4.228: ev:true items, dropped on proximity (see rebuildItems)
+    private var armedMines: [(x: CGFloat, y: CGFloat, node: ActorNode)] = []   // v4.228: MAP007 placed mines (n=0) are armed hazards, not pickups
+    private var diodCtrlT = -1, diodCtrlCount = 0   // v4.228: MAP001 ControlKey2Stage1 Diod spawner counter/count
     private var inStage: Bool { floorMap != nil }
     private var worldW: CGFloat { inStage ? mapW : size.width }
 
@@ -1060,7 +1190,7 @@ final class ArenaScene: SKScene {
     // lift, so lift is kept as eZ - groundZ and synchronised here — behaviour-neutral.
     // Heights-OFF policy: enemy z is always tracked (the toggle is a player-only port
     // option; the exe has no such switch), but nothing reads it for behaviour yet.
-    private static let enemyHalf: [String: Int] = ["Stander1": 7, "Tracer1": 7, "Trans1": 10, "Chip1": 7, "Chip2": 7, "Disc1": 6, "HighQuality": 7, "Diod": 10, "Condens": 8, "Nut1": 7, "Bolt1": 7, "SummonBolt": 7, "Motor": 10, "Roach": 6, "Piano": 7, "Monitor": 6, "Snow": 7, "WalkBomb": 4, "Mouse": 10, "Enter": 8, "Key2": 6, "Boss1": 20, "MotorBoss": 7, "Megatron": 7, "Ocking2": 8, "Banana": 0, "Cooler": 0]
+    private static let enemyHalf: [String: Int] = ["Stander1": 7, "Tracer1": 7, "Trans1": 10, "Chip1": 9, "Chip2": 9, "Disc1": 6, "HighQuality": 7, "Diod": 10, "Condens": 8, "Nut1": 7, "Bolt1": 7, "SummonBolt": 7, "Motor": 10, "Roach": 6, "Piano": 7, "Monitor": 6, "Snow": 7, "WalkBomb": 4, "Mouse": 10, "Enter": 8, "Key2": 18, "Boss1": 20, "MotorBoss": 7, "Megatron": 7, "Ocking2": 8, "Banana": 0, "Cooler": 0]
     private func refreshEnemySamples(_ i: Int) {
         let e = enemies[i]
         guard let f = floorMap else { enemies[i].sampleL = 300; enemies[i].sampleC = 300; enemies[i].sampleR = 300; return }
@@ -1291,6 +1421,9 @@ final class ArenaScene: SKScene {
                 // v4.190: MAP002 arena spots — the ev copies are Control2Stage2's
                 // waves (stepArena spawns them) and the plain Diod x4 exist only
                 // once DS:0x7b18 is clear (createObjects2 else-branch, file 0x55738).
+                // v4.228: Banana ev copies are the respawn chain, not extra spawns (10 -> 5);
+                // MAP001 ev Diod x9 belong to ControlKey2Stage1's timed spawner (stepDiodControl).
+                if s.ev == true, s.cls == "Banana" || (stage == "MAP001" && s.cls == "Diod") { return false }
                 if stage == "MAP004" {
                     // v4.191: createObjects4 (file 0xE9C00) branches on DS:0x7b58/0x7b59:
                     // Control8 (dialog, HQ posed) -> Control9 (statue + fight) -> plain
@@ -1354,11 +1487,11 @@ final class ArenaScene: SKScene {
     /// 0xe = Drink (-80 heat); MAP004's 0x33 (SpecialKey) is granted by breakRock, not a rock drop.
     private static let rockDrops: [String: (cls: String, n: Int)] = [
         "MAP006:1352,1728": ("ItemMine1", 10), "MAP006:264,1712": ("ItemBomb", 5), "MAP006:192,1552": ("ItemMine1", 12), "MAP006:280,1688": ("ItemDrink", 1)]
-    private func dropItem(_ cls: String, n: Int, x: CGFloat, y: CGFloat) {
+    private func dropItem(_ cls: String, n: Int, x: CGFloat, y: CGFloat, key: String = "") {
         guard let a = Self.itemAnim[cls] else { return }
         let node = ActorNode(set: "ITEM17"); node.show(a.base)
         node.position = CGPoint(x: x, y: y); node.zPosition = 2000 - y; addChild(node)
-        items.append((cls, x, y, node, n))
+        items.append((cls, x, y, node, n, key))
     }
     private func rockBlocks(_ x: CGFloat, _ y: CGFloat) -> Bool {
         for r in rocks where r.brk < 0 && abs(x - r.x) < 26 && abs(y - r.y) < 8 { return true }
@@ -1784,9 +1917,14 @@ final class ArenaScene: SKScene {
         footprints.append((n, y, 0, left))
     }
     // MARK: gems (exe: processItemCreate 0x4e920, Gem 0x4f670/0x4f770, level-up check in Player::process 0x5e2fd)
-    /// Gem value of each enemy (ctor field +0x53). Unknown arena kinds use 2 (guess); Trans1 varies by variant (guess 3).
-    private static let gemValue: [String: Int] = ["Disc1": 1, "Bolt1": 2, "Condens": 2, "Tracer1": 2, "WalkBomb": 2, "Monitor": 3, "Roach": 3, "Snow": 3,
-        "Key2": 4, "Nut1": 4, "Piano": 5, "Motor": 6, "Mouse": 7, "Chip1": 8, "Chip2": 8, "Enter": 8, "Trans1": 3, "MotorBoss": 7, "Megatron": 7]   // v4.173: MegatronBoss ctor +0x7b = 7 (file 0x121B6F)   // v4.171: MotorBoss ctor +0x7b = 7 (file 0xE3E8F)
+    /// Gem value of each enemy (ctor field +0x53). v4.228: Trans1 variant 0 = 2 (v1 4 / v2 3 via
+    /// per-spawn override), HighQuality 5, Stander1 1 (strong 3 via override).
+    private static let gemValue: [String: Int] = ["Disc1": 1, "Stander1": 1, "Bolt1": 2, "Condens": 2, "Tracer1": 2, "WalkBomb": 2, "Trans1": 2, "Monitor": 3, "Roach": 3, "Snow": 3,
+        "Key2": 4, "Nut1": 4, "Piano": 5, "HighQuality": 5, "Motor": 6, "Mouse": 7, "Chip1": 8, "Chip2": 8, "Enter": 8, "MotorBoss": 7, "Megatron": 7]   // v4.173: MegatronBoss ctor +0x7b = 7 (file 0x121B6F)   // v4.171: MotorBoss ctor +0x7b = 7 (file 0xE3E8F)
+    /// v4.228: only these classes call processItemCreate on death (DOS caller whitelist).
+    /// Stander1/Diod/Banana/HighQuality/Boss1/Ocking drop nothing generic; boss scripted
+    /// rewards use force: true and are separate (next version).
+    private static let dropWhitelist: Set<String> = ["Tracer1", "Trans1", "Chip1", "Chip2", "Disc1", "Condens", "Nut1", "Bolt1", "Motor", "Roach", "Piano", "Monitor", "Snow", "WalkBomb", "Mouse", "Key2", "Enter"]
     /// Gems needed per level (initLevel +0x84): Lv1 50, Lv2 130, Lv3 280, Lv4 500; Lv5/Sp 100000 (never).
     private static let gemNeed: [String: Int] = ["1": 50, "2": 130, "3": 280, "4": 500, "5": 100000, "Sp": 100000]
     private static let gemOffsets: [(Int, Int)] = [(-5, 4), (3, 5), (-3, -4), (5, 3), (-2, -1), (2, 1), (1, -5), (-1, 3)]
@@ -1802,15 +1940,19 @@ final class ArenaScene: SKScene {
     }
     /// processItemCreate: 33% a random item (cascade below), else gems worth the enemy's value.
     private func dropGems(_ i: Int, force: Bool = false) {
-        if enemies[i].kind == "SummonBolt" { return }   // v4.198: ctor +0x53 = 0 gems (file 0xD2DB0)
+        if !force && !Self.dropWhitelist.contains(enemies[i].kind) { return }   // v4.228: no generic drop (incl. SummonBolt gem 0)
+        if enemies[i].gem < 0 { return }   // v4.228: MAP002 Condens (1362,1124) gem 0
         // Motor gem variant (ctor +0x53): MAP004's HP-100 variant drops 4 gems, the normal HP-147 one drops 6 (v4.129)
         let g = enemies[i].gem > 0 ? enemies[i].gem : (enemies[i].kind == "Motor" && stage == "MAP004" ? 4 : (Self.gemValue[enemies[i].kind] ?? 2)), x = enemies[i].x, y = enemies[i].y
+        if g <= 0 { return }
         if !force && Int.random(in: 0..<100, using: &rng) < 33 { dropRandomItem(x, y); return }
         if g < 5 { addGem(x, y, g); return }
+        // v4.228: processItemCreate (file 0x74F20) split — value >= 8 is total 8
+        // (one 4-gem + one extra 4-gem), not 4 + 8x4 = 36 as before.
         addGem(x, y, 4)
         var spots = Self.gemOffsets.map { CGPoint(x: x + CGFloat($0.0), y: y - CGFloat($0.1)) }
         if inStage { spots = spots.filter { walkable($0.x, $0.y) } }
-        if g >= 8 { for p in spots { addGem(p.x, p.y, 4) } }
+        if g >= 8 { if let p = spots.first { addGem(p.x, p.y, 4) } }
         else { for p in spots.prefix(g - 4) { addGem(p.x, p.y, 1) } }
     }
     /// Random item cascade of processItemCreate: r = rand & 0x7f against the upper bounds below (names from the vtable each branch installs).
@@ -2301,10 +2443,9 @@ final class ArenaScene: SKScene {
     private func clearGems() { for g in gemDrops { g.node.removeFromParent() }; gemDrops = [] }
 
     private var specialKey = 0, cards = 0
-    /// v4.225: the single SpecialKey cap (field pickup already capped at 4;
-    /// the MAP004 rock grant was uncapped). A later version may raise this
-    /// to 5 for the Boss4 key — change it here only.
-    private static let specialKeyCap = 4
+    /// v4.228: cap 5 (Boss4 drops the fifth key at (340,321)); the MAP006
+    /// special door requires exactly 5 and consumes all 5.
+    private static let specialKeyCap = 5
     private func grantSpecialKey() { specialKey = min(Self.specialKeyCap, specialKey + 1) }
     private func breakRock(_ i: Int) {
         rocks[i].brk = 0
@@ -2497,7 +2638,8 @@ final class ArenaScene: SKScene {
         rebuildRocks()
         rebuildSnowPunches()   // v4.161: MAP006 Snow_Punch stacks + SnowBomb floor walls
         for it in items { it.node?.removeFromParent() }
-        items = []
+        items = []; eventItems = []
+        for m in armedMines { m.node.removeFromParent() }; armedMines = []   // v4.228
         for a in arrowSigns { for n in a.nodes { n.removeFromParent() } }   // v4.143: arrow signs are stage-scoped, like items
         arrowSigns = []
         guard inStage else { return }
@@ -2511,6 +2653,30 @@ final class ArenaScene: SKScene {
             if sp.cls == "SpecialKey", stage == "MAP001", map001OldStage != 2 { continue }   // v4.196: the old man's SpecialKey exists only after the rescue dialog and until picked (exe DS:0x7ad2/0x7ad3 chain, file 0x534B5)
             if sp.cls == "KeyDisk", stage == "MAP002", sp.x == 1965, sp.y == 854 { continue }   // v4.156: disk 59 is held by ControlKey1Stage2's KeyPlace (1965,860), released after the ambush — not a stage-start item
             if sp.cls == "KeyDisk", let q = keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)), pickedKeyDisks.contains(q.id) || (q.id == 62 && map003EventStage < 2) || (q.id == 63 && map003EventStage < 4) { continue }   // v4.188: createObjects3 flag chain gates disk 62/63 spawns   // v4.168: picked disks do not respawn (exe spawn gate cleared)
+            // v4.228: one-time stage items (flag-gated in DOS) do not respawn on re-entry;
+            // consumable farming by re-entry is gone (random enemy drops remain the refill).
+            // KeyDisk/SpecialKey/KeyOldman/TelephoneCard keep their own gates above and are
+            // not recorded here, so progression items stay obtainable exactly as before.
+            let itemKey = "\(stage):\(sp.cls):\(sp.x),\(sp.y)"
+            let oneTime = !["KeyDisk", "SpecialKey", "KeyOldman", "TelephoneCard"].contains(sp.cls)
+            if oneTime && pickedItems.contains(itemKey) { continue }
+            // v4.228: MAP007 placed mines (n=0, x15) are ARMED hazards (dmg 12, |dx|<20,
+            // |dy|<10, z +-6, hurt the player too), not pickups — stepArmedMines.
+            if sp.cls == "ItemMine1", (sp.n ?? 1) == 0 {
+                let mn = ActorNode(set: "ITEM17"); mn.show(193)
+                let mx = CGFloat(sp.x), my = sceneY(CGFloat(sp.y))
+                mn.position = CGPoint(x: mx, y: my); mn.zPosition = 2000 - my; addChild(mn)
+                armedMines.append((mx, my, mn)); continue
+            }
+            // v4.228: ev:true items are dropped by their event controls, not placed at stage
+            // start (MAP001 Energy/Drink set, MAP002 JumpShoes/Energy3/Mine, MAP006
+            // Energy1/Drink set). Approximation: held in eventItems and dropped when the
+            // player first comes within 300x220 (stepEventItems), once per entry, and
+            // one-time across entries via pickedItems once taken.
+            if sp.ev == true {
+                eventItems.append((sp.cls, CGFloat(sp.x), sceneY(CGFloat(sp.y)), max(1, sp.n ?? 1), oneTime ? itemKey : ""))
+                continue
+            }
             let q = sp.cls == "KeyDisk" ? keyDiskQuest(atX: CGFloat(sp.x), y: CGFloat(sp.y)) : nil   // v4.143: KeyDisk frames are ITEM17 (565/578), set by disk id
             let n = ActorNode(set: "ITEM17")
             n.show(sp.cls == "SpecialKey" ? specialKeyAnim.base : (q?.base ?? Self.itemAnim[sp.cls]!.base))
@@ -2522,11 +2688,38 @@ final class ArenaScene: SKScene {
             // x2, MAP002 (1514,1135) x1, MAP006 (1127,1728) x2, MAP007
             // (1406,1042) x3 + (1618,856) x1. Other timed items already have n.
             let rocketN = ["MAP001:171,744": 2, "MAP002:1514,1135": 1, "MAP006:1127,1728": 2, "MAP007:1406,1042": 3, "MAP007:1618,856": 1]["\(stage):\(sp.x),\(sp.y)"]
-            items.append((sp.cls, x, y, n, sp.cls == "ItemRocketPunch" ? (rocketN ?? sp.n ?? 1) : (sp.n ?? 1)))
+            items.append((sp.cls, x, y, n, sp.cls == "ItemRocketPunch" ? (rocketN ?? sp.n ?? 1) : (sp.n ?? 1), oneTime ? itemKey : ""))
         }
     }
 
+    /// v4.228: drop held ev:true items on first proximity (see rebuildItems).
+    private func stepEventItems() {
+        for i in eventItems.indices.reversed() {
+            let e = eventItems[i]
+            guard abs(e.x - px) < 300, abs(e.y - py) < 220 else { continue }
+            dropItem(e.cls, n: e.n, x: e.x, y: e.y, key: e.key)
+            GameLog.log("EVENTITEM drop \(e.cls) pos=(\(Int(e.x)),\(Int(sceneY(e.y)))) stage=\(stage)")
+            eventItems.remove(at: i)
+        }
+    }
+    /// v4.228: armed placed mines — trigger on player or enemy overlap, dmg 12 both,
+    /// z within +-6 (player pz / enemy lift). One-shot per stage entry.
+    private func stepArmedMines() {
+        for i in armedMines.indices.reversed() {
+            let m = armedMines[i]
+            m.node.show(193 + (itemTick / 3) % 4)
+            let playerOn = !playerDead && abs(px - m.x) < 20 && abs(py - m.y) < 10 && pz < 6
+            let enemyOn = enemies.contains { !$0.dead && abs($0.x - m.x) < 20 && abs($0.y - m.y) < 10 && $0.lift < 6 }
+            guard playerOn || enemyOn else { continue }
+            _ = blast(x: m.x, y: m.y, kind: 1, z: 0)
+            if playerOn, invuln == 0, godTimer == 0 { hurtPlayer(12, fromX: m.x) }
+            Sfx.play("EXPLODE")
+            GameLog.log("ARMEDMINE boom pos=(\(Int(m.x)),\(Int(sceneY(m.y)))) player=\(playerOn) stage=\(stage)")
+            m.node.removeFromParent(); armedMines.remove(at: i)
+        }
+    }
     private func stepItems() {
+        stepEventItems(); stepArmedMines()   // v4.228
         itemTick += 1
         for it in items {
             let a: (base: Int, n: Int)?
@@ -2563,6 +2756,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "SpecialKey" { grantSpecialKey(); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() }; if stage == "MAP001", it.x == 870 { map001OldStage = 3; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared); v4.196: old man's key picked (flagPtr DS:0x7ad3 cleared)
             else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets) power=\(powerGloves) speed=\(speedGloves) roller=\(rollers) shoes=\(jumpShoes)")
+            if !it.key.isEmpty { pickedItems.insert(it.key); autoSave() }   // v4.228: one-time stage item, persisted
             Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
             it.node?.removeFromParent(); items.remove(at: i)
         }
@@ -2995,7 +3189,7 @@ final class ArenaScene: SKScene {
         let x = q.x, y = sceneY(q.y)
         n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y
         addChild(n)
-        items.append(("KeyDisk", x, y, n, q.n))
+        items.append(("KeyDisk", x, y, n, q.n, ""))
         GameLog.log("SPEAKER disk released id=\(q.id) pos=(\(Int(q.x)),\(Int(q.y))) stage=MAP007")
     }
 
@@ -3059,8 +3253,8 @@ final class ArenaScene: SKScene {
                 caveT = 0
             }
         }
-        if stage == "MAP006", specialKey > 0, doorT == 0, spclT == 0, jumpT < 0, abs(px - 303) < 40, abs(sceneY(py) - 1550) < 30 {
-            specialKey -= 1; doorT = 1; spclReturn = CGPoint(x: px, y: py); onStatus?("SpecialKey used"); GameLog.log("DOOR key used stage=MAP006 keys=\(specialKey) pos=(303,1550)")   // ControlSpecialOpenDoor (0xF9E50): key door, players locked
+        if stage == "MAP006", specialKey == 5, doorT == 0, spclT == 0, jumpT < 0, abs(px - 303) < 40, abs(sceneY(py) - 1550) < 30 {
+            specialKey = 0; doorT = 1; spclReturn = CGPoint(x: px, y: py); onStatus?("SpecialKey used"); GameLog.log("DOOR keys used stage=MAP006 keys=0 pos=(303,1550)")   // v4.228: exactly 5 keys, all consumed (ControlSpecialOpenDoor 0xF9E50)
         }
         if stage == "MAP006", warpT == 0, doorT == 0, spclT == 0, levelUpT == 0, jumpT < 0, fallT < 0, px > 590, px < 635, let f = floorMap {
             let my = Int(mapH - py)
@@ -5945,6 +6139,7 @@ final class ArenaScene: SKScene {
             createRoach = []   // v4.179
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
+            diodCtrlT = -1; diodCtrlCount = 0   // v4.228
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let entry = stageEntry(); px = entry.pos.x; py = entry.pos.y
             dosViewCentre = entry.viewCentre.map { clampedCamera($0) }
@@ -6065,7 +6260,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes)   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, pickedItems: pickedItems.sorted())   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -6088,6 +6283,7 @@ final class ArenaScene: SKScene {
         // 2-segment remnants + opened cells, so a continue into MAP006 stays open.
         snowBomb1Done = s.snowBomb1Done; snowBomb2Done = s.snowBomb2Done
         pickedKeyDisks = Set(s.pickedKeyDisks)   // v4.168: before buildStage/reset — rebuildItems and the quest elevators read it
+        pickedItems = Set(s.pickedItems)   // v4.228: before buildStage/reset — rebuildItems reads it
         speakerPasswordSolved = s.speakerPasswordSolved; speakerPowerOn = s.speakerPowerOn; speakerBridgeDone = s.speakerBridgeDone   // v4.178: before buildStage — Elevator3 gating reads it
         map003EventStage = s.map003EventStage   // v4.188: before buildStage — disk 62/63 spawn gating reads it
         arenaDone = s.map002ArenaDone   // v4.190: before buildStage — arena arming + Diod spawn gating read it
@@ -6127,7 +6323,7 @@ final class ArenaScene: SKScene {
     /// Standalone Arena-tab stage picks do not call this (debug behaviour).
     func resetProgressForNewGame() {
         snowBomb1Done = false; snowBomb2Done = false
-        warpActive = []; specialRoomDone = false; pickedKeyDisks = []
+        warpActive = []; specialRoomDone = false; pickedKeyDisks = []; pickedItems = []   // v4.228
         speakerPasswordSolved = false; speakerPowerOn = false; speakerBridgeDone = false   // v4.178
         map003EventStage = 0; map003PendingEvent = 0   // v4.188
         arenaDone = false   // v4.190
@@ -6733,7 +6929,7 @@ final class ArenaScene: SKScene {
     /// kinds are excluded (interpretation; audit names scanCatch only).
     private func catchable(_ e: Enemy) -> Bool {
         !e.dead && e.fallT < 0 && e.lift < 20
-            && !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter"].contains(e.kind)
+            && !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter", "Chip1", "Diod"].contains(e.kind)   // v4.228: melee-invulnerable kinds are not catchable either
             && !Self.reactUnhittable(e) && !Self.motorUnhittable(e)
     }
     private func catchCandidate(maxDist: CGFloat) -> Int? {
@@ -6991,8 +7187,10 @@ final class ArenaScene: SKScene {
     /// Arm a ControlTrans1 pair the v4.154 way (pang warning + pending spawn in 26
     /// ticks, HP 40). Used by the Boss1 intro end and the state-0x14 transform.
     private func armBoss1TransPair(_ pts: [(CGFloat, CGFloat)], gems: Int) {
-        for (sx, sy) in pts {
-            pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], 40, gems, 0, 100, 500, false))   // v4.170: patrol band 100..500, EnemyInfo slot -> no self-chain
+        // v4.228: Boss1 Trans pair = variant 1 (HP 90, gem 4, dmg 5) + variant 2
+        // (HP 64, gem 3, dmg 4); contactDmg is derived from HP at pending spawn.
+        for (idx, (sx, sy)) in pts.enumerated() {
+            pending.append((26, "Trans1", sx, sceneY(sy), [128, 64], idx == 0 ? 90 : 64, idx == 0 ? 4 : 3, 0, 100, 500, false))   // v4.170: patrol band 100..500, EnemyInfo slot -> no self-chain
             let n = ActorNode(set: "ITEM17"); n.show(556)
             n.position = CGPoint(x: sx, y: sceneY(sy)); n.zPosition = 2000 - sceneY(sy)
             addChild(n); pangs.append((n, 0))
@@ -7638,8 +7836,13 @@ final class ArenaScene: SKScene {
                 if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
                 if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
                 if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
-                if bossClearTimer == 1 && stage == "MAPBOSS4" { startDialog("MAPBOSS4_END") }   // v4.176: ControlBoss4Event2
-                if bossClearTimer > 240 && !dialogActive { finishBoss() }
+                if bossClearTimer == 1 && stage == "MAPBOSS4" {
+                    startDialog("MAPBOSS4_END")   // v4.176: ControlBoss4Event2
+                    dropItem("SpecialKey", n: 1, x: 340, y: sceneY(321))   // v4.228: Boss4 drops the fifth SpecialKey at (340,321) (ControlBoss4Event2 file 0x129A4F)
+                    GameLog.log("BOSS4 SpecialKey dropped pos=(340,321) keys=\(specialKey)")
+                }
+                // v4.228: Boss4 stage ends only after the key is taken (like Boss2).
+                if bossClearTimer > 240 && !dialogActive && !(stage == "MAPBOSS4" && items.contains(where: { $0.cls == "SpecialKey" })) { finishBoss() }
             }
         } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepStage6Controls(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash(); stepLeftovers198() }   // v4.198: HintVideo/rolling/conveyor visuals   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
@@ -8338,6 +8541,9 @@ final class ArenaScene: SKScene {
         let segHi = player.facingLeft ? hx : hx + spec.seg
         for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id * 10 + scanIdx) {
             let e = enemies[i]
+            // v4.228: Chip1/Banana/Diod are melee-invulnerable (base setAttacked returns 0);
+            // bomb/mine/rocket/thunder paths still hurt them. Diod self-destruct dmg 10 stays.
+            if m < 11, ["Chip1", "Banana", "Diod"].contains(e.kind) { continue }
             if m >= 11, e.id != catchEnemyId { continue }
             let b = box(e.kind)
             let segHit = segHi >= e.x - b.hw && segLo <= e.x + b.hw
@@ -8751,18 +8957,55 @@ final class ArenaScene: SKScene {
                 let pmy = sceneY(py)
                 if pmy < enemies[i].patrolLo || pmy > enemies[i].patrolHi { enemies[i].node.facingLeft = dx < 0; continue }
             }
+            // v4.228: Trans1 activation range (ctor range selector): outside rangeX/rangeY it idles.
+            if enemies[i].kind == "Trans1", enemies[i].rangeX > 0, enemies[i].bs < 10,
+               abs(dx) > enemies[i].rangeX || abs(dy) > enemies[i].rangeY {
+                enemies[i].node.facingLeft = dx < 0; continue
+            }
+            // v4.228: Condens area gate — a Condens inside an attr-0x20 area chases only
+            // while the player cell is also attr 0x20 (CheckPlayerIsInThisArea). Condens
+            // outside such areas (MAP001 etc.) chase normally. Attack choice below is
+            // by distance band, not random.
+            if enemies[i].kind == "Condens", enemies[i].bs < 10,
+               floorMap?.attr(Int(enemies[i].x), Int(sceneY(enemies[i].y))) == 0x20,
+               floorMap?.attr(Int(px), Int(sceneY(py))) != 0x20 {
+                enemies[i].node.facingLeft = dx < 0; continue
+            }
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Piano" { stepPiano(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "HighQuality" { stepHighQuality(i, dx: dx, dy: dy); continue }
+            if enemies[i].kind == "Monitor" && enemies[i].bs == 2 {   // v4.228: 50-tick pre-attack wait
+                enemies[i].waitT -= 1
+                if enemies[i].waitT <= 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+                continue
+            }
             if enemies[i].kind == "Monitor" && enemies[i].bs == 1 { stepMonitorAttack(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Diod" { if stepDiodLunge(i, dx: dx, dy: dy) { continue } }
             if enemies[i].kind == "Motor" && (enemies[i].bs == 5 || enemies[i].bs == 6 || enemies[i].bs == 7 || enemies[i].bs == 0x11) { stepMotorReaction(i); continue }
             if cfg?.enemies[enemies[i].kind]?.still == true { enemies[i].node.facingLeft = dx < 0; continue }   // boss dummies
             if enemies[i].kind == "Bolt1" { stepBoltCommander(i) }   // v4.198: summon timer (falls through to chase/contact)
+            // v4.228: Bolt1/SummonBolt contact — trigger |dx|<35, |dy|<30, dmg 5/5.
+            if (enemies[i].kind == "Bolt1" || enemies[i].kind == "SummonBolt"),
+               abs(dx) < 35, abs(dy) < 30 {
+                if enemies[i].cooldown == 0, invuln == 0, godTimer == 0, !playerDead {
+                    enemies[i].cooldown = 45; hurtPlayer(5, fromX: enemies[i].x)
+                }
+                enemies[i].node.facingLeft = dx < 0; continue
+            }
+            // v4.228: Monitor trigger — facing-direction distance 30..100, |dy|<16,
+            // height diff <43, 1/16 random check per tick, then a 50-tick wait (bs 2).
+            if enemies[i].kind == "Monitor", enemies[i].bs == 0, enemies[i].cooldown == 0 {
+                let dist = enemies[i].node.facingLeft ? -dx : dx
+                if dist >= 30, dist <= 100, abs(dy) < 16, abs(enemies[i].lift - pz) < 43,
+                   Int.random(in: 0..<16, using: &rng) == 0 {
+                    enemies[i].bs = 2; enemies[i].waitT = 50; continue
+                }
+            }
             if inStage && (abs(dx) > max(320, size.width / 2 + 80) || abs(dy) > max(220, size.height / 2 + 80)) { continue }   // v4.214: visible enemies always act
-            let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" ? 50 : 14))
-            if abs(dx) > reach || abs(dy) > 4 {
+            let reach = box(enemies[i].kind).hw + (enemies[i].kind == "Monitor" ? 70 : (enemies[i].kind == "Piano" || enemies[i].kind == "Motor" || enemies[i].kind == "Key2" ? 54 : 14))
+            let attackDy: CGFloat = (enemies[i].kind == "Motor" || enemies[i].kind == "Key2" || enemies[i].kind == "Condens") ? 14 : 4   // v4.228: attack area y-overlap check
+            if abs(dx) > reach || abs(dy) > attackDy {
                 let vx = CGFloat(enemies[i].s60) * 4 / 256, vy = CGFloat(enemies[i].s64) * 2 / 256   // px per tick, from exe
                 let nx = enemies[i].x + (abs(dx) > 1 ? (dx > 0 ? vx : -vx) : 0)
                 let ny = enemies[i].y + (abs(dy) > 1 ? (dy > 0 ? vy : -vy) : 0)
@@ -8775,15 +9018,22 @@ final class ArenaScene: SKScene {
                 // v4.182: Motor movement uses the exe canMove gate (no bridgeGap).
                 let gateX = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, nx, enemies[i].y) : enemyGroundGate(i, nx, enemies[i].y)   // v4.224: canMoveNotFall support gate
                 let gateY = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, enemies[i].x, ny) : enemyGroundGate(i, enemies[i].x, ny)
-                if gateX && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = nx }
+                // v4.228: Chip1 patrol bounds x +- ecx from spawn.
+                let chipClamped = enemies[i].kind == "Chip1" && enemies[i].patrolXHi > enemies[i].patrolXLo
+                    ? max(enemies[i].patrolXLo, min(enemies[i].patrolXHi, nx)) : nx
+                if gateX && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = chipClamped }
                 if gateY && (!confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20) { enemies[i].y = ny }
                 enemies[i].anim += 1
             } else if let m = Self.multiAttack[enemies[i].kind] {
-                if enemies[i].cooldown == 0 { enemies[i].bs = 10 + Int.random(in: 0..<m.count, using: &rng); enemies[i].bt = 0 }
+                if enemies[i].cooldown == 0 {
+                    // v4.228: Condens attack choice by distance band (non-random interpretation).
+                    let pick = enemies[i].kind == "Condens" ? min(m.count - 1, max(0, Int(abs(dx)) / 6)) : Int.random(in: 0..<m.count, using: &rng)
+                    enemies[i].bs = 10 + pick; enemies[i].bt = 0
+                }
             } else if Self.simpleAttack[enemies[i].kind] != nil {
                 if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
             } else if enemies[i].kind == "Monitor" {
-                if enemies[i].cooldown == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
+                // v4.228: close range — attack entry is the facing/random trigger above only.
             } else if enemies[i].kind == "Diod" {
                 // scanAttack hit -> state 0x49: 10 damage to the target, then the Diod blows up (~33 ticks of frames 42..58)
                 if invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(10) }
@@ -8794,7 +9044,9 @@ final class ArenaScene: SKScene {
                     startSlip()   // v4.199: Banana::scanAttack (file 0xFE770) -> setBodyAttacked state 0x13, dmg 4
                 } else {
                     let k = cfg?.enemies[enemies[i].kind]
-                    let dmg = k.map { enemies[i].strong ? $0.contact[max(0, min(1, $0.contact.count - 1))] : ($0.contact.first ?? 3) } ?? 3
+                    var dmg = k.map { enemies[i].strong ? $0.contact[max(0, min(1, $0.contact.count - 1))] : ($0.contact.first ?? 3) } ?? 3
+                    if enemies[i].contactDmg > 0 { dmg = enemies[i].contactDmg }   // v4.228: Trans1 variant
+                    if enemies[i].kind == "Chip1" && (jumpT >= 0 || fallT >= 0) { dmg = 6 }   // v4.228: Chip1 air contact 6 (ground 3)
                     hurtPlayer(dmg, fromX: enemies[i].x)
                 }
             }
@@ -8886,11 +9138,33 @@ final class ArenaScene: SKScene {
         }
     }
 
+    /// v4.228: MAP001 ControlKey2Stage1 — trigger rect x 750..920; Diod spawn at
+    /// counters 10, 50, 110, ... (types 0/1/2 sequential), not all at once. The nine
+    /// ev Diod positions in _spawns.json are its spawn points in order; the counter
+    /// cadence after 110 (+40/+60 alternating) and the y gate are interpretations.
+    private func stepDiodControl() {
+        guard stage == "MAP001" else { return }
+        if diodCtrlT < 0 {
+            guard px >= 750, px <= 920, sceneY(py) >= 600, sceneY(py) <= 820 else { return }
+            diodCtrlT = 0; diodCtrlCount = 0
+            GameLog.log("DIODCTRL trigger x=\(Int(px)) stage=MAP001")
+        }
+        diodCtrlT += 1
+        let spots: [(CGFloat, CGFloat)] = [(960, 679), (1062, 725), (998, 732), (1020, 667), (940, 694), (910, 746), (1080, 696), (1127, 716), (972, 731)]
+        let counters = [10, 50, 110, 150, 210, 250, 310, 350, 410]
+        if diodCtrlCount < spots.count, diodCtrlT == counters[diodCtrlCount] {
+            let sp = spots[diodCtrlCount]
+            pending.append((1, "Diod", sp.0, sceneY(sp.1), nil, nil, 0, 0, 0, 0, false))
+            GameLog.log("DIODCTRL spawn #\(diodCtrlCount) type=\(diodCtrlCount % 3) pos=(\(Int(sp.0)),\(Int(sp.1))) counter=\(diodCtrlT)")
+            diodCtrlCount += 1
+        }
+    }
     private func stageSpawn() {
         guard let cfg = cfg else { return }
         stepKey1Stage2()   // v4.156: ControlKey1Stage2 camera-trigger ambush (MAP002)
         // event groups (exe hard-coded waves): fire once when the player is near one of their spawn points,
         // then each enemy appears after its own delay (ticks = 15000 - ctor arg). Camera conditions not used.
+        stepDiodControl()   // v4.228: MAP001 ControlKey2Stage1 timed Diod spawner
         if let groups = Self.eventGroups[stage] {
             for (gi, g) in groups.enumerated() where gi < eventDone.count && !eventDone[gi] {
                 if g.ev == "Control2Stage2" { continue }   // v4.190: the arena waves are driven by stepArena, not the proximity event group
@@ -8898,13 +9172,26 @@ final class ArenaScene: SKScene {
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < max(300, size.width / 2 + 60) && abs(sceneY(CGFloat($0.y)) - py) < max(220, size.height / 2 + 60) }   // v4.214: no pop-in at the expanded edges
                 guard near else { continue }
                 eventDone[gi] = true
+                var seenSpawn = Set<String>()
                 for s in g.spawns {
+                    // v4.228: Control1Stage3 lists each Trans1 twice (1P/2P branches) — 6 -> 3 in 1P.
+                    if g.ev == "Control1Stage3" {
+                        let k = "\(s.cls):\(s.x),\(s.y)"
+                        if seenSpawn.contains(k) { continue }
+                        seenSpawn.insert(k)
+                    }
                     // v4.184: EnemyInfo index 0 in the exe ctor args = self-respawn chain.
                     // Control1Stage1's Trans1 (765,1124) and Control1Stage2's Condens pair
                     // (195/310,1209) carry index 0; every other event-group Trans1/Condens
                     // carries 2 or 3 (docs/analysis/event_spawns.json ctor stacks).
                     let chain = (g.ev == "Control1Stage1" && s.cls == "Trans1") || (g.ev == "Control1Stage2" && s.cls == "Condens")
-                    pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0, 0, 0, chain))
+                    if g.ev == "Control1Stage3" {
+                        // v4.228: Control1Stage3 Trans1 args — variant 2 (HP 64, gem 3, dmg 4),
+                        // speed 128/64, patrol band 800..950 (event_spawns.json ctor stack).
+                        pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), [128, 64], 64, 3, 0, 800, 950, chain))
+                    } else {
+                        pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0, 0, 0, chain))
+                    }
                 }
             }
         }
@@ -8919,6 +9206,7 @@ final class ArenaScene: SKScene {
             enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: p.hp ?? Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
             let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
             enemies[enemies.count - 1].gem = p.gem   // v4.154: variant gem override (disk 59 Trans1 pair: 2)
+            if p.cls == "Trans1" { enemies[enemies.count - 1].contactDmg = (p.hp ?? 40) >= 90 ? 5 : 4 }   // v4.228: variant dmg v1=5, v0/v2=4
             enemies[enemies.count - 1].tag = p.tag   // v4.156: ControlKey1Stage2 ambush pair marker
             enemies[enemies.count - 1].patrolLo = p.patrolLo; enemies[enemies.count - 1].patrolHi = p.patrolHi   // v4.170
             if p.respawn { respawnTimers.append((cls: p.cls, x: p.x, y: p.y, sp: p.sp, hp: p.hp, gem: p.gem, patrolLo: p.patrolLo, patrolHi: p.patrolHi, t: 15001)) }   // v4.170: ctor-created control, counter 0
@@ -8967,8 +9255,18 @@ final class ArenaScene: SKScene {
             let node = ActorNode(set: k.set)
             addChild(node)
             nextID += 1
-            enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: Self.spawnHP(kind: s.cls, stage: stage, k: k)), x: s.x, y: s.y, strong: false))
-            let sv = speeds(s.cls, s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            // v4.228: per-spawn ctor args (spawnArgs) — Trans1 variant0/speeds/patrol/range,
+            // Stander1 strong flag, Nut1/Snow/Enter speeds, Chip1 patrol, Key2, Condens gem 0.
+            let sa = Self.spawnArgs["\(stage):\(s.cls):\(Int(s.x)),\(Int(sceneY(s.y)))"]
+            enemies.append(Enemy(id: nextID, kind: s.cls, node: node, state: Combat.State(hp: sa?.1 ?? Self.spawnHP(kind: s.cls, stage: stage, k: k)), x: s.x, y: s.y, strong: sa?.7 ?? false))
+            let sv = speeds(s.cls, sa?.0 ?? s.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            if let sa = sa {
+                enemies[enemies.count - 1].gem = sa.2
+                enemies[enemies.count - 1].patrolLo = sa.3; enemies[enemies.count - 1].patrolHi = sa.4
+                enemies[enemies.count - 1].rangeX = sa.5; enemies[enemies.count - 1].rangeY = sa.6
+                enemies[enemies.count - 1].patrolXLo = sa.8; enemies[enemies.count - 1].patrolXHi = sa.9
+                if s.cls == "Trans1" { enemies[enemies.count - 1].contactDmg = 4 }
+            }
             enemies[enemies.count - 1].tag = s.tag   // v4.169: 2 = Stage6Control3 guard Snow
             if s.tag == 2 { enemies[enemies.count - 1].fr = 1571; node.facingLeft = (s.sp?.count ?? 0) > 2 && s.sp![2] == 1; node.show(1571) }
             if s.cls == "Motor" { enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.146: heavy-hit threshold follows the HP variant (spawnHP)
@@ -8977,7 +9275,7 @@ final class ArenaScene: SKScene {
             // respawn control — arm the v4.170 chain timer. Event-spawned copies (tag 3,
             // e.g. Control2Stage2's Trans1 with index 2) do not chain.
             if (s.cls == "Trans1" || s.cls == "Condens") && s.tag != 3 {
-                respawnTimers.append((cls: s.cls, x: s.x, y: s.y, sp: s.sp, hp: nil, gem: 0, patrolLo: 0, patrolHi: 0, t: 15001))
+                respawnTimers.append((cls: s.cls, x: s.x, y: s.y, sp: sa?.0 ?? s.sp, hp: sa?.1, gem: sa?.2 ?? 0, patrolLo: sa?.3 ?? 0, patrolHi: sa?.4 ?? 0, t: 15001))   // v4.228: replacement keeps variant/speeds/patrol
             }
             initEnemyZ(enemies.count - 1)   // v4.180
         }
@@ -9996,6 +10294,18 @@ final class ArenaScene: SKScene {
         "Enter": [(1034, 33, 1, 0, [(1050, 1061, 10)]),
                   (1069, 29, 1, 0, [(1079, 1097, 10)]),
                   (1100, 72, 1, 0, [(1107, 1116, 4), (1119, 1164, 4)])],
+        // v4.228 Motor attack patterns (scanAttack file 0xD9B30): frame 130+t%135 dmg 8/9
+        // window 178-232; frame 266+t%105 dmg 3/4 window 300-303, dmg 1/2 304-347;
+        // frame 877+t%82 dmg 2 window <949. MAP004 variant +1 on the first two (8/9, 3/4,
+        // 1/2 pairs) via stepMultiAttack. Choice among the three is random (exe state
+        // selection not decoded); replaces plain contact 4, reactions/death unchanged.
+        "Motor": [(130, 135, 1, 0, [(177, 233, 8)]),
+                  (266, 105, 1, 0, [(299, 304, 3), (303, 348, 1)]),
+                  (877, 82, 1, 0, [(876, 949, 2)])],
+        // v4.228 Key2 attacks (scanAttack file 0x12DBB0): dmg 4 at t22-29, dmg 8 at
+        // t43-49 of its attack cycle; frame bases are guesses (see cfg injection).
+        "Key2": [(0, 30, 1, 0, [(21, 30, 4)]),
+                 (30, 50, 1, 0, [(72, 80, 8)])],
         "Snow": [(619, 67, 1, 0, [(638, 644, 10)]),
                  (688, 143, 1, 0, [(710, 716, 4), (720, 737, 4), (757, 772, 14)])]]
     private static let transFrames: [Int] = [64, 64, 65, 65, 66, 66, 67, 67, 68, 68, 69, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 80, 81, 81, 82, 82, 83, 83, 84, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89]
@@ -10053,7 +10363,13 @@ final class ArenaScene: SKScene {
             if atk == 2 && enemyCanMoveGate(i, enemies[i].x, enemies[i].y) { startEnemyFall(i, ret: 0x36, vx: 0, counter: 0); return }
         }
         for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg - 1000); break }
-        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg); break }
+        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead {
+            if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }
+            var dmg = w.dmg
+            if enemies[i].kind == "Trans1", enemies[i].contactDmg > 0 { dmg = enemies[i].contactDmg }   // v4.228: variant dmg
+            if enemies[i].kind == "Motor", stage == "MAP004", enemies[i].bs < 12 { dmg += 1 }   // v4.228: 8/9, 3/4, 1/2 pairs
+            hurtPlayer(dmg); break
+        }
         if t >= a.len - 1 {
             if enemies[i].kind == "Boss1" {
                 // v4.163: exe attack exits (no generic cooldown). #1/#3/#4 return to idle.

@@ -920,3 +920,26 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - 아이템 무기: 로켓 주먹 ±6/tick² 가속+복귀, 양방향 명중 타입 0x49, dmg +0x89=[2,3,4,5,6,10] 양 캐릭터(글러브 2배, 속도 상한 18과 전환 거리 190은 해석 — 무제한이면 400px 이상 이탈). 폭탄 z 투척(CPU+20/FAN+16, 초기 vz 4 해석), 바운스 z속도 절반(BOMBBOND), 폭발 |dx|<40 |dy|<20 |dz|<20, 플레이어도 16 피해. 지뢰 z 테스트, 플레이어 트리거/피해 12, 20px 앞 셀 높이차 >=15면 드롭 거부. 마지막 폭탄/지뢰 사용은 리커버리 생략. 지뢰 드롭음 15 MINEDROP으로 수정. 피격음 티어 경 4 HITS/중 6 HITB/중 7 HITH, 중 피격에 47 ELECBG 추가.
 - 플레이어 피격 티어: dmg<4 경 10틱, 4<=dmg<8 중 20틱(해석), dmg>=8 넉다운+StandUp 44(합 74, 넉다운 30 해석, StandUp은 idle 사이클 프레임). 프레임 레코드 넉백 슬라이드 항상, 무적=피격 지속(고정 40 제거, 진입/갓 무적은 max로 보존). 공중 피격은 중 리액션.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 콤보 체인 입력 타이밍(창 이전 입력은 버려짐)과 CPU A1 연장감, FAN Lv3 Final 빈 프레임, 점프/런/파워/캐치 진입감과 홀드 릴리스, 로켓 속도 상한/전환 거리, 폭탄 바운스/자폭, 지뢰 드롭 거부, 썬더 사거리, 피격 티어/넉다운 길이, 히트 획득/냉각 밸런스, 정면 겹침 명중과 뒤쪽 겹침 빗나감.
+
+## v4.228 — 적 + 아이템/드롭 (감사 반영)
+
+- 데이터 방식: 팩 재생성 없이 코드 쪽 테이블로 구현(스폰 메타데이터 때문에 game1.pack를 다시 만드는 것보다 안전). `spawnArgs` 102행은 docs/analysis/spawns.json ctor 인자에서 내보낸 것(속도/HP/젬/순찰 밴드/활성화 범위/강적/순찰 x 범위). Key2/Chip1 cfg도 Bolt1/SummonBolt처럼 코드 주입. 변경 파일은 ArenaScene.swift + SaveStore.swift + 문서뿐, 팩 무변경.
+- (1) Key2(MAP007 x17)/Chip1(MAP001 x2)이 _arena.json에 없어 스폰이 필터링돼 아예 안 나오던 문제 수정. Key2 ctor file 0x12BDA0 HP115 젬4 속도170/80 halfW18 h36 depth5, 공격 dmg4 t22-29 / dmg8 t43-49(scanAttack 0x12DBB0, multiAttack; 걷기/공격 프레임 베이스는 미해독이라 0/30 추측 — 기기에서 육안 확인 필요). Chip1 ctor 0x49950 HP50 젬8 halfW9 h5 depth8, 근접 무적(base setAttacked 0 반환; 폭탄/지뢰/로켓/썬더는 맞음), 접촉 dmg 지상3/공중6(scanAttack 0x4AEA0), 순찰 x±ecx(90), 걷기 프레임 470+%4.
+- (2) Trans1 변형: 스테이지 Trans1 전부 variant0 HP40 젬2 dmg4(기존 HP90은 variant1 값). 변형표 v0 40/2/4, v1 90/4/5, v2 64/3/4. 스폰별 속도(128/64 x15, 160/96 x7, 192/128 x1; 속도 바이트 0:90/32 1:128/64 2:160/96 3:192/128), 순찰 y 밴드(ecx..stack0), 활성화 범위(범위 셀렉터 0:256/220 1:128/170 2:96/130 3:64/100 — 범위 밖에서는 idle). Boss1 Trans 쌍은 variant1+variant2. 이벤트 Trans1은 아는 인자 적용(Control1Stage3 variant2 속도128/64 순찰800-950), 나머지는 variant0 기본값. 리스폰 체인은 속도/HP/젬/순찰 밴드를 유지(활성화 범위는 pending 튜플에 없어 소실).
+- (3) Stander1 강적: MAP004 x11 strong HP60 젬3(접촉6), 초기 HP16 젬1. spawn strong 플래그+gemValue 배선.
+- (4) Nut1/Snow/Enter 스폰별 속도(spawns.json s60, s64=40). HP/젬 Nut1 94/4, Snow 86/3, Enter 200/8.
+- (5) MAP003 Control1Stage3 중복 Trans1 6→3(1P/2P 분기 중복 제거).
+- (6) Banana 중복 스폰 10→5(ev 복사본은 리스폰 체인이라 제외; 체인 타이머 자체는 미구현), 근접 무적, 젬 드롭 없음. Diod 근접 무적, 젬 없음(자폭 dmg10 유지).
+- (7) Motor 공격 패턴(scanAttack file 0xD9B30): 프레임130+t%135 dmg8/9 창178-232; 프레임266+t%105 dmg3/4 창300-303, dmg1/2 304-347; 프레임877+t%82 dmg2 창<949. MAP004 변형은 앞 두 패턴 +1. 일반 접촉4를 대체(리액션/사망 유지). 세 패턴 선택은 무작위(exe 상태 선택 미해독), 공격 중 프레임 레코드 이동은 미적용.
+- (8) MAP001 Diod x9 ControlKey2Stage1: 트리거 x750-920(y600-820 게이트는 해석), 카운터 10,50,110,...에 순차 스폰(타입 0/1/2 순환; 110 이후 +40/+60 교대는 해석), 한 번에 전부 나오지 않음.
+- (9) Bolt1/SummonBolt 접촉 dmg5/5, 트리거 |dx|<35 |dy|<30.
+- (10) Monitor 트리거: 바라보는 방향 거리30-100, |dy|<16, 높이차<43, 틱당 1/16 무작위 검사, 50틱 대기 후 공격. 근접 시 즉시 공격하던 기존 경로는 제거.
+- (11) Condens 영역 게이트: attr 0x20 영역 안의 Condens는 플레이어 셀도 attr 0x20일 때만 추격(영역 밖 Condens는 정상 추격). 공격 영역 검사는 y 겹침(|dy|<14)+x 범위, 공격 선택은 거리 구간별 비무작위(해석).
+- (12) gemValue: HighQuality 5; MAP002 Condens(1362,1124) 젬0(드롭 없음).
+- (13) 젬 분할 >=8: 총 8(4젬 하나 + 추가 4젬 하나), 기존 36 아님(processItemCreate file 0x74F20).
+- (14) Special Key: Boss4가 전투 후 (340,321)에 키 드롭(ControlBoss4Event2 file 0x129A4F), 키를 집어야 스테이지 종료(Boss2 방식). 문은 정확히 5개 요구+전부 소비, 상한 5. 필드 스프라이트 순서 [1547,1533,1491,1505,1519][보유수].
+- (15) MAP007 배치 지뢰 n=0 x15는 무장 해저드(dmg12 |dx|<20 |dy|<10 z±6, 플레이어도 피해), 픽업 아님. 설치 지뢰 플레이어 피해는 v4.227에서 확인됨(stepPlanted).
+- (16) 드롭 화이트리스트: processItemCreate 호출 클래스만 드롭(Tracer1, Trans1, Chip1/2, Disc1, Condens, Nut1, Bolt1, Motor, Roach, Piano, Monitor, Snow, WalkBomb, Mouse, Key2, Enter). Stander1/Diod/Banana/HighQuality/Boss1/Ocking은 일반 드롭 없음(보스 스크립트 보상은 별도, 다음 버전; force 드롭은 유지).
+- (17) ev:true 아이템은 스테이지 시작에 배치하지 않음: MAP001 Energy/Drink 세트, MAP002 JumpShoes/Energy3/Mine, MAP006 Energy1/Drink 세트. 이벤트 컨트롤 드롭의 근사로 플레이어 300x220 접근 시 1회 드롭(문서화된 근사), 집으면 일회성으로 기록.
+- (18) 일회성 스테이지 아이템 리스폰 없음: pickedItems 집합(스테이지+클래스+위치)을 SaveData에 저장/복원, 새 게임 초기화. 재진입 소모품 파밍 제거(무작위 적 드롭이 보충 수단). KeyDisk/SpecialKey/KeyOldman/TelephoneCard는 기존 게이트 유지라 기록하지 않음 — 진행 아이템은 기존대로 획득 가능. 구 세이브는 pickedItems 기본 []로 디코드(아이템이 한 번 더 나옴).
+- 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), Key2 스프라이트 프레임, Chip1 순찰/접촉, Trans1 활성화 범위 체감, Motor 패턴 선택/길이, Monitor 트리거 빈도, Diod 스포너 카운터, Boss4 키 획득 후 종료, 문 5키 소비, 무장 지뢰, ev 아이템 접근 드롭, 일회성 아이템 재진입 부재와 구 세이브 디코드.
