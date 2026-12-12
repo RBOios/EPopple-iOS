@@ -207,13 +207,10 @@ enum Library {
         if set.hasPrefix("CPULV") || set.hasPrefix("FANLV") {
             let key = "clean2:" + rel + (hd ? ":hd" : "")
             if let c = cleanCache[key] { return c }
-            var tint: (h: CGFloat, s: CGFloat, v: CGFloat)? = nil
-            if set.hasPrefix("CPULV"), let hp = handParts(set), index == hp.ball,
-               let g = textureWithSize("Sprites/\(set)/\(set)_" + String(format: "%04d", hp.glove) + ".png"),
-               let gp = pixels(stripHalo(g.0.cgImage()) ?? g.0.cgImage()) {
-                tint = meanHSV(gp, minValue: 40)
-            }
-            if let r = textureWithSize(rel), let out = stripHalo(r.0.cgImage(), tint: tint) {
+            // v4.235: the teal Lv1 glove parts in the packs were recoloured to the DOS
+            // glove colours (CPU red / FAN blue) in the assets themselves, so the old
+            // one-part runtime tint workaround is gone; only halo stripping remains.
+            if let r = textureWithSize(rel), let out = stripHalo(r.0.cgImage()) {
                 let t = SKTexture(cgImage: out); t.filteringMode = .nearest
                 cleanCache[key] = (t, r.1)
                 return (t, r.1)
@@ -282,62 +279,7 @@ enum Library {
     }
 
     /// Idle frame 62 of a CPU set: parts[0] is the right (glove) hand, parts[3] the left hand. The art ships them in different colours
-    /// (Lv1: teal left / red right), which reads as a mismatched pair, so the left hand gets recoloured to the glove's hue.
-    private static var handPartsCache: [String: (glove: Int, ball: Int)?] = [:]   // v4.201
-    private static func handParts(_ set: String) -> (glove: Int, ball: Int)? {
-        // v4.201: cached (including nil). partTexture evaluates handParts before
-        // the index check, so this used to JSON-parse the whole frame-set file
-        // (thousands of frames) once per distinct player part on first use.
-        if let c = handPartsCache[set] { return c }
-        var result: (glove: Int, ball: Int)? = nil
-        if let d = data("Data/\(set).json"),
-           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-           let fr = o["frames"] as? [[String: Any]], fr.count > 62,
-           let p = fr[62]["p"] as? [Int], p.count >= 12 {
-            result = (p[0], p[9])
-        }
-        handPartsCache[set] = result
-        return result
-    }
-
-    private static func pixels(_ cg: CGImage) -> [UInt8]? {
-        let w = cg.width, h = cg.height
-        var buf = [UInt8](repeating: 0, count: w * h * 4)
-        guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return buf
-    }
-
-    private static func rgb2hsv(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> (h: CGFloat, s: CGFloat, v: CGFloat) {
-        let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn
-        var h: CGFloat = 0
-        if d > 0 {
-            if mx == r { h = ((g - b) / d).truncatingRemainder(dividingBy: 6) } else if mx == g { h = (b - r) / d + 2 } else { h = (r - g) / d + 4 }
-            h /= 6; if h < 0 { h += 1 }
-        }
-        return (h, mx == 0 ? 0 : d / mx, mx)
-    }
-
-    private static func hsv2rgb(_ h: CGFloat, _ s: CGFloat, _ v: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
-        let i = Int(h * 6) % 6, f = h * 6 - floor(h * 6)
-        let p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s)
-        switch i { case 0: return (v, t, p); case 1: return (q, v, p); case 2: return (p, v, t)
-        case 3: return (p, q, v); case 4: return (t, p, v); default: return (v, p, q) }
-    }
-
-    /// Mean hue/sat/value of the opaque, non-outline pixels.
-    private static func meanHSV(_ buf: [UInt8], minValue: Int) -> (h: CGFloat, s: CGFloat, v: CGFloat)? {
-        var r = 0, g = 0, b = 0, n = 0
-        for i in stride(from: 0, to: buf.count, by: 4) where buf[i + 3] == 255 && Int(max(buf[i], buf[i + 1], buf[i + 2])) >= minValue {
-            r += Int(buf[i]); g += Int(buf[i + 1]); b += Int(buf[i + 2]); n += 1
-        }
-        guard n > 0 else { return nil }
-        return rgb2hsv(CGFloat(r) / CGFloat(n) / 255, CGFloat(g) / CGFloat(n) / 255, CGFloat(b) / CGFloat(n) / 255)
-    }
-
-    private static func stripHalo(_ cg: CGImage, tint: (h: CGFloat, s: CGFloat, v: CGFloat)? = nil) -> CGImage? {
+    private static func stripHalo(_ cg: CGImage) -> CGImage? {
         let w = cg.width, h = cg.height
         var buf = [UInt8](repeating: 0, count: w * h * 4)
         guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -354,17 +296,6 @@ enum Library {
                 // translucent coloured edge (the red glove's anti-aliased rim): make it solid so it does not look dotted/pink
                 for k in 0..<3 { buf[i + k] = UInt8(min(255, Int(buf[i + k]) * 255 / a)) }
                 buf[i + 3] = 255
-            }
-            changed = true
-        }
-        if let t = tint, let own = meanHSV(buf, minValue: 40) {
-            // keep the sprite's own light/dark ramp, move it onto the glove's hue and saturation
-            let k = own.v > 0 ? t.v / own.v : 1
-            for i in stride(from: 0, to: buf.count, by: 4) where buf[i + 3] == 255 {
-                let v0 = rgb2hsv(CGFloat(buf[i]) / 255, CGFloat(buf[i + 1]) / 255, CGFloat(buf[i + 2]) / 255)
-                if Int(max(buf[i], buf[i + 1], buf[i + 2])) < 40 { continue }   // keep the dark outline
-                let c = hsv2rgb(t.h, t.s, min(1, v0.v * k))
-                buf[i] = UInt8(c.0 * 255); buf[i + 1] = UInt8(c.1 * 255); buf[i + 2] = UInt8(c.2 * 255)
             }
             changed = true
         }
