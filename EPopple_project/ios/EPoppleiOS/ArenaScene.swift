@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.254 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.255 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -4850,6 +4850,19 @@ final class ArenaScene: SKScene {
     // pick frames 15..21/hidden, reset at curl > 119. During curl
     // frames 18/19/20 the arrow keeps rolling +y at 131/142/142 x
     // speed/256 px/tick (exe fixed-point), inside the belt end.
+    // v4.255: user video shows the arrows already flattening well
+    // before the belt end. Measured on the MAP000 stage art, the belt
+    // strip runs from the machine mouth (controller -59..-14, +43) to
+    // its lower end at controller y+132 (x +30..+75 at that row), but
+    // counter 330 starts the curl at controller (+30, +112) — 20px of
+    // belt still ahead, and the flattening frames 15..17 hold still
+    // for the first ~14 ticks, so it read as curling mid-belt. Travel
+    // is extended to counter > 390 (97.5px per axis, curl starts at
+    // controller (+45, +127), sprite bottom at the belt end) with the
+    // phase snapshots shifted by the same +60 counter / +15px, so the
+    // arrow keeps its full shape until it reaches the roller. The
+    // curl roll (+y ~15px total) then takes it under the end inside
+    // the strip width, with the alpha fade as before.
     private struct ConveyVisual {
         let node: ActorNode
         var x: CGFloat; var y: CGFloat          // map coords (sprite top-left)
@@ -4904,7 +4917,7 @@ final class ArenaScene: SKScene {
             // Initial positions are phase snapshots along the belt; every
             // arrow resets to the shared start (x-52, y+30) inside the
             // machine mouth, so none can travel past the belt end.
-            for (ox, oy, phase) in [(28, 110, 306), (-12, 70, 156), (-52, 30, 6)] as [(CGFloat, CGFloat, CGFloat)] {
+            for (ox, oy, phase) in [(40, 122, 366), (2, 84, 216), (-36, 46, 66)] as [(CGFloat, CGFloat, CGFloat)] {   // v4.255: +60 counter / +15px phase shift (curl at the belt end)
                 addConveyVisual(set: set, sprite: 14, x: x + ox, mapY: y + oy,
                                 startX: x - 52, startY: y + 30,
                                 speed: speed, diagonal: true, counter: phase)
@@ -4949,7 +4962,7 @@ final class ArenaScene: SKScene {
                 if v.diagonal {
                     v.counter += v.speed
                     v.x += v.speed / 4; v.y += v.speed / 4
-                    if v.counter > 330 { v.curling = true; v.curl = 0 }
+                    if v.counter > 390 { v.curling = true; v.curl = 0 }   // v4.255: was DOS 330 — curl only at the belt end
                 } else {
                     v.x += v.speed / 4
                     if v.x >= v.endX { v.x = v.endX; v.curling = true; v.curl = 0 }
@@ -6360,9 +6373,19 @@ final class ArenaScene: SKScene {
     /// then 5, 3 idle frame 869 + t % 16, 4 frame 886 + t % 48, 5 frame
     /// 935 + t % 24 for 23 ticks then 1, 6 fly up and delete off-screen.
     /// The z bounce tables (DS:0x51e8) become a small lift wobble.
+    /// v4.255: the wobble was a sawtooth ((t % 16) * 0.5 rises 0 -> 7.5
+    /// over 16 ticks then drops back in ONE tick, ~3.75x/s at 60 ticks)
+    /// and the rotor frames advanced every tick (2x the DOS 30Hz rate),
+    /// so the rescued motor visibly trembled (user video). The bob is
+    /// now a smooth sine over the same 0..7.5 / 40..47.5 range and the
+    /// pose frames advance at half rate (DOS presentation speed, like
+    /// the v4.233 halfRate presentation scaling); state durations and
+    /// the event flow are unchanged.
     private func stepE1Motor() {
         guard let n = e1MotorNode else { return }
         let frame: Int
+        // Smooth hover bob, period 32 ticks, amplitude 3.75 around centre.
+        let bob = 3.75 + 3.75 * CGFloat(sin(Double(e1MotorT) * Double.pi / 16 - Double.pi / 2))
         switch e1MotorState {
         case 1:
             frame = 960 + (e1MotorT / 8) % 8
@@ -6372,14 +6395,14 @@ final class ArenaScene: SKScene {
             else if e1MotorY > 1135 { e1MotorY = max(1135, e1MotorY - 1) }
             if e1MotorX == 1485 && e1MotorY == 1135 { e1MotorState = 3; e1MotorT = 0 }
         case 2:
-            frame = 760 + e1MotorT % 108
+            frame = 760 + (e1MotorT / 2) % 108
             e1MotorLift = min(40, CGFloat(e1MotorT) * 0.4)
             if e1MotorT > 106 { e1MotorState = 5; e1MotorT = 0 }
         case 4:
-            frame = 886 + e1MotorT % 48
-            e1MotorLift = 40 + CGFloat(e1MotorT % 16) * 0.5
+            frame = 886 + (e1MotorT / 2) % 48
+            e1MotorLift = 40 + bob
         case 5:
-            frame = 935 + e1MotorT % 24
+            frame = 935 + (e1MotorT / 2) % 24
             e1MotorLift = max(0, 40 - CGFloat(e1MotorT) * 2)
             if e1MotorT > 22 { e1MotorState = 1; e1MotorT = 0 }
         case 6:
@@ -6391,8 +6414,8 @@ final class ArenaScene: SKScene {
                 return
             }
         default:   // 3 idle in/above the condenser
-            frame = 869 + e1MotorT % 16
-            e1MotorLift = CGFloat(e1MotorT % 16) * 0.5
+            frame = 869 + (e1MotorT / 2) % 16
+            e1MotorLift = bob
         }
         e1MotorT += 1
         n.position = CGPoint(x: e1MotorX, y: sceneY(e1MotorY) + e1MotorLift)
@@ -8626,11 +8649,17 @@ final class ArenaScene: SKScene {
     }
 
     /// v4.216: part-offset interpolation scope — player + enemies (bosses
-    /// included, same ActorNode mechanism and slot behaviour) + E1_MOTOR.
+    /// included, same ActorNode mechanism and slot behaviour).
     /// Sticky once enabled so death-animation nodes keep smoothing after
     /// leaving the enemies list. Scenery/item/dialogue actors excluded.
+    /// v4.255: E1_MOTOR removed from the scope — its rotor frames are
+    /// near-identical parts that the matcher can cross-match, shimmering
+    /// at 120Hz halfway frames; scripted NPCs (OldMan/LittleKid/Speaker)
+    /// were never in scope, so they never had this. Node-position
+    /// interpolation (v4.215) still applies to the motor.
     private func enablePartInterp(_ a: ActorNode) {
-        if a === player || a === e1MotorNode || enemies.contains(where: { $0.node === a }) {
+        if a === e1MotorNode { a.partInterpEnabled = false; return }
+        if a === player || enemies.contains(where: { $0.node === a }) {
             a.partInterpEnabled = true
         }
     }
