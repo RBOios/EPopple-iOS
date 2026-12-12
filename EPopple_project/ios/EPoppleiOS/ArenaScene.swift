@@ -1057,7 +1057,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.279 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.281 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1973,6 +1973,33 @@ final class ArenaScene: SKScene {
         let curPit = footPitCount(enemies[i].x, enemies[i].y, halfX: fh)
         if candPit < curPit && cand == 3 { return true }   // v4.271: escape only onto full support, no floating along the edge
         return cand > supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half) && candPit <= curPit
+    }
+
+    /// v4.281: would the v4.272 height-step gate refuse this candidate
+    /// (step up for every ground kind, step down for canMoveNotFall
+    /// kinds)? Terrace enemies whose chase target is on the lower
+    /// floor used to walk in place at the edge — the generic chase
+    /// advanced `anim` every tick even when both axis gates refused
+    /// the move, and the free axis let them pace/oscillate along the
+    /// lip in a descending pose (user screenshot: feet on the red
+    /// terrace edge, trying to come down). Callers freeze the enemy
+    /// in its idle frame facing the player instead. Trans1/Key2/
+    /// Monitor step-down stays allowed (they fall, v4.272), and
+    /// elevator/SunkBlock override support exempts the candidate,
+    /// mirroring enemyGroundGate.
+    private func enemyHeightStepBlocked(_ i: Int, _ nx: CGFloat, _ ny: CGFloat) -> Bool {
+        guard let f = floorMap, enemies[i].lift == 0, enemies[i].fallT < 0,
+              !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler"].contains(enemies[i].kind),
+              !overrideSupport(nx, ny) else { return false }
+        let my = Int(mapH - ny), h = enemies[i].half
+        let hs = [Int(nx) - h, Int(nx), Int(nx) + h].map { f.z($0, my) }.filter { f.isReal($0) }
+        if let hi = hs.max(), CGFloat(hi) > enemies[i].eZ + 6 { return true }
+        if hs.count == 3 {
+            let med = hs.sorted()[1]
+            if CGFloat(med) < enemies[i].eZ - 12,
+               !["Trans1", "Key2", "Monitor"].contains(enemies[i].kind) { return true }
+        }
+        return false
     }
 
     // v4.250: pit-separated aggro gate (user request — at MAP000 start
@@ -9495,8 +9522,14 @@ final class ArenaScene: SKScene {
         switch hqEventStep {
         case 1:
             // Trigger rect (file 0xB3806): grounded player inside x 2607..3200, y 1090..1200 (map coords).
+            // v4.280 deviation (user: "착지하고 걸어서 저기까지 가야해"): the DOS rect starts west of
+            // the gap landing spot (x~2664), so the cutscene fired right after the run-jump landing
+            // and auto-walked the whole ~316 px to (2980,1132). The west edge moves to x2900 so the
+            // player lands, walks east manually (fighting the terrace wave on the way), and only the
+            // last <=80 px is scripted positioning. HQ's 300 px proximity spawn (x~3180) already
+            // brings it in around x2880, so it is present before the trigger.
             guard stage == "MAP000", !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0, pz == 0,   // v4.279: not mid landing-End
-                  px > 2607, px < 3200, py > sceneY(1200), py < sceneY(1090) else { return false }
+                  px > 2900, px < 3200, py > sceneY(1200), py < sceneY(1090) else { return false }
             if Library.frameSet("TALK1X") == nil {
                 // No dialog set in the packs: keep the v4.145 behaviour (plain flee, no cutscene).
                 hqEventStep = 0
@@ -11567,9 +11600,21 @@ final class ArenaScene: SKScene {
                 // v4.228: Chip1 patrol bounds x +- ecx from spawn.
                 let chipClamped = enemies[i].kind == "Chip1" && enemies[i].patrolXHi > enemies[i].patrolXLo
                     ? max(enemies[i].patrolXLo, min(enemies[i].patrolXHi, nx)) : nx
-                if gateX && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = chipClamped }
-                if gateY && (!confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20) { enemies[i].y = ny }
-                enemies[i].anim += 1
+                // v4.281: height-edge wait — if the intended step is a
+                // refused height change, stay put in the idle frame
+                // (anim 0 = walkBase) facing the player; do not pace
+                // along the lip on the free axis. Otherwise the walk
+                // cycle advances only on ticks that actually move, so
+                // any gate (foot/pit/confined/rock) freezing the enemy
+                // also freezes the pose instead of walking in place.
+                if enemyHeightStepBlocked(i, nx, ny) {
+                    enemies[i].anim = 0
+                } else {
+                    let ox = enemies[i].x, oy = enemies[i].y
+                    if gateX && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = chipClamped }
+                    if gateY && (!confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20) { enemies[i].y = ny }
+                    if enemies[i].x != ox || enemies[i].y != oy { enemies[i].anim += 1 } else { enemies[i].anim = 0 }
+                }
             } else if let m = Self.multiAttack[enemies[i].kind] {
                 if enemies[i].cooldown == 0 {
                     // v4.228: Condens attack choice by distance band (non-random interpretation).
@@ -12690,21 +12735,29 @@ final class ArenaScene: SKScene {
             }
             if enemies[i].bt > 244 { enemies[i].bs = 1; enemies[i].bt = 0 }
         case 0x1E:
-            enemies[i].fr = age % 24
             let vx = CGFloat(enemies[i].s60) / 256, vy = CGFloat(enemies[i].s64) / 256   // exe x1, not the generic x4/x2
             let nx = enemies[i].x + (abs(dx) > 10 ? (dx > 0 ? vx : -vx) : 0)
             let ny = enemies[i].y + (abs(dy) > 1 ? (dy > 0 ? vy : -vy) : 0)
-            if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
-            if enemyGroundGate(i, enemies[i].x, ny) { enemies[i].y = ny }
+            // v4.281: same height-edge wait as the generic chase —
+            // frozen base frame instead of walking in place.
+            if enemyHeightStepBlocked(i, nx, ny) { enemies[i].fr = 0 } else {
+                let ox = enemies[i].x, oy = enemies[i].y
+                if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
+                if enemyGroundGate(i, enemies[i].x, ny) { enemies[i].y = ny }
+                enemies[i].fr = (enemies[i].x != ox || enemies[i].y != oy) ? age % 24 : 0
+            }
             if abs(dx) > 200 { enemies[i].bs = 0x1F; enemies[i].bt = 0 }
             else if age % 700 == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
         case 0x1F:
-            enemies[i].fr = 321 + age % 22
             let vx = CGFloat(enemies[i].s60) * 3 / 256, vy = CGFloat(enemies[i].s64) / 256
             let nx = enemies[i].x + (abs(dx) > 5 ? (dx > 0 ? vx : -vx) : 0)
             let ny = enemies[i].y + (abs(dy) > 5 ? (dy > 0 ? vy : -vy) : 0)
-            if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
-            if enemyGroundGate(i, enemies[i].x, ny) { enemies[i].y = ny }
+            if enemyHeightStepBlocked(i, nx, ny) { enemies[i].fr = 321 } else {   // v4.281
+                let ox = enemies[i].x, oy = enemies[i].y
+                if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
+                if enemyGroundGate(i, enemies[i].x, ny) { enemies[i].y = ny }
+                enemies[i].fr = 321 + ((enemies[i].x != ox || enemies[i].y != oy) ? age % 22 : 0)
+            }
             if abs(dx) < 60 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
         default: // state 1 (idle): frame 272+t%48
             enemies[i].bt += 1
