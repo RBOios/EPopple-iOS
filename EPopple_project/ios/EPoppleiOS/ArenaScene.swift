@@ -7173,7 +7173,7 @@ final class ArenaScene: SKScene {
     private func startSlip() {
         if godTimer > 0 { return }
         if case .thunder = pstate { return }   // v4.227 unhittable during thunder
-        pHP -= 4; invuln = max(invuln, 40)   // slip state itself is unhittable (hurtPlayer guard); entry invuln preserved
+        pHP -= scaledIncomingDamage(4); invuln = max(invuln, 40)   // v4.242: DOS slip dmg 4 -> 3; slip state itself is unhittable (hurtPlayer guard); entry invuln preserved
         player.flash()
         Sfx.playSound(62)   // BANANA
         if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=slip"); return }
@@ -12154,6 +12154,25 @@ final class ArenaScene: SKScene {
     /// point-blank swings whiffed. Slide ~18px away over the hurt
     /// state (hurtVX applied in stepPlayer .hurt).
     private var hurtVX: CGFloat = 0
+    /// v4.242 user-directed difficulty tuning: incoming damage scaled to
+    /// 2/3 (enemy/boss contact, attacks, projectiles, and stage hazards
+    /// that route through hurtPlayer — saws, armed mines, MAP002 electric
+    /// boundary shock; Banana slip uses the same helper). DOS values are
+    /// kept at every call site; only the HP subtraction is scaled, so
+    /// retuning is this one constant pair. Rounding is to nearest, and a
+    /// real hit (dmg > 0) always deals at least 1; the deliberate
+    /// hurtPlayer(0) HighQuality counter-hit stays 0. Hurt tier/duration/
+    /// invulnerability still key off the unscaled DOS damage, so knockdown
+    /// protection in a gang-up is unchanged. Percentage/self-cost
+    /// mechanics are NOT scaled: pit DeadFall percent, thunder HP -5,
+    /// cave-collapse HP/3 toll.
+    private static let incomingDamageScaleNum = 2
+    private static let incomingDamageScaleDen = 3
+    private func scaledIncomingDamage(_ dmg: Int) -> Int {
+        guard dmg > 0 else { return 0 }
+        let num = Self.incomingDamageScaleNum, den = Self.incomingDamageScaleDen
+        return max(1, (dmg * num * 2 + den) / (2 * den))
+    }
     /// v4.227 player hurt tiers: dmg < 4 light (10 ticks), 4...7 medium
     /// (20 ticks, interpretation), >= 8 knockdown + StandUp 44 (74 total,
     /// knockdown 30 interpretation). Airborne hit -> medium. Frame-record
@@ -12162,14 +12181,15 @@ final class ArenaScene: SKScene {
     /// mid 6 HITB / heavy 7 HITH (+ 47 ELECBG). Unhittable during thunder
     /// and slip.
     private func hurtPlayer(_ dmg: Int, fromX: CGFloat? = nil) {
+        let scaled = scaledIncomingDamage(dmg)   // v4.242: HP loss only; tier below uses raw DOS dmg
         if case .thunder = pstate { return }
         if case .slip = pstate { return }
         if pitDeadT >= 0 { return }   // v4.232: already in A_DeadFall
         if fallT >= 0 {               // v4.232: hit while falling into a pit — damage only, the fall continues (no teleport rescue)
             if godTimer > 0 { return }
-            pHP -= dmg; invuln = max(invuln, 20); player.flash()
-            if pHP <= 0 { pHP = 0; fallT = -1; pz = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=hit-fall dmg=\(dmg) lives=\(lives) stage=\(stage)") }
-            else { GameLog.log("HURT fall dmg=\(dmg) hp=\(pHP)", key: "hurt") }
+            pHP -= scaled; invuln = max(invuln, 20); player.flash()
+            if pHP <= 0 { pHP = 0; fallT = -1; pz = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=hit-fall dmg=\(scaled) raw=\(dmg) lives=\(lives) stage=\(stage)") }
+            else { GameLog.log("HURT fall dmg=\(scaled) raw=\(dmg) hp=\(pHP)", key: "hurt") }
             return
         }
         let airborne = jumpT >= 0 || fallT >= 0
@@ -12180,7 +12200,7 @@ final class ArenaScene: SKScene {
         airAttackMove = -1; catchEnemyId = -1; queuedNext = false
         hurtTier = airborne ? 1 : (dmg < 4 ? 0 : (dmg < 8 ? 1 : 2))
         hurtDur = [10, 20, 74][hurtTier]
-        pHP -= dmg; invuln = max(invuln, hurtDur)
+        pHP -= scaled; invuln = max(invuln, hurtDur)
         let frameVel = CGFloat(abs(player.frameVelX(chr?.hurtBase ?? 488)))
         let slide = max(1.2, frameVel)
         hurtVX = fromX.map { px >= $0 ? slide : -slide } ?? (player.facingLeft ? slide : -slide)
@@ -12188,12 +12208,12 @@ final class ArenaScene: SKScene {
         if pHP <= 0 {
             pHP = 0; pstate = .dead
             Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead")
-            GameLog.log("DEAD cause=hit dmg=\(dmg) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage.isEmpty ? "flat" : stage)")
+            GameLog.log("DEAD cause=hit dmg=\(scaled) raw=\(dmg) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage.isEmpty ? "flat" : stage)")
         } else {
             pstate = .hurt(0)
             Sfx.playSound([4, 6, 7][hurtTier])
             if hurtTier == 2 { Sfx.playSound(47) }   // ELECBG heavy reaction
-            GameLog.log("HURT dmg=\(dmg) tier=\(hurtTier) dur=\(hurtDur) hp=\(pHP)", key: "hurt")
+            GameLog.log("HURT dmg=\(scaled) raw=\(dmg) tier=\(hurtTier) dur=\(hurtDur) hp=\(pHP)", key: "hurt")
         }
     }
 

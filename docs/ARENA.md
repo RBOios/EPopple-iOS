@@ -1067,3 +1067,12 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - 변환: pitch 1.19 적용(asetrate+aresample), 음량 -3.5dB(-6.555+3 부스트 근사) 베이크, FLAC으로 `EPopple_project/ios/Resources/Audio/TAGSWAP.flac`(216KB, 1.39초) loose 파일 추가. Library.audioURL이 loose Audio/를 먼저 찾으므로 팩 재빌드 불필요(BGM loose와 같은 경로).
 - 재생: performSwap(수동 태그+사망 강제 태그 공통)에서 기존 ITEMCHAN 대신 Sfx.play("TAGSWAP"). SFX 볼륨 설정/뮤트 그대로 적용. 부활 시점은 모드에 소리가 없어 무음 유지.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 태그 소리 음량 체감(다른 효과음 대비), 연출 0.45초보다 긴 1.39초 소리의 꼬리 체감.
+
+## v4.242 — 피격 데미지 2/3 (난이도 조절)
+
+- 사용자 요청: 첫 스테이지에서 적 3명에게 다굴 맞으면 너무 아프다며 적 데미지를 1/3 정도 줄여달라고 함. DOS 수치에서의 의도적 이탈(사용자 지시 난이도 조절).
+- 적용: ArenaScene.incomingDamageScaleNum/Den = 2/3 상수 한 곳. hurtPlayer 진입점에서 scaledIncomingDamage로 HP 차감량만 스케일 — 적/보스 접촉·공격·투사체 전부, hurtPlayer를 거치는 스테이지 위험물(전기톱 5, 설치 지뢰 12, MAP002 전기벽 경계 쇼크 2) 포함. hurtPlayer를 거치지 않는 바나나 미끄러짐(startSlip, DOS 4)도 같은 헬퍼로 3. 호출처의 DOS 수치는 그대로 둬서 재조절은 상수만 바꾸면 됨.
+- 반올림: 가장 가까운 정수. 예 2→1, 4→3, 5→3, 6→4, 10→7, 12→8, 16→11, 18→12. 실제 공격(dmg>0)은 최소 1 보장(0데미지 없음). 의도적인 hurtPlayer(0)(HighQuality 반격)은 0 유지.
+- 피격 티어/경직 시간/무적 시간은 스케일 전 DOS 데미지 기준으로 유지 — 다굴 상황에서 넉다운 무적 보호가 줄지 않게 함. 로그 HURT/DEAD에 dmg=적용값 raw=DOS값 병기.
+- 스케일 제외: 구덩이 DeadFall 비율 데미지, 썬더 자해 HP -5, 동굴 붕괴 HP/3 통행료, MAP004 Control2 사망 존(즉사). 플레이어가 적에게 주는 데미지, 치트/아이템 회복은 불변.
+- 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 첫 스테이지 다굴 체감, 보스전 난이도 체감.
