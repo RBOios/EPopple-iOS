@@ -218,13 +218,15 @@ struct ArenaControlState: Equatable {
     var level = "1"   // v4.207: attack/jump button sprites use the current form's set
     var otherLevel = "1"   // v4.209: swap button sprite uses the inactive character's stored form
     var bombs = 0, mines = 0, rockets = 0, cards = 0
-    var selectedItem = 0   // 0 bomb, 1 mine, 2 rocket, 3 telephone card
+    // v4.226: timed consumables (inventory count + active timer seconds)
+    var powerGloves = 0, speedGloves = 0, rollers = 0, jumpShoes = 0
+    var powerGloveTimerSec = 0, speedGloveTimerSec = 0, rollerTimerSec = 0, rocketTimerSec = 0, jumpShoesTimerSec = 0   // seconds left (ceil), so publish-on-change fires 1/s not 30/s
+    var selectedItem = 0   // 0 bomb, 1 mine, 2 rocket, 3 card, 4 power glove, 5 speed glove, 6 roller, 7 jump shoes
 }
 
 final class ArenaScene: SKScene {
-    // ---- tuning (rules from the exe are in Combat.swift / docs; speeds are NOT recovered, these are guesses) ----
+    // ---- tuning ----
     private let tickRate = 30.0
-    private let walkSpeed: CGFloat = 2.5
     private let floorMin: CGFloat = 50, floorMax: CGFloat = 190
 
     // ---- public controls ----
@@ -246,7 +248,6 @@ final class ArenaScene: SKScene {
     /// virtual pad, so that same touch cannot also tap a warp marker.
     var warpTapSuppressedUntil = Date.distantPast
     var level = "1" { didSet { if oldValue != level { rebuildPlayer() } } }
-    var glove = false
     var showDebug = false { didSet { debugLayer.isHidden = !showDebug } }
     /// "CPU" or "FAN"; changing it rebuilds the player and restarts, except
     /// during an in-place v4.206 character swap (swapPressed sets the flag).
@@ -260,7 +261,7 @@ final class ArenaScene: SKScene {
     var onControlState: ((ArenaControlState) -> Void)?
     private var lastControlState: ArenaControlState?
     func publishControlState(force: Bool = false) {
-        let st = ArenaControlState(character: character, level: level, otherLevel: otherLevel, bombs: bombs, mines: mines, rockets: rockets, cards: cards, selectedItem: selectedItem)
+        let st = ArenaControlState(character: character, level: level, otherLevel: otherLevel, bombs: bombs, mines: mines, rockets: rockets, cards: cards, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, powerGloveTimerSec: (powerGloveTimer + 29) / 30, speedGloveTimerSec: (speedGloveTimer + 29) / 30, rollerTimerSec: (rollerTimer + 29) / 30, rocketTimerSec: (rocketTimer + 29) / 30, jumpShoesTimerSec: (jumpShoesTimer + 29) / 30, selectedItem: selectedItem)
         if force || st != lastControlState { lastControlState = st; onControlState?(st) }
     }
     /// Stage name ("MAP001"...) whose spawn list weights the enemy mix; "" = all kinds equally.
@@ -422,29 +423,96 @@ final class ArenaScene: SKScene {
     private static let jumpDZ: [CGFloat] = [0,0,5,4,6,6,3,5,2,4,2,2,2,3,0,4,0,0,-4,0,-3,-2,-2,-2,-4,-2,-5,-3,-6,-6,-4,-5]
     private static let jumpFrame: [Int] = [148,149,150,151,152,153,153,154,154,155,155,156,156,157,157,158,158,158,157,157,156,156,155,155,154,154,153,153,152,151,150,150]
     private var jumpT = -1, pz: CGFloat = 0
-    /// Running jump (exe A_LongRunJump: horizontal 0x400/256 = 4 px/tick vs short 3 px/tick). Long jump length is a guess (40 ticks => 160 px).
+    /// Running jump (exe A_LongRunJump: horizontal 0x400/256 = 4 px/tick vs short 3 px/tick).
     private var jumpRun = false, jumpLen = 32
     /// 0 = standing/walk jump, 1 = short run jump (exe state 0x21), 2 = long run jump (state 0x20). See ARENA.md v4.124/v4.125.
     private var jumpKind = 0
-    private var runT = 0
+    private var jumpHigh = false   // v4.226: JumpShoes A_JumpHigh table (peak 83) instead of A_Jump (peak 48)
+    private var runT = 0           // v4.226: ticks in the Run/RunFast state (exe state counter; >= 17 = long run jump)
     private var jumpDirX: CGFloat = 1
+    // v4.226: DOS ground-movement state machine (audit of A_Stand file
+    // 0x8CA80 / A_Walk 0x8D000 / A_WalkFast 0x92930; file = addr + 0x36600).
+    // Walk vx 1.0, vy 0.75 CPU / 0.625 FAN (ctor +0x60/+0x64); Run is entered
+    // only by double-tapping a horizontal direction (press, release to
+    // Stand, press the same direction again within 10 ticks of Stand):
+    // vx 3.0 CPU / 2.5 FAN, diagonal vy = walk vy / 2. Pure vertical input
+    // never runs. Running into the opposite direction drops to Stand for
+    // one tick, then Walk (run counter reset). Under Roller (1000 ticks)
+    // WalkFast is vx 3.0 / vy 1.5 CPU, 1.25 FAN and RunFast is vx 4.0 with
+    // diagonal vy 0.75 CPU / 0.625 FAN. Input is 8-way digital: the analog
+    // stick / gamepad vector is quantised per axis (press threshold 0.35,
+    // release hysteresis 0.18 — a flick across the threshold is a direction
+    // press edge, exactly like a dpad/keyboard tap; magnitude beyond the
+    // threshold does not change speed). Diagonal movement is full speed on
+    // both axes (walk diagonal 1.0 / 0.75), as in DOS.
+    private enum MoveState { case stand, walk, run }
+    private var moveState: MoveState = .stand
+    private var moveQX = 0, moveQY = 0       // quantised input this tick (scene y: +1 = up)
+    private var prevQX = 0, prevQY = 0       // quantised input last tick (press-edge detection)
+    private var walkUp = false               // pure-vertical-up walk (WalkUp frames/footprints)
+    private var idleTick = 0                 // ticks in Stand (idle/bored animation counter)
+    private var lastReleaseDirX = 0          // horizontal direction last released into Stand
+    private var lastReleaseTick = -1000      // tickNow when that Stand began (double-tap window)
+    private var landingEndT = 0              // v4.226: A_Long/ShortRunJumpEnd ticks left (16; input ignored)
+    private var landingSlideDir: CGFloat = 1
+    private var walkVY: CGFloat { character == "FAN" ? 0.625 : 0.75 }
+    /// Ground velocity for the current state/input (px/tick, scene coords).
+    private func groundVelocity() -> (CGFloat, CGFloat) {
+        let qx = CGFloat(moveQX), qy = CGFloat(moveQY)
+        if rollerTimer > 0 {
+            switch moveState {
+            case .run: return (qx * 4.0, qy * walkVY)                 // RunFast diag vy 0.75 / 0.625
+            case .walk: return (qx * 3.0, qy * walkVY * 2)            // WalkFast vy 1.5 / 1.25
+            case .stand: return (0, 0)
+            }
+        }
+        switch moveState {
+        case .run: return (qx * (character == "FAN" ? 2.5 : 3.0), qy * walkVY / 2)
+        case .walk: return (qx * 1.0, qy * walkVY)
+        case .stand: return (0, 0)
+        }
+    }
+    /// Quantise one analog axis to -1/0/1 with press/release hysteresis.
+    private func quantiseAxis(_ v: CGFloat, prev: Int) -> Int {
+        if v > 0.35 { return 1 }
+        if v < -0.35 { return -1 }
+        if prev > 0, v > 0.18 { return 1 }
+        if prev < 0, v < -0.18 { return -1 }
+        return 0
+    }
+    /// Sample + quantise the combined input once per logic tick. Press
+    /// edges are (moveQX != prevQX) after this call; the caller copies
+    /// moveQ* into prevQ* at the end of its tick handling.
+    private func sampleMoveInput() {
+        let m = move
+        moveQX = quantiseAxis(m.dx, prev: prevQX)
+        moveQY = quantiseAxis(m.dy, prev: prevQY)
+    }
+    private func enterStand() {
+        moveState = .stand; runT = 0; walkTick = 0; walkUp = false
+    }
     // exe tables: short = DS 0x4944 (z per tick, FAN 0x4dcc identical); long = frame byte +6 of frames 0x10a+k (z -= byte): +3 x5, +2 x5, +1 x5, 0 x4, -1 x5, -2 x5, -3 x5
     private static let shortDZ: [CGFloat] = [0,0,0,0,0,3,3,3,3,2,2,1,2,1,1,0,1,0,0,-1,0,-1,-1,-2,-1,-2,-2,-3,-3,-3,-3]
     private static let longDZ: [CGFloat] = [0,0,0,0,0, 3,3,3,3,3, 2,2,2,2,2, 1,1,1,1,1, 0,0,0,0, -1,-1,-1,-1,-1, -2,-2,-2,-2,-2, -3,-3,-3,-3,-3]
     private static let shortFrames: [Int] = [266,267,268,269,270,271,272,273,274,275,276,277,278,280,282,284,285,286,288,289,290,292,293,294,296,297,298,300,301,303,304]
     private var runJumpFrameOffset: Int { character == "FAN" ? 5 : 0 }
+    // v4.226: ActCPUJUMPHIGHZ (DS 0x4428, file 0x154A28), extracted from
+    // Popple.exe: 32 signed bytes right after the normal jump table
+    // (DS 0x4408, file 0x154A08 = jumpDZ above). Peak 83 px (normal 48);
+    // the table ends 7 px above take-off, so in heights mode the fall
+    // state covers the rest and in flat mode pz snaps the last 7 px.
+    private static let jumpHighDZ: [CGFloat] = [0,7,8,8,7,7,7,6,6,5,5,4,5,4,0,4,0,0,-4,0,-3,-4,-5,-5,-6,-6,-7,-7,-7,-8,-7,-7]
     private func jumpDz() -> CGFloat {
         switch jumpKind {
         case 1: return Self.shortDZ[min(jumpT, Self.shortDZ.count - 1)]
         case 2: return Self.longDZ[min(jumpT, Self.longDZ.count - 1)]
-        default: return Self.jumpDZ[jumpIdx] * 32 / CGFloat(jumpLen)
+        default: return jumpHigh ? Self.jumpHighDZ[jumpIdx] : Self.jumpDZ[jumpIdx] * 32 / CGFloat(jumpLen)
         }
     }
     /// exe: vx = 0 for the first 5 ticks, then 3 (short) / 4 (long) px per tick in the facing direction, no steering, no y motion.
-    private func jumpVX() -> CGFloat { jumpT < 5 ? 0 : (jumpKind == 1 ? 3 : 4) }
+    private func jumpVX() -> CGFloat { jumpT >= 0 && jumpT < 5 ? 0 : (jumpKind == 1 ? 3 : 4) }   // v4.226: heights fall after the table keeps the run-jump vx (jumpT == -1)
     private var jumpDescendFrom: Int { jumpKind == 1 ? 17 : jumpKind == 2 ? 24 : jumpLen * 18 / 32 }
     private var jumpIdx: Int { min(31, max(0, jumpT) * 32 / jumpLen) }
-    private var airMul: CGFloat { jumpRun ? 1.6 : 1.3 }
     /// Height model (exe: actor z +0x2d vs FLOOR heights; move needs z+6 >= floor, fall table DS 0x44b8). Off = old flat stage mode.
     var heights = false { didSet { jumpT = -1; fallT = -1; pz = 0; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 } } }
     private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
@@ -548,7 +616,6 @@ final class ArenaScene: SKScene {
     // heat gauge (exe: player +0x96 gauge 0..108, +0x9a pending delta, see docs/HEAT.md)
     private var heat = 0, heatPending = 0, heatCool = 0
     private(set) var lives = 2           // spare lives (exe ds 0x7f9c, init 2 in addPlayerCPU, cap 99); ItemBonus = +1UP, A_Dead decrements
-    private var speedMul: CGFloat = 1      // SpeedGlove1 / Roller1 (exe: inventory types 0x23 / 0x25; the speed factor is a guess)
     private var freezeTimer = 0            // TimeWatch1 (exe: player +0xf7 = 1000 ticks; "enemies frozen" is a guess)
     // frames from the exe: Energy1 = 14 + t%14, Energy2 = 5 + t%8, Energy3 = 29 + t%14 (set ITEM17)
     private static let itemAnim: [String: (base: Int, n: Int)] = ["ItemEnergy1": (14, 14), "ItemEnergy2": (5, 8), "ItemEnergy3": (29, 14), "ItemPowerGlove1": (245, 25), "ItemGod": (229, 16), "ItemBomb": (224, 1), "ItemMine1": (193, 4),
@@ -638,7 +705,18 @@ final class ArenaScene: SKScene {
     private var itemTick = 0
     // inventory (player +0xa0 list, count cap 99): bombs = type 0x20, mines = type 0x21
     private(set) var bombs = 0, mines = 0
-    private(set) var rockets = 0         // type 0x24 (ItemRocketPunch) inventory; used via A_RocketPunch (CPU frames 1657 + phase)
+    private(set) var rockets = 0         // type 0x24 (ItemRocketPunch) inventory
+    // v4.226: timed consumables. DOS model (audit): pickups add inventory
+    // count, activating consumes 1 and runs a 1000-tick timer — PowerGlove
+    // (0x22, damage fields 0x161-0x167 + 0x16b-0x16e and the rocket +0x89
+    // doubled; catch/thunder not), SpeedGlove (0x23, attack speed, NOT
+    // move speed), Roller (0x25, WalkFast/RunFast speeds), RocketPunch
+    // (0x24, fist can be fired while the timer runs), JumpShoes (A_JumpHigh
+    // table; pickup also starts a 400-tick timer, re-pickup while active
+    // sets 1000). The old permanent glove flag and speedMul are gone.
+    private(set) var powerGloves = 0, speedGloves = 0, rollers = 0, jumpShoes = 0
+    private var powerGloveTimer = 0, speedGloveTimer = 0, rollerTimer = 0, rocketTimer = 0, jumpShoesTimer = 0
+    private static let timedItemTicks = 1000
     private struct Rocket { let node: ActorNode; var x: CGFloat; let y: CGFloat; let dir: CGFloat; var t = 0 }
     private var rocketFlying: [Rocket] = []
     // PlayerCPU/FAN A_ThrowBomb / A_DropMine: frame base, release tick, last tick (from the exe)
@@ -657,7 +735,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.128 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) glove=\(glove) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.226 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1593,8 +1671,8 @@ final class ArenaScene: SKScene {
     // 18x7/18x5 prints, already in game1.pack; no HD copy, partTexture falls back to SD).
     // Deviations: 1P only (the 2P branches use different residues); WalkItem has
     // no port state (same residues as Walk, so it is covered by Walk); Run is
-    // approximated by runT >= 17 (the port's long-run-jump threshold, v4.124) with
-    // its own residue counter; the Control2 camera trigger keeps the port
+    // the real Run state since v4.226 (runT is its counter); the Control2
+    // camera trigger keeps the port
     // viewport edges plus a proximity fallback (v4.156 precedent) so the Mouse
     // and glove stay reachable; the two Control6 rocks persist broken (their
     // Stage6SAVE flags) while other MAP006 rocks still rebuild per entry.
@@ -1663,14 +1741,14 @@ final class ArenaScene: SKScene {
         footprints.removeAll { if $0.t >= 140 { $0.node.removeFromParent(); return true }; return false }
         guard case .idle = pstate, jumpT < 0, fallT < 0, walkTick > 0, !playerDead else { return }
         var dyMap: CGFloat? = nil   // +2 / -2 in map rows, by counter residue
-        if runT >= 17 {              // Run (18): counter % 23 == 11 -> y+2, == 0 -> y-2
-            let r = (runT - 17) % 23
+        if moveState == .run {       // Run (18): counter % 23 == 11 -> y+2, == 0 -> y-2
+            let r = (runT - 1) % 23
             if r == 11 { dyMap = 2 } else if r == 0 { dyMap = -2 }
-        } else if move.dy > 0.15 {   // WalkUp (3): % 30 == 6 -> y+2, == 20 -> y-2 (scene up = map up)
-            let r = walkTick % 30
+        } else if walkUp {   // WalkUp (3): % 30 == 6 -> y+2, == 20 -> y-2 (scene up = map up)
+            let r = (walkTick - 1) % 30
             if r == 6 { dyMap = 2 } else if r == 20 { dyMap = -2 }
         } else {                     // Walk (2) / WalkItem (76): % 30 == 6 -> y+2, == 22 -> y-2
-            let r = walkTick % 30
+            let r = (walkTick - 1) % 30
             if r == 6 { dyMap = 2 } else if r == 22 { dyMap = -2 }
         }
         guard let dy = dyMap else { return }
@@ -1719,7 +1797,6 @@ final class ArenaScene: SKScene {
     private func dropRandomItem(_ x: CGFloat, _ y: CGFloat) {
         let r = Int.random(in: 0..<128, using: &rng)
         guard let c = Self.itemCascade.first(where: { r < $0.upTo }) else { return }
-        if c.cls == "ItemPowerGlove1", glove { return }   // guess: avoid stacking a second glove
         dropItem(c.cls, n: 1, x: x, y: y)
     }
     private func stepGems() {
@@ -1866,7 +1943,7 @@ final class ArenaScene: SKScene {
     /// else nothing happens and the card is NOT consumed. With no destination visited yet
     /// (MAP000, first run) the screen is not opened and the card is kept.
     func cardPressed() {
-        if warpSelectActive || dialogActive || bossWalk || locked { return }
+        if warpSelectActive || dialogActive || bossWalk || locked || landingEndT > 0 { return }
         guard inStage else { onStatus?("No warp here"); return }
         guard cards > 0 else { onStatus?("No TelephoneCard"); return }
         guard onWarpCell else { onStatus?("No warp signal here"); return }
@@ -2216,7 +2293,8 @@ final class ArenaScene: SKScene {
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
     }
     /// ItemRocketPunch flying fist (process 0x52860): +/-6 px per tick, scanAttack with attack type 0x4E on the first enemy in its row.
-    /// Guesses: damage = the CPU's Attack3 damage x2 (the exe reads a byte at player+0x89), hit box, range 400 px, stops on walls.
+    /// Guesses: damage = Attack3 damage x2 (the exe reads a byte at player+0x89, not in _player_damage.json), hit box, range 400 px, stops on walls.
+    /// v4.226: PowerGlove doubles the rocket field (+0x89) too, so the fist damage doubles while its timer runs.
     private func stepRockets() {
         guard !rocketFlying.isEmpty else { return }   // v4.201: was allocating the keep array every tick
         var keep: [Rocket] = []
@@ -2225,7 +2303,7 @@ final class ArenaScene: SKScene {
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.show(219 + (r.t / 3) % 1)
             var done = r.t > 66 || (inStage && !walkable(r.x, r.y)) || r.x < 0 || r.x > worldW
             if !done, let i = enemies.indices.first(where: { !enemies[$0].dead && enemies[$0].fallT < 0 && !Self.motorUnhittable(enemies[$0]) && !Self.reactUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) <= box(enemies[$0].kind).depth + 8 }) {
-                let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2
+                let dmg = Combat.playerDamage(char: character, level: level, move: PlayerMove.all[min(2, PlayerMove.all.count - 1)], glove: false) * 2 * (powerGloveTimer > 0 ? 2 : 1)
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4e, rng: &rng)
                 enemies[i].state = st
@@ -2402,7 +2480,12 @@ final class ArenaScene: SKScene {
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
             n.position = CGPoint(x: x, y: y); n.zPosition = 2000 - y
             addChild(n)
-            items.append((sp.cls, x, y, n, sp.n ?? 1))
+            // v4.226: _spawns.json carries no n for ItemRocketPunch (its ctor
+            // count is args[1] in docs/analysis/spawns.json): MAP001 (171,744)
+            // x2, MAP002 (1514,1135) x1, MAP006 (1127,1728) x2, MAP007
+            // (1406,1042) x3 + (1618,856) x1. Other timed items already have n.
+            let rocketN = ["MAP001:171,744": 2, "MAP002:1514,1135": 1, "MAP006:1127,1728": 2, "MAP007:1406,1042": 3, "MAP007:1618,856": 1]["\(stage):\(sp.x),\(sp.y)"]
+            items.append((sp.cls, x, y, n, sp.cls == "ItemRocketPunch" ? (rocketN ?? sp.n ?? 1) : (sp.n ?? 1)))
         }
     }
 
@@ -2421,13 +2504,20 @@ final class ArenaScene: SKScene {
             guard abs(it.x - px) < 22, abs(it.y - py) < 14 else { continue }
             let n = max(1, it.n)
             if let pct = Self.energyPct[it.cls] { pHP = min(maxHP, pHP + maxHP * pct / 100) }
-            else if it.cls == "ItemPowerGlove1" { glove = true }
+            // v4.226: timed consumables add inventory count (spawn n) and
+            // select themselves (v4.206 pickup-select); activation is the
+            // item button (see activateTimedItem). JumpShoes additionally
+            // starts its pickup timer at once: 400 ticks, or 1000 when
+            // re-picked while already active (audit).
+            else if it.cls == "ItemPowerGlove1" { powerGloves = min(99, powerGloves + n); selectedItem = 4 }
+            else if it.cls == "ItemSpeedGlove1" { speedGloves = min(99, speedGloves + n); selectedItem = 5 }
+            else if it.cls == "ItemRoller1" { rollers = min(99, rollers + n); selectedItem = 6 }
+            else if it.cls == "ItemJumpShoes" { jumpShoes = min(99, jumpShoes + n); jumpShoesTimer = jumpShoesTimer > 0 ? Self.timedItemTicks : 400; selectedItem = 7 }
             else if it.cls == "ItemRocketPunch" { rockets = min(99, rockets + n); selectedItem = 2 }   // v4.206: pickup selects it (Android InventoryManager active item)
             else if it.cls == "ItemBonus" { lives = min(99, lives + 1); if stage == "MAP006", it.x == 1098, !map006BonusDone { map006BonusDone = true; autoSave() } }   // v4.197: flagPtr DS:0x7bac cleared
             else if it.cls == "ItemDrinkHot" { heatPending += 80 }   // random-drop variant: ctor value +0x50 (sign opposite to the -0x50 Drink)
             else if it.cls == "ItemDrink" { heatPending -= 80 }   // drains 1/tick via the pending mechanism   // all stage Drinks are -80 (ctor value) on the fatigue gauge +0x9a
             else if it.cls == "ItemGod" { godTimer = Self.godTicks }
-            else if it.cls == "ItemSpeedGlove1" || it.cls == "ItemRoller1" { speedMul = min(1.8, speedMul + 0.4) }
             else if it.cls == "ItemTimeWatch1" { freezeTimer = 1000 }
             else if it.cls == "ItemBomb" { bombs = min(99, bombs + n); selectedItem = 0 }
             else if it.cls == "ItemMine1" { mines = min(99, mines + n); selectedItem = 1 }
@@ -2435,7 +2525,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "KeyOldman" { map001OldStage = 1; autoSave(); onStatus?("Got the jail key") }   // v4.196: exe pickup clears DS:0x7ace (file 0x7B66A) and adds item type 0x3a; the A_UseKey use is collapsed into the cutscene-zone trigger
             else if it.cls == "SpecialKey" { grantSpecialKey(); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() }; if stage == "MAP001", it.x == 870 { map001OldStage = 3; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared); v4.196: old man's key picked (flagPtr DS:0x7ad3 cleared)
             else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
-            GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
+            GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets) power=\(powerGloves) speed=\(speedGloves) roller=\(rollers) shoes=\(jumpShoes)")
             Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
             it.node?.removeFromParent(); items.remove(at: i)
         }
@@ -3158,6 +3248,26 @@ final class ArenaScene: SKScene {
             spawnArenaArc(seg)
         }
     }
+    /// v4.226: cutscene auto-walk (A_WalkEvent) at DOS walk speed,
+    /// axis-wise: vx 1.0, vy 0.75 CPU / 0.625 FAN, full speed per axis on
+    /// diagonals (was a normalised 2.5 px/tick diagonal). Returns true on
+    /// arrival (position snapped, Stand). Walk animation state is driven
+    /// exactly like player Walk so refreshPlayer picks walk/up frames.
+    @discardableResult
+    private func autoWalk(to tx: CGFloat, _ ty: CGFloat) -> Bool {
+        let dx = tx - px, dy = ty - py
+        if abs(dx) <= 1, abs(dy) <= walkVY {
+            px = tx; py = ty; enterStand(); idleTick = 0; lastReleaseDirX = 0
+            return true
+        }
+        moveState = .walk; runT = 0; idleTick = 0
+        walkUp = abs(dx) <= 1 && dy > 0
+        if abs(dx) > 1 { player.facingLeft = dx < 0 }
+        px += max(-1, min(1, dx))
+        py += max(-walkVY, min(walkVY, dy))
+        walkTick += 1
+        return false
+    }
     private func arenaRearm(_ why: String) {
         for i in enemies.indices where enemies[i].tag == 10 { enemies[i].dead = true; enemies[i].dying = 0; enemies[i].node.removeFromParent() }
         pending.removeAll { $0.tag == 10 }
@@ -3180,14 +3290,12 @@ final class ArenaScene: SKScene {
             return true
         case 1:
             invuln = max(invuln, 2)
-            let tx: CGFloat = 628, ty = sceneY(958)
-            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
-            if d <= 2.5 { px = tx; py = ty; walkTick = 0 } else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+            let arrived = autoWalk(to: 628, sceneY(958))   // v4.226: DOS walk speed
             let target = CGPoint(x: 670, y: sceneY(962))
             let cur = camOverride ?? camBase
             let cx = cur.x + max(-2, min(2, target.x - cur.x)), cy = cur.y + max(-2, min(2, target.y - cur.y))
             camOverride = CGPoint(x: cx, y: cy)
-            if d <= 2.5, abs(cx - target.x) < 1, abs(cy - target.y) < 1 {
+            if arrived, abs(cx - target.x) < 1, abs(cy - target.y) < 1 {
                 player.facingLeft = false
                 for p in Self.arenaPosts {
                     let n = ActorNode(set: "BACKST2"); n.show(2629)
@@ -3926,10 +4034,7 @@ final class ArenaScene: SKScene {
             return false
         case 1:
             kidT += 1
-            let tx: CGFloat = 1503, ty = sceneY(1340)
-            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
-            if d <= 2.5 { px = tx; py = ty; walkTick = 0; kidPhase = 2; kidT = 0 }
-            else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+            if autoWalk(to: 1503, sceneY(1340)) { kidPhase = 2; kidT = 0 }   // v4.226
             if kidT > 600 { kidPhase = 2; kidT = 0 }   // walk safety, exe A_WalkEvent always arrives
             return true
         case 2:
@@ -3959,7 +4064,7 @@ final class ArenaScene: SKScene {
     /// Event1 state 6: control restored, DS:0x7aff cleared; the port
     /// then makes the SpecialKey available (Event2 item-use collapsed).
     private func finishKidDialog() {
-        camOverride = nil; walkTick = 0
+        camOverride = nil; enterStand(); idleTick = 0
         kidPhase = 5
         if kidState == 2 { kidState = 3; kidAnimT = 0 }
         if map002KidStage == 0 {
@@ -4198,10 +4303,7 @@ final class ArenaScene: SKScene {
             return false
         case 1:
             oldT += 1
-            let tx: CGFloat = 895, ty = sceneY(1020)
-            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
-            if d <= 2.5 { px = tx; py = ty; walkTick = 0; oldPhase = 2; oldT = 0 }
-            else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+            if autoWalk(to: 895, sceneY(1020)) { oldPhase = 2; oldT = 0 }   // v4.226
             if oldT > 600 { oldPhase = 2; oldT = 0 }   // walk safety, exe A_WalkEvent always arrives
             return true
         case 2:
@@ -4246,7 +4348,7 @@ final class ArenaScene: SKScene {
             if dialogActive {
                 stepDialog()
             } else {
-                camOverride = nil; walkTick = 0
+                camOverride = nil; enterStand(); idleTick = 0
                 oldPhase = 8; setOldManState(4)
                 GameLog.log("OLDMAN dialog done, leaving stage=MAP001")
                 onStatus?("The old man is free")
@@ -4429,15 +4531,10 @@ final class ArenaScene: SKScene {
             spawnMap004Fight()
             return false
         case 1, 3:
-            // Auto-walk (states 2/4): (584,981) then (642,965), bossWalk speed.
-            let tx: CGFloat = hq4Phase == 1 ? 584 : 642, ty = sceneY(hq4Phase == 1 ? 981 : 965)
-            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
-            if d <= 2.5 {
-                px = tx; py = ty; walkTick = 0; hq4Phase += 1; hq4T = 0
+            // Auto-walk (states 2/4): (584,981) then (642,965) at DOS walk speed (v4.226).
+            if autoWalk(to: hq4Phase == 1 ? 584 : 642, sceneY(hq4Phase == 1 ? 981 : 965)) {
+                hq4Phase += 1; hq4T = 0
                 GameLog.log("HQ4 arrived phase=\(hq4Phase) stage=MAP004")
-            } else {
-                px += dx / d * 2.5; py += dy / d * 2.5
-                player.facingLeft = dx < 0; walkTick += 1
             }
             stepMap004HQEnemy()
             return true
@@ -4499,7 +4596,7 @@ final class ArenaScene: SKScene {
             stageSpawn()
             if !enemies.contains(where: { $0.kind == "HighQuality" && !$0.dead }) {
                 // State 7: control restored, DS:0x7b58 cleared.
-                camOverride = nil; walkTick = 0
+                camOverride = nil; enterStand(); idleTick = 0
                 if map004HQStage == 0 { map004HQStage = 1; autoSave() }
                 hq4Phase = 10; hq4T = 0
                 GameLog.log("HQ4 control restored, fight continues stage=MAP004")
@@ -5168,10 +5265,7 @@ final class ArenaScene: SKScene {
                 if ev4T > 10 { e1MotorState = 2; e1MotorT = 0; ev4Phase = 4; ev4T = 0 }
             case 4:
                 stepE1Motor(); freeze = true
-                let tx: CGFloat = 1420, ty = sceneY(1151)
-                let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
-                if d <= 2.5 { px = tx; py = ty; walkTick = 0; ev4Phase = 5; ev4T = 0 }
-                else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+                if autoWalk(to: 1420, sceneY(1151)) { ev4Phase = 5; ev4T = 0 }   // v4.226
             case 5:
                 stepE1Motor(); ev4T += 1; freeze = true
                 if ev4T > 7 { ev4Phase = 6; ev4T = 0; camOverride = camBase; player.facingLeft = false }
@@ -5200,7 +5294,7 @@ final class ArenaScene: SKScene {
                     // control restored at once (EnemyInfo[101] was never
                     // registered — ctor index 0, file 0xB5E47).
                     e1MotorState = 6; e1MotorT = 0
-                    camOverride = nil; walkTick = 0
+                    camOverride = nil; enterStand(); idleTick = 0
                     map000Ev4Done = true; autoSave()
                     ev4Phase = 9; ev4T = 0
                     GameLog.log("EV4 done, control restored stage=MAP000")
@@ -5241,10 +5335,7 @@ final class ArenaScene: SKScene {
                 }
             case 1:
                 freeze = true; ev3T += 1
-                let tx: CGFloat = 3045, ty = sceneY(980)
-                let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
-                if d <= 2.5 { px = tx; py = ty; walkTick = 0; ev3Phase = 2; ev3T = 0 }
-                else { px += dx / d * 2.5; py += dy / d * 2.5; player.facingLeft = dx < 0; walkTick += 1 }
+                if autoWalk(to: 3045, sceneY(980)) { ev3Phase = 2; ev3T = 0 }   // v4.226
                 if ev3T > 600 { ev3Phase = 2; ev3T = 0 }   // walk safety, exe A_WalkEvent always arrives
             case 2:
                 freeze = true; ev3T += 1
@@ -5281,7 +5372,7 @@ final class ArenaScene: SKScene {
                     // State 5: activate the pair (state 9), DS:0x7ae1
                     // cleared, control restored.
                     for i in enemies.indices where enemies[i].tag == 12 { enemies[i].bs = 0; enemies[i].fr = nil }
-                    camOverride = nil; walkTick = 0
+                    camOverride = nil; enterStand(); idleTick = 0
                     if map000Ev3Stage == 0 { map000Ev3Stage = 1; autoSave() }
                     ev3Phase = 6; ev3T = 0
                     GameLog.log("EV3 dialog done, fight stage=MAP000")
@@ -5904,8 +5995,9 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; specialKey = 0; cards = 0; arrivedFromCode = 0; arrivedStartPoint = 0 }   // v4.225: specialKey/cards too — a new game used to inherit them (restoreSave reassigns them after this reset)
+        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; powerGloves = 0; speedGloves = 0; rollers = 0; jumpShoes = 0; powerGloveTimer = 0; speedGloveTimer = 0; rollerTimer = 0; rocketTimer = 0; jumpShoesTimer = 0; freezeTimer = 0; bombs = 0; mines = 0; specialKey = 0; cards = 0; arrivedFromCode = 0; arrivedStartPoint = 0 }   // v4.225: specialKey/cards too — a new game used to inherit them (restoreSave reassigns them after this reset)
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; for r in rocketFlying { r.node.removeFromParent() }; rocketFlying = []; pstate = .idle; deadT = 0; spawnTimer = 30
+        enterStand(); idleTick = 0; moveQX = 0; moveQY = 0; prevQX = 0; prevQY = 0; lastReleaseDirX = 0; landingEndT = 0; jumpHigh = false   // v4.226: fresh Stand on stage entry
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
         refreshPlayer()
@@ -5936,7 +6028,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone)   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes)   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -5978,8 +6070,9 @@ final class ArenaScene: SKScene {
         lives = s.lives; gems = s.gems
         specialKey = s.specialKey; cards = s.cards
         bombs = s.bombs; mines = s.mines; rockets = s.rockets
+        powerGloves = s.powerGloves; speedGloves = s.speedGloves; rollers = s.rollers; jumpShoes = s.jumpShoes   // v4.226 (timers start at 0)
         otherLevel = s.otherLevel; otherGems = s.otherGems   // v4.206
-        selectedItem = bombs > 0 ? 0 : (mines > 0 ? 1 : (rockets > 0 ? 2 : (cards > 0 ? 3 : 0)))
+        selectedItem = [bombs, mines, rockets, cards, powerGloves, speedGloves, rollers, jumpShoes].firstIndex(where: { $0 > 0 }) ?? 0
         warpActive = s.warpActive
         markWarpVisited()   // v4.139: a pre-v4.139 save has no visited set; the stage being continued into is visited
         // Entering the special room clears the flag in the exe (state 2 writes 0), so a
@@ -6012,6 +6105,8 @@ final class ArenaScene: SKScene {
         boss1Done = false; boss2Done = false; boss3Done = false; map004KeyDone = false   // v4.225
         specialKey = 0; cards = 0   // v4.225: a new game starts with no keys/cards (reset() non-carry also zeroes them)
         otherLevel = "1"; otherGems = 0; selectedItem = 0   // v4.206
+        powerGloves = 0; speedGloves = 0; rollers = 0; jumpShoes = 0   // v4.226
+        powerGloveTimer = 0; speedGloveTimer = 0; rollerTimer = 0; rocketTimer = 0; jumpShoesTimer = 0
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
 
@@ -6022,7 +6117,7 @@ final class ArenaScene: SKScene {
         if warpSelectActive { confirmWarpSelection(); return }   // v4.139: ATTACK confirms the warp destination
         if hqEventActive { advanceHQEvent(); return }   // v4.153: ATTACK = the exe's Enter/P1AT advance key (checkKey(0x1c), file 0xB3D66)
         if dialogActive { advanceDialog(); return }
-        if locked { return }
+        if locked || landingEndT > 0 { return }   // v4.226: run-jump End ignores input
         // v4.199: both buttons together = thunder attack (exe DS:0x6d50/0x6d51)
         if tickNow - lastJumpTick <= 6, tryThunder() { lastAttackTick = tickNow; return }
         lastAttackTick = tickNow
@@ -6054,11 +6149,28 @@ final class ArenaScene: SKScene {
     }
 
     func jumpPressed() {
-        if dialogActive || bossWalk || locked { return }
+        if dialogActive || bossWalk || locked || landingEndT > 0 { return }
         // v4.199: both buttons together = thunder attack (exe DS:0x6d50/0x6d51)
         if tickNow - lastAttackTick <= 6, tryThunder() { lastJumpTick = tickNow; return }
         lastJumpTick = tickNow
-        if case .idle = pstate, jumpT < 0, fallT < 0 { jumpT = 0; pz = 0; jumpRun = hypot(move.dx, move.dy) > 0.5; jumpKind = jumpRun ? (runT >= 17 ? 2 : 1) : 0; jumpLen = [32, 31, 39][jumpKind]; jumpDirX = player.facingLeft ? -1 : 1; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs; Sfx.playSound(character == "FAN" ? (jumpRun ? 3 : 2) : (jumpRun ? 1 : 0)) }   // exe takeoff sound is played by the current action: A_Stand/A_Walk -> 0 JUMPS1 (CPU) / 2 JUMPS2 (FAN), A_Run/A_RunFast -> 1 JUMPR1 / 3 JUMPR2; the port has no walk/run speed distinction at takeoff, so jumpRun stands in for "run"
+        guard case .idle = pstate, jumpT < 0, fallT < 0 else { return }
+        // v4.226: jump type by ground state — Run/RunFast gives the short
+        // run jump, or the long one once the run counter reaches 17;
+        // Stand/Walk(/WalkFast) gives the steerable normal jump (A_JumpHigh
+        // table while JumpShoes is active). Takeoff sound by state as in
+        // the exe: A_Stand/A_Walk -> 0 JUMPS1 (CPU) / 2 JUMPS2 (FAN),
+        // A_Run/A_RunFast -> 1 JUMPR1 / 3 JUMPR2.
+        jumpT = 0; pz = 0
+        jumpRun = moveState == .run
+        jumpKind = jumpRun ? (runT >= 17 ? 2 : 1) : 0
+        jumpHigh = jumpKind == 0 && jumpShoesTimer > 0
+        jumpLen = [32, 31, 39][jumpKind]
+        jumpDirX = player.facingLeft ? -1 : 1
+        lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs
+        lastReleaseDirX = 0   // no double-tap carry across a jump
+        GameLog.log("JUMP kind=\(jumpKind) high=\(jumpHigh) runT=\(runT) pos=(\(Int(px)),\(Int(py))) stage=\(stage.isEmpty ? "flat" : stage)", key: "jump")
+        enterStand()
+        Sfx.playSound(character == "FAN" ? (jumpRun ? 3 : 2) : (jumpRun ? 1 : 0))
     }
     /// v4.199: player thunder attack (exe state 0x32, A_ThunderAttack file 0x8ACC0
     /// CPU / 0x95610 FAN). Reachability: A_Stand/A_Walk/A_Attack1 etc. enter state
@@ -6076,8 +6188,9 @@ final class ArenaScene: SKScene {
     private var tickNow = 0
     private var lastAttackTick = -100, lastJumpTick = -100
     private func tryThunder() -> Bool {
-        guard !dialogActive, !locked, jumpT < 0, fallT < 0 else { return false }
+        guard !dialogActive, !locked, landingEndT == 0, jumpT < 0, fallT < 0 else { return false }
         switch pstate { case .idle, .attack: break; default: return false }
+        enterStand(); lastReleaseDirX = 0
         pstate = .thunder(0)
         GameLog.log("THUNDER start char=\(character) level=\(level)")
         return true
@@ -6136,7 +6249,7 @@ final class ArenaScene: SKScene {
         player.flash()
         Sfx.playSound(62)   // BANANA
         if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=slip"); return }
-        jumpT = -1; fallT = -1; pz = 0
+        jumpT = -1; fallT = -1; pz = 0; landingEndT = 0; enterStand(); lastReleaseDirX = 0
         pstate = .slip(0)
         GameLog.log("SLIP start pos=(\\(Int(px)),\\(Int(py)))")
     }
@@ -6151,7 +6264,7 @@ final class ArenaScene: SKScene {
     /// non-idle player state, and inside the special room.
     func swapPressed() {
         guard !dialogActive, !locked, !bossWalk, !warpSelectActive, gameOverPhase == 0,
-              stage != "MAPSPCL", jumpT < 0, fallT < 0, dropT < 0 else { return }
+              stage != "MAPSPCL", jumpT < 0, fallT < 0, dropT < 0, landingEndT == 0 else { return }
         guard case .idle = pstate else { return }
         let from = character, to = character == "FAN" ? "CPU" : "FAN"
         let facing = player.facingLeft
@@ -6173,14 +6286,20 @@ final class ArenaScene: SKScene {
     /// v4.206: the Android item button shoots the current active item
     /// (InventoryManager ACTIVE_ITEM_BOMB / ACTIVE_ITEM_ROCKET_PUNCH;
     /// InputManager.IsItemShootButtonPressed). The port keeps mine + card
-    /// reachable too: tap uses the selected item, long-press cycles
-    /// bomb -> mine -> rocket -> card (ArenaView).
+    /// reachable too: tap uses the selected item, long-press cycles the
+    /// selection (ArenaView). v4.226: the cycle is bomb -> mine -> rocket
+    /// -> card -> power glove -> speed glove -> roller -> jump shoes, with
+    /// the timed items (4-7) included only while their count is > 0.
+    /// Tapping a timed item activates it (consumes 1, 1000-tick timer);
+    /// tapping rocket while its timer runs fires the fist, tapping it
+    /// while inactive activates it instead of firing.
     func itemPressed() {
         switch selectedItem {
         case 0: bombPressed()
         case 1: minePressed()
         case 2: rocketPressed()
-        default: cardPressed()
+        case 3: cardPressed()
+        default: activateTimedItem(selectedItem)
         }
         publishControlState(force: true)
     }
@@ -6188,18 +6307,60 @@ final class ArenaScene: SKScene {
     /// long-press cycle forward as before).
     func cycleItemPressed(backward: Bool = false) {
         guard !dialogActive, !warpSelectActive, gameOverPhase == 0 else { return }
-        selectedItem = (selectedItem + (backward ? 3 : 1)) % 4
+        let counts = [bombs, mines, rockets, cards, powerGloves, speedGloves, rollers, jumpShoes]
+        var next = selectedItem
+        for _ in 0..<8 {
+            next = (next + (backward ? 7 : 1)) % 8
+            if next < 4 || counts[next] > 0 { break }
+        }
+        selectedItem = next
         Sfx.playSound(36)   // ITEMCHAN
         publishControlState(force: true)
-        GameLog.log("ITEM select=\(selectedItem) bombs=\(bombs) mines=\(mines) rockets=\(rockets) cards=\(cards)")
+        GameLog.log("ITEM select=\(selectedItem) bombs=\(bombs) mines=\(mines) rockets=\(rockets) cards=\(cards) power=\(powerGloves) speed=\(speedGloves) roller=\(rollers) shoes=\(jumpShoes)")
+    }
+
+    /// v4.226: activate a timed consumable (4 power / 5 speed / 6 roller /
+    /// 7 jump shoes; rocket activation is in rocketPressed). Consumes one
+    /// from inventory and (re)starts its 1000-tick timer. Blocked in the
+    /// same situations as bomb/mine use (locked, run-jump End, non-idle,
+    /// airborne) so it cannot be popped mid-cutscene or mid-jump.
+    private func activateTimedItem(_ k: Int) {
+        guard !locked, landingEndT == 0, jumpT < 0, fallT < 0, case .idle = pstate else { return }
+        let name: String
+        switch k {
+        case 4: guard powerGloves > 0 else { return }; powerGloves -= 1; powerGloveTimer = Self.timedItemTicks; name = "PowerGlove"
+        case 5: guard speedGloves > 0 else { return }; speedGloves -= 1; speedGloveTimer = Self.timedItemTicks; name = "SpeedGlove"
+        case 6: guard rollers > 0 else { return }; rollers -= 1; rollerTimer = Self.timedItemTicks; name = "Roller"
+        case 7: guard jumpShoes > 0 else { return }; jumpShoes -= 1; jumpShoesTimer = Self.timedItemTicks; name = "JumpShoes"
+        default: return
+        }
+        Sfx.playSound(36)   // ITEMCHAN (item-select sound; no dedicated activation sample identified)
+        onStatus?("\(name) ON")
+        GameLog.log("ITEM activate \(name) ticks=\(Self.timedItemTicks) left=\([powerGloves, speedGloves, rollers, jumpShoes][k - 4]) stage=\(stage.isEmpty ? "flat" : stage)")
+        autoSave()   // counts changed; keep CONTINUE inventory current
     }
 
     func bombPressed() { startUse(0) }
     func minePressed() { startUse(1) }
-    func rocketPressed() { startUse(2) }
+    /// v4.226: rocket is a timed item too — first tap consumes one and
+    /// starts the 1000-tick window (no fist), taps inside the window fire
+    /// the fist for free (A_RocketPunch). Fist flight/hit details are the
+    /// next version; this is the timer + inventory model.
+    func rocketPressed() {
+        if rocketTimer > 0 { startUse(2); return }
+        guard !locked, landingEndT == 0, jumpT < 0, fallT < 0, case .idle = pstate, rockets > 0 else { return }
+        rockets -= 1; rocketTimer = Self.timedItemTicks
+        Sfx.playSound(36)   // ITEMCHAN
+        onStatus?("RocketPunch ON")
+        GameLog.log("ITEM activate RocketPunch ticks=\(Self.timedItemTicks) left=\(rockets) stage=\(stage.isEmpty ? "flat" : stage)")
+        autoSave()
+    }
     private func startUse(_ k: Int) {
-        if locked { return }
-        guard case .idle = pstate, let ua = Self.useAnim[character], k < ua.count, (k == 0 ? bombs : (k == 1 ? mines : rockets)) > 0 else { return }
+        if locked || landingEndT > 0 { return }
+        // v4.226: bomb/mine consume from inventory at release (stepPlayer);
+        // the rocket fist needs the activation window, not a count.
+        guard case .idle = pstate, let ua = Self.useAnim[character], k < ua.count, (k == 0 ? bombs : (k == 1 ? mines : rocketTimer)) > 0 else { return }
+        enterStand(); lastReleaseDirX = 0
         pstate = .item(k, 0)
         Sfx.play(k == 2 ? "ROCKET" : (character == "FAN" ? "BOMBTHR2" : "BOMBTHR1"))   // exe: bomb throw CPU 0x12 BOMBTHR1 (A_ThrowBomb 0x6D65F) / FAN 0x13 BOMBTHR2 (0x779FF); rocket 0x1A both
     }
@@ -6288,6 +6449,7 @@ final class ArenaScene: SKScene {
     }
 
     private func startAttack(_ m: Int) {
+        if m == 0 { enterStand(); lastReleaseDirX = 0 }   // v4.226: attacking ends Walk/Run (no RunAttack state in the port)
         pstate = .attack(m, 0); queuedNext = false; hitThisAttack = []
         // v4.130: exe FAN A_Attack2/A_Catch calls playSound(9), which is an unloaded slot -> sample-0 fallback (JUMPS1).
         // Product decision (user, 2026-12-10): play THROW1 (id 8) instead, so FAN's 2nd combo swing does not make a jump sound.
@@ -6750,12 +6912,7 @@ final class ArenaScene: SKScene {
     /// movement) to (1502,188) / (1480,212), then the TalkBox script runs. P1 target used here.
     private var bossWalk = false, bossWalkDone = false
     private func stepBossWalk() {
-        let tx: CGFloat = 1502, ty = sceneY(188)
-        let dx = tx - px, dy = ty - py
-        let d = hypot(dx, dy)
-        if d <= 2.5 { px = tx; py = ty; bossWalk = false; startDialog("MAPBOSS3"); return }
-        px += dx / d * 2.5; py += dy / d * 2.5
-        player.facingLeft = false; walkTick += 1
+        if autoWalk(to: 1502, sceneY(188)) { bossWalk = false; startDialog("MAPBOSS3") }   // v4.226: DOS walk speed
     }
 
     // ---- MAP000 HighQuality cutscene (ControlEvent1_2, ctor file 0xB3780 / process file 0xB37F0 / show file 0xB4550) ----
@@ -6788,7 +6945,7 @@ final class ArenaScene: SKScene {
     //   8: restore CPU_Stand/CPU_Walk, +0x42 = 1, DS:0x7ade = 0, event deletes itself (file 0xB44DA).
     // Port adaptations: the world freezes during the event (dialog convention; the exe keeps other actors
     // running), HQ is force-spawned at the trigger (the port's 300 px spawn proximity would otherwise leave
-    // it absent when the rect is entered at x 2607), the auto-walk uses the bossWalk 2.5 px/tick diagonal,
+    // it absent when the rect is entered at x 2607), the auto-walk uses DOS walk speed axis-wise (v4.226),
     // camera targets are the exe view centres clamped to the 480x270 viewport, the +0x41 talk poses and the
     // ZMap 0x8153 tile writes are not reproduced, and a missing TALK1X set falls back to the v4.145 plain flee.
     private var hqEventStep = 0   // exe +0x1e (0 = inactive, 1 = waiting for the trigger rect, 2...8 = cutscene)
@@ -6830,19 +6987,13 @@ final class ArenaScene: SKScene {
             hqEventWait = 0; hqEventStep = 3
         case 3:
             // Auto-walk to (2980,1132); on arrival wait 6 ticks (file 0xB3B54).
-            let tx: CGFloat = 2980, ty = sceneY(1132)
-            let dx = tx - px, dy = ty - py, d = hypot(dx, dy)
-            if d <= 2.5 {
-                px = tx; py = ty; walkTick = 0
+            if autoWalk(to: 2980, sceneY(1132)) {   // v4.226
                 hqEventWait += 1
                 if hqEventWait > 5 {
                     hqEventStep = 4; hqEventSub = 0; hqEventPage = 0; hqEventT = 0
                     camOverride = camBase
                     GameLog.log("HQEVENT arrived pos=(2980,1132)")
                 }
-            } else {
-                px += dx / d * 2.5; py += dy / d * 2.5
-                player.facingLeft = dx < 0; walkTick += 1
             }
             stepHQEnemy()
         case 4 where hqEventSub == 0:
@@ -6871,7 +7022,7 @@ final class ArenaScene: SKScene {
             typeHQBubble(base: 320, end: 333)
         default:   // step 8: restore control (file 0xB44DA)
             hqDlgNode?.removeFromParent(); hqDlgNode = nil
-            camOverride = nil; hqEventStep = 0; walkTick = 0
+            camOverride = nil; hqEventStep = 0; enterStand(); idleTick = 0
             GameLog.log("HQEVENT end stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
             return false
         }
@@ -7216,13 +7367,16 @@ final class ArenaScene: SKScene {
         // v4.223: DOS shows gem count + level only (no HP number, no
         // KO count in the DOS HUD); status flags stay as small suffixes.
         var t = clearTag + "GEM \(need < 100000 ? String(format: "%03d/%03d", gems, need) : "---") LV\(level)"
-        if glove { t += " glove" }
+        // v4.226: active timed-item timers (seconds left)
+        if powerGloveTimer > 0 { t += " POW\(powerGloveTimer / 30)s" }
+        if speedGloveTimer > 0 { t += " SPD\(speedGloveTimer / 30)s" }
+        if rollerTimer > 0 { t += " ROL\(rollerTimer / 30)s" }
+        if rocketTimer > 0 { t += " RKT\(rocketTimer / 30)s" }
+        if jumpShoesTimer > 0 { t += " JMP\(jumpShoesTimer / 30)s" }
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
-        if rockets > 0 { t += " RKT \(rockets)" }
         if cards > 0 { t += " CARD\(cards)" }
         if specialKey > 0 { t += " KEY\(specialKey)" }
-        if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         if t != hudText { hudText = t; hud.text = t }   // v4.201: was assigned every tick
         let hpFrac = maxHP > 0 ? max(0, min(1, CGFloat(pHP) / CGFloat(maxHP))) : 0
@@ -7255,11 +7409,99 @@ final class ArenaScene: SKScene {
         publishControlState()   // v4.206: overlay counts/swap character, only on change
     }
 
+    /// v4.226: one grounded tick of the Stand/Walk/Run state machine.
+    /// Returns the velocity to apply this tick (gates are the caller's).
+    /// Double-tap: Walk/Run released into Stand records the direction and
+    /// tick; a fresh press edge of the same horizontal direction within
+    /// 10 ticks of that Stand enters Run. Analog flicks count as presses
+    /// via the quantiseAxis threshold (see moveState comment). Running
+    /// into the opposite direction stands for one tick, then walks.
+    /// Pure vertical input walks (never runs); releasing the horizontal
+    /// axis mid-run drops to Walk.
+    private func updateMoveState() -> (CGFloat, CGFloat) {
+        let qx = moveQX, qy = moveQY
+        let pressX = qx != 0 && qx != prevQX
+        if qx == 0, qy == 0 {
+            if moveState != .stand {
+                if prevQX != 0 { lastReleaseDirX = prevQX; lastReleaseTick = tickNow }
+                enterStand()
+            }
+            idleTick += 1
+            return (0, 0)
+        }
+        idleTick = 0
+        switch moveState {
+        case .run:
+            if qx == 0 {
+                moveState = .walk; runT = 0   // vertical only: no pure-vertical run
+            } else if pressX, qx != (player.facingLeft ? -1 : 1) {
+                enterStand(); lastReleaseDirX = 0   // opposite direction: Stand, then Walk next tick
+                return (0, 0)
+            }
+        case .walk:
+            if pressX, prevQX == -qx { walkTick = 0 }   // turn: restart the walk cycle
+        case .stand:
+            if pressX, qx == lastReleaseDirX, tickNow - lastReleaseTick <= 10 {
+                moveState = .run; runT = 0; walkTick = 0; lastReleaseDirX = 0
+                GameLog.log("RUN start dir=\(qx) roller=\(rollerTimer > 0) stage=\(stage.isEmpty ? "flat" : stage)", key: "run")
+            } else {
+                moveState = .walk; walkTick = 0
+                if pressX { lastReleaseDirX = 0 }
+            }
+        }
+        if moveState == .run { runT += 1 } else { runT = 0 }
+        walkTick += 1
+        walkUp = qx == 0 && qy > 0
+        if qx != 0 { player.facingLeft = qx < 0 }
+        return groundVelocity()
+    }
+
+    /// v4.226: airborne velocity. Run jump: fixed direction, exe vx table,
+    /// no y motion. Normal jump (A_Jump file 0x8EEF0): steer vx 2.0 /
+    /// vy 0.898, no steering for the first 2 ticks. Fall: walk speed.
+    private func airVelocity() -> (CGFloat, CGFloat) {
+        if jumpKind != 0 { return (jumpDirX * jumpVX(), 0) }
+        if fallT >= 0 {
+            if moveQX != 0 { player.facingLeft = moveQX < 0 }
+            return (CGFloat(moveQX) * 1.0, CGFloat(moveQY) * walkVY)
+        }
+        if jumpT <= 2 { return (0, 0) }   // jumpT was already incremented: ticks 1-2 unsteered
+        if moveQX != 0 { player.facingLeft = moveQX < 0 }
+        return (CGFloat(moveQX) * 2.0, CGFloat(moveQY) * 0.898)
+    }
+
+    /// v4.226: run-jump landing End (A_LongRunJumpEnd file 0x90880 /
+    /// A_ShortRunJumpEnd): 16 ticks, input ignored, 1 px/tick slide in the
+    /// jump direction for the first 4 ticks. Frames CPU 306+counter /
+    /// FAN 311+counter (refreshPlayer).
+    private func stepLandingEnd() {
+        if landingEndT > 12 {
+            let nx = max(10, min(worldW - 10, px + landingSlideDir))
+            if heights, inStage, let f = floorMap {
+                let h = floorH(nx, py)
+                if f.isReal(h), zAbs + 6 >= CGFloat(h) { px = nx }
+            } else if !inStage || playerGroundGate(nx, py, axisX: true) { px = nx }
+        }
+        landingEndT -= 1
+        idleTick = 0; walkTick = 0
+        if landingEndT == 0 { enterStand() }
+    }
+    private func startLandingEnd() {
+        landingEndT = 16; landingSlideDir = jumpDirX; enterStand(); lastReleaseDirX = 0
+    }
+
     private func stepPlayer() {
         tickNow += 1   // v4.199: button-combo clock for thunder
+        sampleMoveInput()   // v4.226: quantised 8-way input + press edges
+        defer { prevQX = moveQX; prevQY = moveQY }
         if invuln > 0 { invuln -= 1 }
         if godTimer > 0 { godTimer -= 1 }
         if freezeTimer > 0 { freezeTimer -= 1 }
+        if powerGloveTimer > 0 { powerGloveTimer -= 1 }   // v4.226 timed items
+        if speedGloveTimer > 0 { speedGloveTimer -= 1 }
+        if rollerTimer > 0 { rollerTimer -= 1 }
+        if rocketTimer > 0 { rocketTimer -= 1 }
+        if jumpShoesTimer > 0 { jumpShoesTimer -= 1 }
         // processHeatGauge: one unit per tick from the pending delta into the gauge, clamped 0..108
         if heatPending > 0 { heat = min(108, heat + 1); heatPending -= 1 } else if heatPending < 0 { heat -= 1; heatPending += 1; if heat < 0 { heat = 0; heatPending = 0 } }
         switch pstate {
@@ -7288,13 +7530,15 @@ final class ArenaScene: SKScene {
             pstate = t >= 158 ? .idle : .slip(t + 1)
         case .item(let k, let t):
             guard let a = Self.useAnim[character]?[k] else { pstate = .idle; break }
-            if t == a.release && k == 2 {            // A_RocketPunch phase 30: spawn the flying fist (ctor 0x52780) 25 px in front
+            // v4.226: SpeedGlove shortcut — the rocket punch animation
+            // advances 2 ticks per logic tick while its timer runs.
+            let adv = k == 2 && speedGloveTimer > 0 ? 2 : 1
+            if t < a.release, t + adv >= a.release, k == 2 {            // A_RocketPunch phase 30: spawn the flying fist (ctor 0x52780) 25 px in front; v4.226: no count consumed inside the activation window
                 let dir: CGFloat = player.facingLeft ? -1 : 1
                 let node = ActorNode(set: "ITEM17"); node.show(219); node.facingLeft = dir < 0
                 node.position = CGPoint(x: px + dir * 25, y: py); node.zPosition = 2000 - py; addChild(node)
                 rocketFlying.append(Rocket(node: node, x: px + dir * 25, y: py, dir: dir))
-                rockets = max(0, rockets - 1)
-            } else if t == a.release {
+            } else if t < a.release, t + adv >= a.release {
                 let dir: CGFloat = player.facingLeft ? -1 : 1
                 let node = ActorNode(set: "ITEM17"); node.show(k == 0 ? 224 : 193)
                 let x = px + dir * 20, y = py
@@ -7302,45 +7546,63 @@ final class ArenaScene: SKScene {
                 planted.append(Planted(node: node, x: x, y: y, t: 0, kind: k, dir: dir))
                 if k == 0 { bombs = max(0, bombs - 1) } else { mines = max(0, mines - 1) }
             }
-            pstate = t >= a.end ? .idle : .item(k, t + 1)
+            pstate = t + adv > a.end ? .idle : .item(k, t + adv)
         case .attack(let m, let t):
-            let table = attackTable(m)
-            if t < table.count, table[t] == 3 { applyPlayerHits(move: m) }
-            let combo = chr?.attacks.count ?? 0
-            if t + 1 >= attackEnd(m) {
-                if queuedNext && m < combo - 1 { startAttack(m + 1) } else if heat > 74 {
-                    // overheated at the end of a combo (A_Attack1 0x6496A): tired for 20 / 42 / 64 / 86 ticks by gauge tier
-                    pstate = .tired(heat > 102 ? 86 : (heat > 96 ? 64 : (heat > 80 ? 42 : 20)), 0)
-                } else { pstate = .idle }
-            } else { pstate = .attack(m, t + 1) }
+            // v4.226: SpeedGlove attack speed (audit: Stand/Attack1 state
+            // swap) — the attack counter advances 2 per logic tick while
+            // its timer runs, halving swing duration. Both stepped ticks
+            // are hit-tested so no Atr==3 window is skipped.
+            let adv = speedGloveTimer > 0 ? 2 : 1
+            var curM = m, curT = t, finished = false
+            for _ in 0..<adv {
+                let table = attackTable(curM)
+                if curT < table.count, table[curT] == 3 { applyPlayerHits(move: curM) }
+                let combo = chr?.attacks.count ?? 0
+                if curT + 1 >= attackEnd(curM) {
+                    if queuedNext && curM < combo - 1 { startAttack(curM + 1); curM += 1; curT = 0 }
+                    else if heat > 74 {
+                        // overheated at the end of a combo (A_Attack1 0x6496A): tired for 20 / 42 / 64 / 86 ticks by gauge tier
+                        pstate = .tired(heat > 102 ? 86 : (heat > 96 ? 64 : (heat > 80 ? 42 : 20)), 0); finished = true; break
+                    } else { pstate = .idle; finished = true; break }
+                } else { curT += 1 }
+            }
+            if !finished { pstate = .attack(curM, curT) }
         case .idle:
-            if jumpT < 0, fallT < 0 { runT = hypot(move.dx, move.dy) > 0.15 ? runT + 1 : 0 }
             heatCool += 1; if heatCool % 16 == 0 { heatPending -= 1 }   // standing/walking cools the gauge: -1 every 16 ticks
             if heights, inStage, floorMap != nil { stepPlayerHeights(); break }
+            if landingEndT > 0 { stepLandingEnd(); break }   // v4.226: run-jump End, input ignored
             if jumpT >= 0 {                                   // airborne: z follows the exe table; pit cells (floor value 1) may be crossed
                 pz += jumpDz()
                 jumpT += 1
                 if jumpT >= jumpLen {
                     jumpT = -1; pz = 0
                     if inStage, !playerLandingOK() { px = lastGood.x; py = lastGood.y }   // v4.224: landed unsupported over a jumpable gap (or on a pit/wall): back to take-off point
+                    else if jumpKind != 0 { startLandingEnd() }   // v4.226
+                    else { enterStand() }
+                    break
                 }
-            }
-            if jumpT >= 0, jumpKind != 0 {                    // run jump: fixed direction, exe vx table
-                let nx = max(10, min(worldW - 10, px + jumpDirX * jumpVX()))
-                if !inStage || walkable(nx, py) || airOK(nx, py) { px = nx }
-            } else if hypot(move.dx, move.dy) > 0.15 {
-                let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * (jumpT >= 0 ? airMul : 1)))
-                let ny = py + move.dy * walkSpeed * speedMul * 0.6 * (jumpT >= 0 ? airMul : 1)
+                let (vx, vy) = airVelocity()   // v4.226: run-jump fixed / normal-jump steer
+                let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
                 if inStage {
-                    if jumpT >= 0 ? airOK(nx, py) : playerGroundGate(nx, py, axisX: true) { px = nx }   // v4.224: grounded support gate
-                    if jumpT >= 0 ? airOK(px, ny) : playerGroundGate(px, ny, axisX: false) { py = ny }
+                    if airOK(nx, py) { px = nx }
+                    if airOK(px, ny) { py = ny }
                 } else {
                     px = nx
                     py = max(floorMin, min(floorMax, ny))
                 }
-                if abs(move.dx) > 0.15 { player.facingLeft = move.dx < 0 }
-                walkTick += 1
-            } else { walkTick = 0 }
+            } else {
+                let (vx, vy) = updateMoveState()   // v4.226: Stand/Walk/Run (+fast) speeds, 8-way
+                if vx != 0 || vy != 0 {
+                    let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
+                    if inStage {
+                        if playerGroundGate(nx, py, axisX: true) { px = nx }   // v4.224: grounded support gate
+                        if playerGroundGate(px, ny, axisX: false) { py = ny }
+                    } else {
+                        px = nx
+                        py = max(floorMin, min(floorMax, ny))
+                    }
+                }
+            }
         }
     }
 
@@ -7504,22 +7766,25 @@ final class ArenaScene: SKScene {
     /// Height-model step (idle state only): z from the exe tables, moves need z+6 >= floor, edges make the player fall (-1,-2,-3.. per tick).
     private func stepPlayerHeights() {
         guard let f = floorMap else { return }
+        if landingEndT > 0 {   // v4.226: run-jump End (input ignored, slide)
+            stepLandingEnd()
+            let h = floorH(px, py)
+            if f.isReal(h) { zAbs = CGFloat(h) }
+            pz = 0
+            return
+        }
         let h0 = floorH(px, py)
         var dz: CGFloat = 0
         if jumpT >= 0 { dz = jumpDz(); jumpT += 1; if jumpT >= jumpLen { jumpT = -1; fallT = 0 } }
         else if fallT >= 0 { dz = -CGFloat(min(fallT + 1, 32)); fallT += 1 }
-        else if f.isReal(h0), zAbs > CGFloat(h0) { fallT = 0 }            // walked off an edge
+        else if f.isReal(h0), zAbs > CGFloat(h0) { fallT = 0; if jumpKind == 0 { enterStand(); lastReleaseDirX = 0 } }            // walked off an edge
         zAbs += dz
         let air = jumpT >= 0 || fallT >= 0
-        if jumpT >= 0, jumpKind != 0 {                                    // run jump: fixed direction, no steering (exe)
-            let nx = max(10, min(worldW - 10, px + jumpDirX * jumpVX()))
-            let h = floorH(nx, py)
-            if !(!rocks.isEmpty && rockBlocks(nx, py)), f.isReal(h) ? zAbs + 6 >= CGFloat(h) : (h == 1 && nx >= 0 && nx < CGFloat(f.w * 8)) { px = nx }
-            walkTick += 1
-        } else if hypot(move.dx, move.dy) > 0.15 {
-            let k: CGFloat = air ? airMul : 1
-            let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * k))
-            let ny = py + move.dy * walkSpeed * speedMul * 0.6 * k
+        // v4.226: same velocities as flat mode — Stand/Walk/Run (+fast)
+        // grounded, run-jump fixed / normal-jump steer / fall walk-speed.
+        let (vx, vy) = air ? airVelocity() : updateMoveState()
+        if vx != 0 || vy != 0 {
+            let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
             func go(_ x: CGFloat, _ y: CGFloat) -> Bool {
                 if !rocks.isEmpty && rockBlocks(x, y) { return false }
                 let h = floorH(x, y)
@@ -7528,19 +7793,20 @@ final class ArenaScene: SKScene {
             }
             if go(nx, py) { px = nx }
             if go(px, ny) { py = ny }
-            if abs(move.dx) > 0.15 { player.facingLeft = move.dx < 0 }
-            walkTick += 1
-        } else { walkTick = 0 }
+        }
         let h = floorH(px, py)
         let descending = fallT >= 0 || jumpT >= jumpDescendFrom
         if air {
             if f.isReal(h) {
-                if descending, zAbs <= CGFloat(h) { zAbs = CGFloat(h); jumpT = -1; fallT = -1 }
+                if descending, zAbs <= CGFloat(h) {
+                    zAbs = CGFloat(h); jumpT = -1; fallT = -1
+                    if jumpKind != 0 { startLandingEnd(); jumpKind = 0 } else { enterStand() }   // v4.226
+                }
             } else if fallT > 40 {                                         // fell far below the map: A_Fall (0x69520) -> state 0x3d CPU_DeadFall = death (see ARENA.md v4.117)
-                jumpT = -1; fallT = -1
+                jumpT = -1; fallT = -1; enterStand()
                 pHP = 0; pstate = .dead; invuln = 0; Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell"); GameLog.log("DEAD cause=fall pos=(\(Int(px)),\(Int(py))) lives=\(lives) stage=\(stage)")
             }
-        } else if h == 1 { fallT = 0 }                                       // walked into a pit: start falling
+        } else if h == 1 { fallT = 0; enterStand(); lastReleaseDirX = 0 }                                       // walked into a pit: start falling
         else if f.isReal(h) { if zAbs < CGFloat(h) { zAbs = CGFloat(h) }; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs }   // stepped up (<= 6); remember the last solid spot
         pz = f.isReal(h) ? max(0, zAbs - CGFloat(h)) : zAbs - lastGoodZ
     }
@@ -7678,7 +7944,7 @@ final class ArenaScene: SKScene {
         // at ground level. (Same rule as v4.137's e.lift for the target, now for the attacker.)
         let hx = px + hp.x, hy = py + pz + hp.y
         let mv = PlayerMove.all[m]
-        let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: glove)
+        let dmg = Combat.playerDamage(char: character, level: level, move: mv, glove: powerGloveTimer > 0)
         if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg) }
         hitCondenser(hx: hx, hy: hy, dmg: dmg)   // v4.193: ExpCondenser setAttacked (file 0x5D580)
         hitPlatCondenser(hx: hx, hy: hy, dmg: dmg)   // v4.194: MAP002 Event4 ExpCondenser
@@ -7977,7 +8243,7 @@ final class ArenaScene: SKScene {
             if enemies[i].bTick <= 30 { enemies[i].bTick += 1; return }
             if enemies[i].bHitFlag && abs(dx) > 180 {
                 // Exe: +0x98 set, target state == 2 (walking), |dx| > 180 -> teleport.
-                if case .idle = pstate, hypot(move.dx, move.dy) > 0.5 {
+                if case .idle = pstate, moveState != .stand {   // v4.226: target state walking
                     enemies[i].bHitCount = 0; boss1Teleport(i); return
                 }
             }
@@ -9945,6 +10211,7 @@ final class ArenaScene: SKScene {
         if heights, inStage, let f = floorMap { if jumpT >= 0 || fallT >= 0 { jumpT = -1; fallT = -1; let h = f.z(Int(px), Int(mapH - py)); if f.isReal(h) { zAbs = CGFloat(h) } else { px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ }; pz = 0 } }
         else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !playerLandingOK() { px = lastGood.x; py = lastGood.y } }   // v4.224
         if godTimer > 0 { return }
+        landingEndT = 0; enterStand(); lastReleaseDirX = 0   // v4.226
         pHP -= dmg; invuln = 40
         hurtVX = fromX.map { px >= $0 ? 1.2 : -1.2 } ?? 0
         player.flash()
@@ -10011,8 +10278,28 @@ final class ArenaScene: SKScene {
             player.show(0x361 + min(levelUpT - 1, 0x99)); return
         }
         switch pstate {
+        case .idle where landingEndT > 0: player.show((character == "FAN" ? 311 : 306) + (16 - landingEndT))   // v4.226: A_Long/ShortRunJumpEnd frames
         case .idle where jumpT >= 0 || fallT >= 0: player.show(jumpT >= 0 ? (jumpKind == 1 ? Self.shortFrames[min(jumpT, 30)] + runJumpFrameOffset : jumpKind == 2 ? 266 + runJumpFrameOffset + min(jumpT, 38) : Self.jumpFrame[jumpIdx]) : 150)
-        case .idle: player.show(walkTick > 0 ? c.walkBase + (walkTick / 2) % max(1, c.walkMod) : c.idle)
+        case .idle:
+            // v4.226: DOS animation counters, 1 tick/frame (was walkTick/2).
+            // Walk CPU 62+counter%30, WalkUp 93+counter%30, Run
+            // 124+counter%23; FAN walk 30+counter%44, up 75+counter%44,
+            // run 120+counter%32 (A_Run frame exprs, player_states.json).
+            // WalkFast/RunFast reuse the same bases. Stand: CPU
+            // counter%61, FAN (counter/3)%29; after 900 idle ticks the
+            // bored pose — A_Stand's constant frame 61 (CPU) / 29 (FAN),
+            // the frame right after the idle cycle. Pure-vertical-down
+            // has no separate DOS base in the audit, so it uses Walk.
+            if moveState == .run {
+                player.show(character == "FAN" ? 120 + max(0, runT - 1) % 32 : 124 + max(0, runT - 1) % 23)
+            } else if walkTick > 0 {
+                let base = walkUp ? (character == "FAN" ? 75 : 93) : c.walkBase
+                player.show(base + max(0, walkTick - 1) % max(1, c.walkMod))
+            } else if idleTick >= 900 {
+                player.show(character == "FAN" ? 29 : 61)
+            } else {
+                player.show(character == "FAN" ? (idleTick / 3) % 29 : idleTick % 61)
+            }
         case .attack(let m, let t): player.show(attackFrame(m, t))
         case .hurt(let t): player.show(c.hurtBase + min(t, 19))
         case .slip(let t): player.show((character == "FAN" ? 1117 : 1127) + min(t, 60))   // v4.199 A_Slip frames

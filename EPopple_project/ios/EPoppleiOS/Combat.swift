@@ -98,10 +98,15 @@ enum Combat {
                        max: results.max()!, impossible: impossible)
     }
 
-    /// Player damage for a character ("CPU"/"FAN"), level ("1".."5","Sp") and move; glove doubles Attack1/2 (0x161/0x162).
+    /// Player damage for a character ("CPU"/"FAN"), level ("1".."5","Sp") and move.
+    /// v4.226: PowerGlove (while its 1000-tick timer runs) doubles damage
+    /// fields 0x161-0x167 and 0x16b-0x16e (audit); catch (0x168-0x16a) and
+    /// thunder (0x16f) are not doubled. The rocket field (+0x89) is doubled
+    /// at its call site in ArenaScene.stepRockets.
     static func playerDamage(char: String, level: String, move: PlayerMove, glove: Bool) -> Int {
         let base = damageTable["Player\(char)Level\(level)"]?[move.field] ?? 0
-        return glove && (move.field == "0x161" || move.field == "0x162") ? base * 2 : base
+        let doubled: Set<String> = ["0x161", "0x162", "0x163", "0x164", "0x165", "0x166", "0x167", "0x16b", "0x16c", "0x16d", "0x16e"]
+        return glove && doubled.contains(move.field) ? base * 2 : base
     }
 
     static func enemies() -> [(name: String, hp: [Int])] {

@@ -22,7 +22,8 @@ struct ArenaStartRequest: Equatable {
 /// v4.206: controls follow the Android reference layout — joystick +
 /// character-swap button bottom-left; item / 공격 (attack) / 점프 (jump)
 /// round buttons bottom-right. Item tap uses the selected item
-/// (bomb/mine/rocket/card), long-press cycles the selection, so every
+/// (bomb/mine/rocket/card + timed power/speed/roller/shoes, v4.226),
+/// long-press cycles the selection, so every
 /// pre-v4.206 action stays reachable; ATTACK+JUMP simultaneous press
 /// (thunder) is unchanged (same SwiftUI Buttons).
 /// v4.204: the finished build has no dev settings at all — the gear button,
@@ -473,18 +474,24 @@ struct ArenaView: View {
 
     /// Item button: selected item's pickup sprite (ITEM17 frames, the same
     /// art as the in-world pickups) over a small name+count label; tap uses
-    /// it, long-press cycles bomb -> mine -> rocket -> card. Count 0 dims
+    /// it, long-press cycles bomb -> mine -> rocket -> card -> power ->
+    /// speed -> roller -> shoes (timed items only while count > 0,
+    /// v4.226; while a timer runs the label shows seconds left instead of
+    /// the count). Count 0 with no timer dims
     /// the sprite (greyscale + faded), label, and border so the button
     /// reads as empty but stays recognisable (and cyclable); the white
     /// 50% fill (v4.211) is the same either way. Selection/counts arrive via
     /// ArenaControlState, so pickup auto-select, cycling, using the last
     /// one, and character swap (shared selection) all refresh the image.
     private func itemButton(diameter: CGFloat) -> some View {
-        let names = ["폭탄", "지뢰", "로켓", "카드"]
-        let frames = [224, 193, 219, 323]   // ITEM17: ItemBomb / ItemMine1 / ItemRocketPunch / TelephoneCard (ArenaScene.itemAnim bases)
-        let counts = [controls.state.bombs, controls.state.mines, controls.state.rockets, controls.state.cards]
-        let sel = min(max(controls.state.selectedItem, 0), 3)
-        let empty = counts[sel] <= 0
+        let names = ["폭탄", "지뢰", "로켓", "카드", "파워", "스피드", "롤러", "신발"]
+        let frames = [224, 193, 219, 323, 245, 271, 112, 121]   // ITEM17 pickup bases (ArenaScene.itemAnim)
+        let counts = [controls.state.bombs, controls.state.mines, controls.state.rockets, controls.state.cards,
+                      controls.state.powerGloves, controls.state.speedGloves, controls.state.rollers, controls.state.jumpShoes]
+        let timerSecs = [0, 0, controls.state.rocketTimerSec, 0,
+                         controls.state.powerGloveTimerSec, controls.state.speedGloveTimerSec, controls.state.rollerTimerSec, controls.state.jumpShoesTimerSec]
+        let sel = min(max(controls.state.selectedItem, 0), 7)
+        let empty = counts[sel] <= 0 && timerSecs[sel] <= 0
         return Button {
             if Date() < suppressItemUntil { return }   // release after a cycle long-press
             scene.itemPressed()
@@ -499,7 +506,7 @@ struct ArenaView: View {
                         .saturation(empty ? 0 : 1)
                         .opacity(empty ? 0.3 : 1)
                 }
-                Text("\(names[sel]) \(counts[sel])")
+                Text(timerSecs[sel] > 0 ? "\(names[sel]) \(timerSecs[sel])s" : "\(names[sel]) \(counts[sel])")
                     .font(labelFont(diameter: diameter))
                     .foregroundColor(.black.opacity(empty ? 0.35 : 0.85))
             }
@@ -512,7 +519,7 @@ struct ArenaView: View {
             suppressItemUntil = Date().addingTimeInterval(0.6)
             scene.cycleItemPressed()
         })
-        .accessibilityLabel("아이템 \(names[sel]) \(counts[sel])개, 길게 눌러 교체")
+        .accessibilityLabel("아이템 \(names[sel]) \(counts[sel])개\(timerSecs[sel] > 0 ? ", \(timerSecs[sel])초 남음" : ""), 길게 눌러 교체")
     }
 
     /// A character/form's sprite set, using the same naming/fallback rule
