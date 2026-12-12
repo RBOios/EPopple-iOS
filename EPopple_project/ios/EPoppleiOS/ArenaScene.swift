@@ -713,6 +713,7 @@ final class ArenaScene: SKScene {
     private var jumpRun = false, jumpLen = 32
     /// 0 = standing/walk jump, 1 = short run jump (exe state 0x21), 2 = long run jump (state 0x20). See ARENA.md v4.124/v4.125.
     private var jumpKind = 0
+    private var jumpPeakZ: CGFloat = 0   // v4.273: highest pz this jump (terrace landing guard)
     private var jumpHigh = false   // v4.226: JumpShoes A_JumpHigh table (peak 83) instead of A_Jump (peak 48)
     private var runT = 0           // v4.226: ticks in the Run/RunFast state (exe state counter; >= 17 = long run jump)
     private var jumpDirX: CGFloat = 1
@@ -1051,7 +1052,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.272 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.273 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1274,7 +1275,7 @@ final class ArenaScene: SKScene {
         positionKeypadDisplay()
         if dialogActive { positionDialogBubble() }
         for (i, n) in readyNodes.enumerated() { n.position = dosScreenPoint(i == 0 ? 130 : 162, 80) }   // v4.221: READY fixed-screen anchor
-        if let n = hqDlgNode, !n.isHidden { n.position = dosScreenPoint(hqBubbleX, hqBubbleY) }
+        if let n = hqDlgNode, !n.isHidden { positionHQBubble() }   // v4.273
     }
     /// DOS 320x200 screen coords -> camera-space point at the same native
     /// offset from the view centre (dialogue bubbles). v4.221: was the
@@ -1296,6 +1297,69 @@ final class ArenaScene: SKScene {
         let py = 100 - y
         return CGPoint(x: min(max(px, -size.width / 2 + safeInsetsScene.left), size.width / 2 - safeInsetsScene.right),
                        y: min(max(py, -size.height / 2 + safeInsetsScene.bottom), size.height / 2 - safeInsetsScene.top))
+    }
+    /// v4.273: speech-bubble sprite geometry relative to the TalkBox
+    /// origin, from the frame's first part (the bubble outline; the
+    /// rest are glyphs). ActorNode places parts top-left anchored at
+    /// (ox, -oy), so the outline bounds in scene (y-up) coords are
+    /// x ox...ox+w, y -oy-h...-oy. Tail-tip offsets measured offline
+    /// from the TALK*X sprite alpha: standard left-tail bubbles
+    /// (first part ox >= 0, e.g. TALK1X 194) tip at about (2, 38);
+    /// right-tail bubbles (ox < 0, e.g. 195) tip at about (77, 42);
+    /// tall shout bubbles (156x148) spike down at about
+    /// (ox + w - 58, -oy - h + 45). Used to clamp the whole bubble
+    /// (not just its origin) into the safe area and to anchor the
+    /// tail at the speaker in follow-camera dialogues.
+    private func bubbleGeometry(set: String, frame: Int) -> (bounds: CGRect, tail: CGPoint, tailRight: Bool) {
+        guard let fs = Library.frameSet(set), frame >= 0, frame < fs.frames.count,
+              fs.frames[frame].p.count >= 3,
+              let part = Library.partTexture(set: set, index: fs.frames[frame].p[0]) else {
+            return (CGRect(x: 0, y: 0, width: 140, height: 98), CGPoint(x: 2, y: 38), false)
+        }
+        let ox = CGFloat(fs.frames[frame].p[1]), oy = CGFloat(fs.frames[frame].p[2])
+        let w = part.1.width, h = part.1.height
+        let bounds = CGRect(x: ox, y: -oy - h, width: w, height: h)
+        if h >= 140 {
+            let tail = CGPoint(x: ox + w - 58, y: -oy - h + 45)
+            return (bounds, tail, tail.x > ox + w / 2)
+        }
+        if ox < -10 { return (bounds, CGPoint(x: min(79, ox + w - 5), y: 42), true) }
+        if w > 100 { return (bounds, CGPoint(x: ox + 2, y: 38), false) }
+        return (bounds, CGPoint(x: ox + w / 2, y: 0), false)
+    }
+    /// v4.273: shift a bubble origin the minimum amount that puts the
+    /// whole outline inside the safe rect (notch/Dynamic Island and
+    /// rounded corners clear on phone 585x270 and pad 480x360). The
+    /// tail moves with the bubble, so it keeps pointing at the
+    /// speaker as closely as the safe area allows.
+    private func clampBubble(_ origin: CGPoint, _ bounds: CGRect) -> CGPoint {
+        var o = origin
+        let minX = -size.width / 2 + safeInsetsScene.left + 2
+        let maxX = size.width / 2 - safeInsetsScene.right - 2
+        let minY = -size.height / 2 + safeInsetsScene.bottom + 2
+        let maxY = size.height / 2 - safeInsetsScene.top - 2
+        if bounds.width <= maxX - minX {
+            o.x = min(max(o.x, minX - bounds.minX), maxX - bounds.maxX)
+        } else { o.x = (minX + maxX) / 2 - (bounds.minX + bounds.maxX) / 2 }
+        if bounds.height <= maxY - minY {
+            o.y = min(max(o.y, minY - bounds.minY), maxY - bounds.maxY)
+        } else { o.y = (minY + maxY) / 2 - (bounds.minY + bounds.maxY) / 2 }
+        return o
+    }
+    /// v4.273: authored DOS bubble origin in camera space, shifted by
+    /// the composition-centre offset (raw DOS framing centre minus
+    /// the actual camera centre). This world-anchors the bubble:
+    /// when the v4.271 pan clamp or a centred small map moves the
+    /// camera away from the DOS framing, actors and bubble shift
+    /// together and the tail keeps its authored relation to the
+    /// speaker (HQ page 4: bubble origin DOS (120,135), player at
+    /// DOS screen x 102; clamped phone camera centre 2903 vs raw
+    /// 3038 shifted the player +135 right of the unshifted bubble,
+    /// tail pointing at empty space — user screenshot).
+    private func compositionBubblePoint(x: CGFloat, y: CGFloat, centre: CGPoint?) -> CGPoint {
+        var p = CGPoint(x: x - 160, y: 100 - y)
+        if let c = centre { p.x += c.x - camBase.x; p.y += c.y - camBase.y }
+        return p
     }
     /// 480x270-reference view edges for scripted triggers: event timing was
     /// tuned against these, so they must not move with the device aspect.
@@ -1526,8 +1590,38 @@ final class ArenaScene: SKScene {
     /// the MAP000 gap centre is not bridgeable at bridgeGap 48
     /// (floor-to-floor 49px, sampled distances sum to 52), so walking
     /// toward the abyss stopped dead and never fell (user report).
+    /// v4.273: MAP000 east terrace front wall (user video: jumping at
+    /// the red terrace edge floated/climbed up the front face and
+    /// stuck mid-air). Flat mode has no general height-step gate
+    /// (v4.262 BFS: authored routes elsewhere step >48), and airOK
+    /// admits real floor at any height, so the player could walk or
+    /// air-steer from the 300 ground into 364 terrace cells; the
+    /// v4.272 visual-z offset then snapped +64 the tick the centre
+    /// cell changed, drawing the sprite up the wall face. Scoped
+    /// gate for this one authored step (DOS canGo refuses samples
+    /// above z+6): entering a >=360 cell from <=308 ground is
+    /// refused unless (a) it is the HQ pedestal step entered from
+    /// the south ground strip or already on the pedestal, or
+    /// (b) airborne high enough to land on top (JumpShoes peak 83
+    /// clears the 64 step; normal jump peak 48 does not). Centre
+    /// cell only, so walking parallel along the front wall and
+    /// stepping back down stay free.
+    private func terraceWallBlocks(_ nx: CGFloat, _ ny: CGFloat) -> Bool {
+        guard stage == "MAP000", px > 2550 || nx > 2550, let f = floorMap else { return false }
+        let cand = f.z(Int(nx), Int(mapH - ny))
+        guard f.isReal(cand), cand >= 360 else { return false }
+        let cur = f.z(Int(px), Int(mapH - py))
+        guard f.isReal(cur), cur <= 308 else { return false }
+        if onHQPedestal(nx, ny), onHQPedestal(px, py) || (mapH - py) >= 1092 { return false }
+        // Effective height over the low ground: jump z plus any
+        // visual-z still carried from taking off on the terrace.
+        let eff = pz + max(0, playerVisualZ - CGFloat(max(0, cur - 300)))
+        if jumpT >= 0, eff >= CGFloat(cand - cur - 6) { return false }
+        return true
+    }
     private func playerGroundGate(_ nx: CGFloat, _ ny: CGFloat, axisX: Bool, allowPitEntry: Bool = false) -> Bool {
         guard let f = floorMap else { return true }
+        if terraceWallBlocks(nx, ny) { return false }   // v4.273
         let cz = f.z(Int(nx), Int(mapH - ny))
         if !f.isReal(cz) && cz != 1 { return false }   // wall/empty marker blocks
         // v4.262: tall terrain objects (transformer box, canister —
@@ -1583,7 +1677,17 @@ final class ArenaScene: SKScene {
     /// markers / glass puzzle). v4.224 required the centre walkable, so
     /// an edge landing with support teleported back to take-off.
     private func playerLandingOK() -> Bool {
-        guard floorMap != nil else { return true }
+        guard let f = floorMap else { return true }
+        // v4.273: a jump that never rose within 6 of the MAP000 east
+        // terrace top (364) cannot land on it from the 300 ground —
+        // steering is already gated, this covers fixed-velocity
+        // entries (run jump / air-attack lunge). Pedestal step exempt.
+        if stage == "MAP000", px > 2550, !onHQPedestal(px, py) {
+            let cand = f.z(Int(px), Int(mapH - py))
+            let from = f.z(Int(lastGood.x), Int(mapH - lastGood.y))
+            if f.isReal(cand), cand >= 360, f.isReal(from), from <= 308,
+               jumpPeakZ < CGFloat(cand - from - 6) { return false }
+        }
         if supportCount(px, py, half: 8) > 0 { return true }
         return longBridgeCrossing(px, py)
     }
@@ -1664,8 +1768,8 @@ final class ArenaScene: SKScene {
         pz -= CGFloat(min(fallT, 35))
         let (vx, vy) = airVelocity()   // fall branch: walk-speed steering
         let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
-        if airOK(nx, py), pz >= -6 || supportCount(nx, py, half: 8) == 0 || overrideSupport(nx, py) { px = nx }
-        if airOK(px, ny), pz >= -6 || supportCount(px, ny, half: 8) == 0 || overrideSupport(px, ny) { py = ny }
+        if airOK(nx, py), !terraceWallBlocks(nx, py), pz >= -6 || supportCount(nx, py, half: 8) == 0 || overrideSupport(nx, py) { px = nx }   // v4.273
+        if airOK(px, ny), !terraceWallBlocks(px, ny), pz >= -6 || supportCount(px, ny, half: 8) == 0 || overrideSupport(px, ny) { py = ny }
         stepAirAttack()
         if supportCount(px, py, half: 8) > 0, pz >= -6 || overrideSupport(px, py) {
             fallT = -1; pz = 0; airAttackMove = -1; enterStand()
@@ -7545,12 +7649,16 @@ final class ArenaScene: SKScene {
             diodCtrlT = -1; diodCtrlCount = 0   // v4.228
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let entry = stageEntry(); px = entry.pos.x; py = entry.pos.y
+            // v4.273: keep the raw DOS framing centre for dialogue
+            // composition shift; special room DOS view is (0,39).
+            entryCentreRaw = entry.viewCentre ?? (stage == "MAPSPCL" ? CGPoint(x: 160, y: sceneY(139)) : nil)
+            scriptCamTarget = nil; dlgCentre = nil; hqCentre = nil
             dosViewCentre = entry.viewCentre.map { clampedCamera($0) }
             if let c = dosViewCentre { camBase = c; cam.position = c }
             else { camBase = clampedCamera(CGPoint(x: px, y: py + 40)); cam.position = camBase }   // v4.230: seed the deadzone camera on the player
             GameLog.log("ENTRY stage=\(stage) startPoint=\(arrivedStartPoint) spawn=(\(Int(px)),\(Int(mapH - py))) viewCentre=\(dosViewCentre.map { "(\(Int($0.x)),\(Int(mapH - $0.y)))" } ?? "follow")")
             if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
-        } else { px = 120; py = 110; dosViewCentre = nil }
+        } else { px = 120; py = 110; dosViewCentre = nil; entryCentreRaw = nil }   // v4.273
         spawnPoint = CGPoint(x: px, y: py)
         // v4.147: boss-stage entry drop-in (A_EntranceSpecial, state 0x42, file 0x94FC0) — the exe
         // spawns the player at z 480/450/480 over floor 300 and falls at half speed; control is
@@ -7893,7 +8001,7 @@ final class ArenaScene: SKScene {
         // table while JumpShoes is active). Takeoff sound by state as in
         // the exe: A_Stand/A_Walk -> 0 JUMPS1 (CPU) / 2 JUMPS2 (FAN),
         // A_Run/A_RunFast -> 1 JUMPR1 / 3 JUMPR2.
-        jumpT = 0; pz = 0
+        jumpT = 0; pz = 0; jumpPeakZ = 0   // v4.273
         jumpRun = moveState == .run
         jumpKind = jumpRun ? (runT >= 17 ? 2 : 1) : 0
         jumpHigh = jumpKind == 0 && jumpShoesTimer > 0
@@ -8771,6 +8879,19 @@ final class ArenaScene: SKScene {
         "MAP007_OPEN3": ("TALK7X", [DLine(x: 146, y: 158, a: 801, b: 812, sp: 5), DLine(x: 93, y: 120, a: 814, b: 832, sp: 5), DLine(x: 146, y: 158, a: 834, b: 844, sp: 5), DLine(x: 146, y: 158, a: 846, b: 865, sp: 5), DLine(x: 93, y: 120, a: 867, b: 884, sp: 5)]),
         "MAP007_OPEN4": ("TALK7X", [DLine(x: 93, y: 120, a: 886, b: 906, sp: 5), DLine(x: 93, y: 120, a: 908, b: 924, sp: 5), DLine(x: 146, y: 158, a: 926, b: 930, sp: 5), DLine(x: 93, y: 120, a: 932, b: 951, sp: 5), DLine(x: 93, y: 120, a: 953, b: 971, sp: 5), DLine(x: 93, y: 120, a: 973, b: 987, sp: 5)])]
     private var dlgIdx = -1, dlgT = 0, dlgKey = ""
+    // v4.273: dialogue bubble anchoring. scriptCamTarget is the raw
+    // (unclamped) DOS composition centre of the current script pan;
+    // dlgCentre/hqCentre capture it when a dialogue starts so the
+    // authored bubble offset can be shifted by (centre - camBase)
+    // when panCamera's map-edge clamp (v4.271) moved the actual
+    // camera away from the DOS framing. entryCentreRaw keeps the
+    // unclamped DOS entry view centre for boss-intro/special-room
+    // dialogues (dosViewCentre stores the clamped seed).
+    private var scriptCamTarget: CGPoint?
+    private var entryCentreRaw: CGPoint?
+    private var dlgCentre: CGPoint?
+    private var hqCentre: CGPoint?
+    private var hqFrame = 260
     private var dlgNode: ActorNode?
     private var dlgPrompt: SKSpriteNode?   // v4.185: TalkBox end-of-line prompt (ITEM17.PSP sprites 612/613)
     private var dlgDoneT = 0
@@ -8786,6 +8907,18 @@ final class ArenaScene: SKScene {
         if force { dlgSeen.remove(k) }   // v4.177: Speaker dialogs are repeatable (PASSWD reminder)
         guard inStage, !dlgSeen.contains(k), let d = Self.dialogs[k], Library.frameSet(d.set) != nil else { return }
         dlgSeen.insert(k); dlgKey = k
+        // v4.273: capture the DOS composition centre this dialogue was
+        // authored against. Script-pan cutscenes (HQ/Event3/Kid/
+        // OldMan/Speaker/MAP004 HQ/MAP003 events) pan to a raw DOS
+        // centre that panCamera may clamp; boss intros and the
+        // special room use the raw entry framing. Follow-camera
+        // dialogues (EV4 helicopter, boss-end, proximity hints,
+        // Boss3) get no centre and anchor to the speaker instead
+        // (dialogSpeaker below).
+        if let t = cutscenePanTarget { dlgCentre = t }
+        else if camOverride != nil { dlgCentre = scriptCamTarget ?? camOverride }
+        else if ["MAPBOSS1", "MAPBOSS2", "MAPBOSS4", "MAPOCK", "MAPSPCL", "MAPSPCL2"].contains(k) { dlgCentre = entryCentreRaw }
+        else { dlgCentre = nil }
         dlgIdx = 0; dlgT = 0; showDialogLine()
     }
     private func showDialogLine() {
@@ -8810,26 +8943,77 @@ final class ArenaScene: SKScene {
             cam.addChild(p); dlgPrompt = p
         }
     }
-    /// v4.140: DLine (x,y) are DOS 320x200 screen coords — place the bubble
-    /// at the same native offset from the view centre (v4.221; was screen
-    /// fraction in v4.214, fixed 1.5x/1.35x scaling before that). Bubble
-    /// sprites stay native-size. Also called on viewport resize mid-dialogue.
+    /// v4.273: speaker world position for follow-camera dialogues
+    /// (no script composition centre). Explicit per dialogue from
+    /// the exe page tables: EV4 pages 0-3 are the E1_MOTOR, page 4
+    /// the player; boss-end pages split by their authored x cluster
+    /// (boss x135/137 vs player x56/165, MAPOCK_END all player);
+    /// Boss3 lines are the Cooler; proximity-hint pages split by
+    /// authored x cluster (NPC pages at x64-69 / MAP001 x172-175,
+    /// player pages at x148-165 / MAP002 x200). Returns nil for
+    /// composition dialogues and MAP007 proximity (speaker panel
+    /// not identified; authored offset + safe clamp applies).
+    private func dialogSpeaker() -> CGPoint? {
+        guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count else { return nil }
+        let l = d.lines[dlgIdx]
+        let playerPt = CGPoint(x: px, y: py + pz + playerVisualZ)
+        func enemyPt(_ kind: String) -> CGPoint? {
+            enemies.first(where: { $0.kind == kind && !$0.dead }).map { CGPoint(x: $0.x, y: $0.y + $0.lift) }
+        }
+        switch dlgKey {
+        case "MAP000_EV4":
+            return dlgIdx < 4 ? CGPoint(x: e1MotorX, y: sceneY(e1MotorY) + e1MotorLift) : playerPt
+        case "MAPBOSS3": return enemyPt("Cooler") ?? playerPt
+        case "MAPBOSS2_END": return l.x > 100 ? (enemyPt("MotorBoss") ?? playerPt) : playerPt
+        case "MAPBOSS4_END": return l.x < 150 ? (enemyPt("Megatron") ?? playerPt) : playerPt
+        case "MAPOCK_END": return playerPt
+        case "MAP001", "MAP002", "MAP004":
+            let npcPage = dlgKey == "MAP001" ? l.x >= 165 : l.x < 100
+            if !npcPage { return playerPt }
+            if let h = Library.spawns(stage).first(where: { $0.cls.hasPrefix("Hint") }) {
+                return CGPoint(x: CGFloat(h.x), y: sceneY(CGFloat(h.y)))
+            }
+            return playerPt
+        default: return nil
+        }
+    }
+    /// v4.273: bubble placement. Composition dialogues keep the
+    /// authored DOS offset shifted by (raw framing centre - actual
+    /// camera centre), so the tail keeps pointing at the speaker
+    /// when the pan clamp / centred small map moved the camera
+    /// (v4.221 native offset alone broke under the v4.271 clamp).
+    /// Follow-camera dialogues anchor the tail tip beside the
+    /// speaker's head (tail side from the bubble sprite, offset
+    /// above the speaker). Either way the whole outline is clamped
+    /// into the safe area. Called every dialogue tick and on
+    /// viewport resize, so a still-panning camera (MAP003 events)
+    /// carries the bubble with the world instead of sliding it
+    /// across the actors.
     private func positionDialogBubble() {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count, let n = dlgNode else { return }
         let l = d.lines[dlgIdx]
-        n.position = dosScreenPoint(l.x, l.y)
+        let geo = bubbleGeometry(set: d.set, frame: l.a)
+        if dlgCentre == nil, let sp = dialogSpeaker() {
+            let s = CGPoint(x: sp.x - camBase.x, y: sp.y - camBase.y)
+            let origin = CGPoint(x: s.x + (geo.tailRight ? -18 : 18) - geo.tail.x,
+                                 y: s.y + 34 - geo.tail.y)
+            n.position = clampBubble(origin, geo.bounds)
+        } else {
+            n.position = clampBubble(compositionBubblePoint(x: l.x, y: l.y, centre: dlgCentre), geo.bounds)
+        }
     }
     private func stepDialog() {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count, let n = dlgNode else { dlgIdx = -1; return }
         let l = d.lines[dlgIdx]
         n.show(min(l.b, l.a + dlgT / l.sp))
+        positionDialogBubble()   // v4.273: follow pan clamp / speaker every tick
         if l.a + dlgT / l.sp >= l.b, let p = dlgPrompt {
             let first = dlgDoneT % 20 < 7
             if let (tex, sz) = Library.partTexture(set: "ITEM17", index: first ? 612 : 613) {
                 p.texture = tex; p.size = sz
             }
             let sx: CGFloat = first ? 150 : 143, sy: CGFloat = first ? 150 : 148
-            p.position = dosScreenPoint(sx, sy)   // v4.214: same screen fraction at any viewport
+            p.position = compositionBubblePoint(x: sx, y: sy, centre: dlgCentre)   // v4.273: prompt shifts with the bubble composition
             p.isHidden = false
             dlgDoneT += 1
         }
@@ -9222,6 +9406,7 @@ final class ArenaScene: SKScene {
             stepHQDialogPage()
         case 5:
             // Frame 316 held until the advance key (file 0xB4252); blink prompt after counter 140.
+            positionHQBubble()   // v4.273
             hqEventT += 1
             hqDlgNode?.alpha = hqEventT > 140 && (hqEventT / 10) % 2 == 1 ? 0.75 : 1
         case 6:
@@ -9297,6 +9482,7 @@ final class ArenaScene: SKScene {
             hqDlgNode?.show(end)
             if hqEventT <= 100 { hqEventT += 100 }
         } else { hqDlgNode?.show(f) }
+        positionHQBubble()   // v4.273
         hqEventT += 1
         hqDlgNode?.alpha = hqEventT > 140 && (hqEventT / 10) % 2 == 1 ? 0.75 : 1   // blink prompt (show, file 0xB45A3)
     }
@@ -9322,16 +9508,25 @@ final class ArenaScene: SKScene {
     }
 
     private var hqBubbleX: CGFloat = 0, hqBubbleY: CGFloat = 0   // v4.214: last DOS bubble pos, for resize re-anchoring
-    /// Speech bubble at a DOS 320x200 screen position, same screen fraction
-    /// of the current viewport like showDialogLine (v4.214).
+    /// v4.273: HQ bubble at its authored DOS position shifted by the
+    /// composition-centre offset captured in showHQBubble (raw pan
+    /// centre 3038/2940 vs the v4.271 clamped camera), whole outline
+    /// clamped into the safe area. Repositioned every tick so the
+    /// second pan carries it with the actors.
+    private func positionHQBubble() {
+        guard let n = hqDlgNode else { return }
+        let geo = bubbleGeometry(set: "TALK1X", frame: hqFrame)
+        n.position = clampBubble(compositionBubblePoint(x: hqBubbleX, y: hqBubbleY, centre: hqCentre), geo.bounds)
+    }
     private func showHQBubble(x: CGFloat, y: CGFloat, frame: Int) {
         if hqDlgNode == nil {
             let n = ActorNode(set: "TALK1X"); n.zPosition = 7000; cam.addChild(n); hqDlgNode = n
         }
-        hqBubbleX = x; hqBubbleY = y
+        hqBubbleX = x; hqBubbleY = y; hqFrame = frame
+        hqCentre = scriptCamTarget ?? camOverride ?? camBase   // v4.273
         hqDlgNode?.isHidden = false
         hqDlgNode?.alpha = 1
-        hqDlgNode?.position = dosScreenPoint(x, y)
+        positionHQBubble()
         hqDlgNode?.show(frame)
     }
 
@@ -9342,6 +9537,7 @@ final class ArenaScene: SKScene {
         // with the expanded 585-wide viewport the unclamped centre put
         // the right edge past the 3200 map edge and the map looked cut
         // off during dialogue (user video).
+        scriptCamTarget = rawTarget   // v4.273: raw DOS composition centre for bubble shift
         let target = clampedCamera(rawTarget)
         var o = camOverride ?? camBase
         o.x += max(-speedX, min(speedX, target.x - o.x))
@@ -10131,7 +10327,7 @@ final class ArenaScene: SKScene {
             if fallT >= 0 { stepPitFall(); break }            // v4.232: A_Fall over a pit
             if jumpT < 0, !locked, !dialogActive, playerOverPit() { startPitFall(); break }   // v4.232: knocked/slid/conveyed past the edge
             if jumpT >= 0 {                                   // airborne: z follows the exe table; pit cells (floor value 1) may be crossed
-                pz += jumpDz()
+                pz += jumpDz(); jumpPeakZ = max(jumpPeakZ, pz)   // v4.273
                 jumpT += 1
                 if jumpT >= jumpLen {
                     jumpT = -1; pz = 0; airAttackMove = -1
@@ -10146,8 +10342,8 @@ final class ArenaScene: SKScene {
                 let (vx, vy) = airVelocity()   // v4.226: run-jump fixed / normal-jump steer
                 let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
                 if inStage {
-                    if airOK(nx, py) { px = nx }
-                    if airOK(px, ny) { py = ny }
+                    if airOK(nx, py), !terraceWallBlocks(nx, py) { px = nx }   // v4.273: no climbing the terrace front wall mid-jump
+                    if airOK(px, ny), !terraceWallBlocks(px, ny) { py = ny }
                 } else {
                     px = nx
                     py = max(floorMin, min(floorMax, ny))
@@ -10877,12 +11073,16 @@ final class ArenaScene: SKScene {
             if c == 60 {
                 bossTalkNode?.removeFromParent()
                 let n = ActorNode(set: "TALKHDX"); n.zPosition = 7000
-                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * size.height / 200)
                 cam.addChild(n); bossTalkNode = n; bossTalkT = 0
             }
             if bossTalkT >= 0, let n = bossTalkNode {
                 n.show(min(363, 353 + bossTalkT / 7))
-                n.position = CGPoint(x: enemies[i].x - camBase.x, y: (100 - 130) * size.height / 200)
+                // v4.273: anchor the shout bubble's spike at the boss
+                // (was boss-x with a viewport-scaled fixed y, which
+                // drifted off the boss on phone/pad aspects).
+                let geo = bubbleGeometry(set: "TALKHDX", frame: 353)
+                let s = CGPoint(x: enemies[i].x - camBase.x, y: enemies[i].y + enemies[i].lift - camBase.y)
+                n.position = clampBubble(CGPoint(x: s.x + 18 - geo.tail.x, y: s.y + 34 - geo.tail.y), geo.bounds)
                 bossTalkT += 1
                 if bossTalkT > 70 { n.removeFromParent(); bossTalkNode = nil; bossTalkT = -1 }
             }
@@ -13471,8 +13671,15 @@ final class ArenaScene: SKScene {
         if tickNow != lastVisualZTick {
             lastVisualZTick = tickNow
             let fh = floorH(px, py)
-            let target: CGFloat = (stage == "MAP000" && px > 2550 && fh > 300 && fh < 900)
+            var target: CGFloat = (stage == "MAP000" && px > 2550 && fh > 300 && fh < 900)
                 ? min(80, CGFloat(fh - 300)) : 0
+            // v4.273: while airborne over higher floor, cap the
+            // offset so pz + visualZ never exceeds the higher of
+            // jump height and floor step — snapping the full +64
+            // the tick the centre crossed the terrace edge drew the
+            // sprite climbing the front wall (user video). Feet
+            // reach the terrace top exactly as pz falls to the step.
+            if jumpT >= 0 { target = min(target, max(0, target - pz)) }
             if target >= playerVisualZ { playerVisualZ = target }
             else { playerVisualZ = max(target, playerVisualZ - 6) }
         }
