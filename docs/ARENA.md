@@ -975,3 +975,10 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - A8 레벨업 징글: 애니메이션 잠금은 154틱 유지, 스테이지 BGM 복귀는 시작 후 약 7초(210틱)로 지연.
 - 팩: LOGO1/LOGO2/TITLE1/TITLE2/SELECT1/B1BREAK/FIRE FLAC 7개를 da2에서 추출해 game1/game2 팩 재생성(추출본 트리에서 make_pack --verify; 항목 +7, 기존 내용 변경 0, game1이 20MB 한계라 일부 항목이 game2로 이동해 두 팩 모두 변경). BSWBACK1.png loose 배경 추가.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 양쪽 가로 방향 노치 HUD, MAP000 스폰 플랫폼 가장자리, 보스방/스페셜룸 오버스크롤 거울 타일, 아이템 버튼 빈 원/타이머, HUD 스프라이트 간격과 HP 드레인, NOW LOADING 후 페이드, 카메라 데드존 체감, 배경 팔레트/공식, Boss3 음악 전환 타이밍, 워프/카드 사운드, 타이틀/인트로/엔딩 오디오, MAP003 비/팬, 레벨업 BGM 지연, 루프 정지(프로펠러/쿨러/비).
+
+## v4.231 — 빌드 수정 (v4.225~v4.230 적용 후 GitHub Actions 실패)
+
+- 원인 1: v4.230 U2의 `didMove(to:)` + `refreshSafeInsetsFromView()` + `refreshingSafeInsets`가 ArenaScene이 아닌 파일 상단 ActorNode(SKNode) 안에 삽입돼 override 불가 + view/size/safeInsetsScene/layoutViewport 미해결 연쇄 오류(ArenaScene.swift:125-152, 1057). 블록을 ArenaScene의 safeInsetsScene 선언 뒤(setViewport 앞)로 이동. 동작 의도 불변.
+- 원인 2: v4.226 시간제 아이템 개수 `rollers`(Int, private(set))와 기존 RollingCondenser 엔티티 배열 `rollers: [Roller]`(private, v4.198)가 같은 클래스에서 충돌 — invalid redeclaration + 배열 사용처 연쇄 오류(4276, 4309-4406). 엔티티 배열을 `rollingCondensers`로 개명(선언 + buildLeftovers198/stepLeftovers198 사용처 전부). 아이템 개수/세이브/컨트롤 상태의 `rollers`는 그대로.
+- 추가 스윕: 전 Swift 파일 중복 선언(타입별 분리 확인 — ArenaControlState/ArenaScene 동명 필드는 별개 타입, SaveData 확장은 extension), iOS 16+ API 패턴(.bold()는 Font.bold()만, onChange 단일 인자 형태 유지), ArenaView가 참조하는 scene/controls.state 심볼 선언 존재, 괄호/대괄호/중괄호 균형(주석·문자열 제거 후) 확인. 빌드 로그 경고 4건(중복 패턴 2, 미사용 변수 2)은 오류 아님이라 미수정.
+- 미확인: Swift 컴파일(VM에 툴체인 없음). GitHub Actions 재빌드 확인 필요.

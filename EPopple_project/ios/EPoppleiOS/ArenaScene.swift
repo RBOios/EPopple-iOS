@@ -122,39 +122,6 @@ final class ActorNode: SKNode {
     }
     required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) not used") }
 
-    override func didMove(to view: SKView) {
-        super.didMove(to: view)
-        refreshSafeInsetsFromView()
-    }
-
-    /// v4.230 (U2): cross-check the SwiftUI-reported safe area against
-    /// the SKView's own safeAreaInsets (the measuring GeometryReader
-    /// ignores the safe area, so its reported insets are not trusted
-    /// alone — GEM/LV was clipped by the notch/rounded corner on
-    /// device). Takes the per-edge maximum, converted to scene units
-    /// through the aspect-fit presentation like setViewport.
-    private var refreshingSafeInsets = false
-    private func refreshSafeInsetsFromView() {
-        guard !refreshingSafeInsets, let v = view, v.bounds.width > 0, v.bounds.height > 0 else { return }
-        let fit = min(v.bounds.width / size.width, v.bounds.height / size.height)
-        guard fit > 0 else { return }
-        let barX = (v.bounds.width - size.width * fit) / 2
-        let barY = (v.bounds.height - size.height * fit) / 2
-        let sa = v.safeAreaInsets
-        let merged = (left: max(safeInsetsScene.left, max(0, (sa.left - barX) / fit)),
-                      right: max(safeInsetsScene.right, max(0, (sa.right - barX) / fit)),
-                      top: max(safeInsetsScene.top, max(0, (sa.top - barY) / fit)),
-                      bottom: max(safeInsetsScene.bottom, max(0, (sa.bottom - barY) / fit)))
-        if abs(merged.left - safeInsetsScene.left) > 0.5 || abs(merged.right - safeInsetsScene.right) > 0.5
-            || abs(merged.top - safeInsetsScene.top) > 0.5 || abs(merged.bottom - safeInsetsScene.bottom) > 0.5 {
-            safeInsetsScene = merged
-            refreshingSafeInsets = true
-            layoutViewport()
-            refreshingSafeInsets = false
-            GameLog.log("SAFE scene=(\(Int(merged.left)),\(Int(merged.right)),\(Int(merged.top)),\(Int(merged.bottom))) view=(\(Int(sa.left)),\(Int(sa.right)),\(Int(sa.top)),\(Int(sa.bottom)))")
-        }
-    }
-
     func show(_ f: Int) {
         guard let d = data, f >= 0, f < d.frames.count, f != frameIndex else { return }
         frameIndex = f
@@ -1020,6 +987,39 @@ final class ArenaScene: SKScene {
     /// of each viewport edge is under the notch/Dynamic Island/home
     /// indicator. HUD-class anchoring adds these; the map ignores them.
     private var safeInsetsScene: (left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0, 0)
+    override func didMove(to view: SKView) {
+        super.didMove(to: view)
+        refreshSafeInsetsFromView()
+    }
+
+    /// v4.230 (U2): cross-check the SwiftUI-reported safe area against
+    /// the SKView's own safeAreaInsets (the measuring GeometryReader
+    /// ignores the safe area, so its reported insets are not trusted
+    /// alone — GEM/LV was clipped by the notch/rounded corner on
+    /// device). Takes the per-edge maximum, converted to scene units
+    /// through the aspect-fit presentation like setViewport.
+    private var refreshingSafeInsets = false
+    private func refreshSafeInsetsFromView() {
+        guard !refreshingSafeInsets, let v = view, v.bounds.width > 0, v.bounds.height > 0 else { return }
+        let fit = min(v.bounds.width / size.width, v.bounds.height / size.height)
+        guard fit > 0 else { return }
+        let barX = (v.bounds.width - size.width * fit) / 2
+        let barY = (v.bounds.height - size.height * fit) / 2
+        let sa = v.safeAreaInsets
+        let merged = (left: max(safeInsetsScene.left, max(0, (sa.left - barX) / fit)),
+                      right: max(safeInsetsScene.right, max(0, (sa.right - barX) / fit)),
+                      top: max(safeInsetsScene.top, max(0, (sa.top - barY) / fit)),
+                      bottom: max(safeInsetsScene.bottom, max(0, (sa.bottom - barY) / fit)))
+        if abs(merged.left - safeInsetsScene.left) > 0.5 || abs(merged.right - safeInsetsScene.right) > 0.5
+            || abs(merged.top - safeInsetsScene.top) > 0.5 || abs(merged.bottom - safeInsetsScene.bottom) > 0.5 {
+            safeInsetsScene = merged
+            refreshingSafeInsets = true
+            layoutViewport()
+            refreshingSafeInsets = false
+            GameLog.log("SAFE scene=(\(Int(merged.left)),\(Int(merged.right)),\(Int(merged.top)),\(Int(merged.bottom))) view=(\(Int(sa.left)),\(Int(sa.right)),\(Int(sa.top)),\(Int(sa.bottom)))")
+        }
+    }
+
     func setViewport(for viewSize: CGSize, safeArea: (left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0, 0)) {
         guard viewSize.width > 0, viewSize.height > 0 else { return }
         let layout = EPoppleLayout.current
@@ -4273,7 +4273,7 @@ final class ArenaScene: SKScene {
     // wall bounce (walkable), contact damage 6, despawn off the spawn
     // terrace (x < 1500 or not walkable after falling) / after 900 ticks.
     private struct Roller { let node: ActorNode; let shadow: ActorNode; var x: CGFloat; var y: CGFloat; var vx: CGFloat; var t = 0 }
-    private var rollers: [Roller] = []
+    private var rollingCondensers: [Roller] = []
     private var rollerT = 0
     private static let rollerSpawners: [(CGFloat, CGFloat, Int)] = [(1995, 1008, 300), (2010, 1040, 350), (2005, 1019, 250)]
 
@@ -4306,7 +4306,7 @@ final class ArenaScene: SKScene {
         hintVideoNode?.removeFromParent(); hintVideoNode = nil
         hintVideoShadow?.removeFromParent(); hintVideoShadow = nil
         hintVideoT = 0; rollerT = 0
-        for r in rollers { r.node.removeFromParent(); r.shadow.removeFromParent() }; rollers = []
+        for r in rollingCondensers { r.node.removeFromParent(); r.shadow.removeFromParent() }; rollingCondensers = []
         for v in conveyVisuals { v.node.removeFromParent() }; conveyVisuals = []
         buildExtraCondensers()
         if stage == "MAP002" {
@@ -4382,19 +4382,19 @@ final class ArenaScene: SKScene {
                 let sh = ActorNode(set: "ITEM17"); sh.showSprite(218)
                 sh.position = CGPoint(x: x - 20, y: sceneY(y)); sh.zPosition = 1999 - sceneY(y)
                 addChild(sh)
-                rollers.append(Roller(node: n, shadow: sh, x: x, y: sceneY(y), vx: -1.5))
+                rollingCondensers.append(Roller(node: n, shadow: sh, x: x, y: sceneY(y), vx: -1.5))
                 sfxAt(57, x: x, throttle: 30)   // v4.230 (A6): DRUMROLL
                 GameLog.log("ROLLER spawn pos=(\\(Int(x)),\\(Int(y))) period=\\(period) stage=MAP002")
             }
         }
-        for i in rollers.indices.reversed() {
-            rollers[i].t += 1
-            let nx = rollers[i].x + rollers[i].vx
-            if walkable(nx, rollers[i].y) { rollers[i].x = nx } else {
-                rollers[i].vx = -rollers[i].vx
-                if abs(px - rollers[i].x) < 320 { sfxAt(58, x: rollers[i].x, throttle: 25) }   // v4.230 (A6): DRUMBOUN
+        for i in rollingCondensers.indices.reversed() {
+            rollingCondensers[i].t += 1
+            let nx = rollingCondensers[i].x + rollingCondensers[i].vx
+            if walkable(nx, rollingCondensers[i].y) { rollingCondensers[i].x = nx } else {
+                rollingCondensers[i].vx = -rollingCondensers[i].vx
+                if abs(px - rollingCondensers[i].x) < 320 { sfxAt(58, x: rollingCondensers[i].x, throttle: 25) }   // v4.230 (A6): DRUMBOUN
             }
-            let r = rollers[i]
+            let r = rollingCondensers[i]
             r.node.position = CGPoint(x: r.x, y: r.y); r.node.zPosition = 2000 - r.y
             r.node.show(r.vx < 0 ? 204 + r.t % 14 : 217 - r.t % 14)
             r.shadow.position = CGPoint(x: r.x - 20, y: r.y); r.shadow.zPosition = 1999 - r.y
@@ -4403,7 +4403,7 @@ final class ArenaScene: SKScene {
                 hurtPlayer(6)   // scanAttack file 0x7C740 damage 6
             }
             if r.t > 900 || r.x < 1400 || r.x > 2300 {
-                r.node.removeFromParent(); r.shadow.removeFromParent(); rollers.remove(at: i)
+                r.node.removeFromParent(); r.shadow.removeFromParent(); rollingCondensers.remove(at: i)
             }
         }
     }
