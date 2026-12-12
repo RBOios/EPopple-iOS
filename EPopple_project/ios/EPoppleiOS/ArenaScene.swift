@@ -1049,7 +1049,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.270 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.271 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1564,7 +1564,7 @@ final class ArenaScene: SKScene {
         if cand == 0 { return true }
         if longBridgeCrossing(nx, ny) { return true }
         let cur = footPitCount(px, py, halfX: Self.playerFootHalfX)
-        if cur > 0 && cand <= cur && supportCount(nx, ny, half: 8) > 0 { return true }
+        if cur > 0 && cand < cur && supportCount(nx, ny, half: 8) > 0 { return true }   // v4.271: strict — <= let the player walk along a pit edge floating (pedestal fight)
         // Deliberate pit entry (idle walk/run, knockback/slide, conveyor):
         // the step may cross the foot-clear line toward the pit; the fall
         // starts when DOS support is lost (playerOverPit), as in v4.236.
@@ -1624,6 +1624,14 @@ final class ArenaScene: SKScene {
     /// v4.234: support from a moving-platform override (Elevator/SunkBlock
     /// box) at a sample point. A platform that moves under a falling player
     /// may still catch them; static floor may not (see stepPitFall).
+    /// v4.271: standing on the HQ-event pedestal structure (MAP000
+    /// Backobjs x2656..2896, map y1040..1100). Knockback/slip/shock
+    /// slides stop at its edge instead of sliding off into the pit
+    /// mid-fight (user video: sudden fall death); deliberate walking
+    /// off still falls as before.
+    private func onHQPedestal(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        stage == "MAP000" && !hqFloorOverrides.isEmpty && x >= 2656 && x < 2896 && (mapH - y) >= 1040 && (mapH - y) < 1100
+    }
     private func overrideSupport(_ x: CGFloat, _ y: CGFloat) -> Bool {
         guard let f = floorMap, !f.overrides.isEmpty else { return false }
         let my = Int(mapH - y)
@@ -1708,7 +1716,7 @@ final class ArenaScene: SKScene {
         let candPit = footPitCount(nx, ny, halfX: fh)
         if cand == 3 && candPit == 0 { return true }
         let curPit = footPitCount(enemies[i].x, enemies[i].y, halfX: fh)
-        if candPit < curPit { return true }
+        if candPit < curPit && cand == 3 { return true }   // v4.271: escape only onto full support, no floating along the edge
         return cand > supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half) && candPit <= curPit
     }
 
@@ -9216,7 +9224,7 @@ final class ArenaScene: SKScene {
         default:   // page 5: quake + explosion + raised row + Backobjs (file 0xB3F1E), then step 5
             startQuake(1)   // EffectQuake(1), file 0xB3F4C
             Sfx.playSound(0x11)   // EXPLODE (file 0xB3F70; the stereo repeat at 0xB4224 is the same id)
-            hqFloorOverrides.append((x0: 2656, y0: 1092, x1: 2896, y1: 1100, h: 300, mask: false))
+            hqFloorOverrides.append((x0: 2656, y0: 1040, x1: 2896, y1: 1100, h: 364, mask: false))   // v4.271: whole pedestal footprint solid (was only the y1092 raised row; fighting on the Backobj structure floated over pit cells east of it and fell)
             applyOverrides()
             for (x, y, s) in [(2767, 1049, 39), (2788, 1048, 41), (2809, 1048, 43), (2768, 1077, 40), (2788, 1077, 42), (2809, 1077, 44)] {
                 guard let (tex, size) = Library.partTexture(set: "BACKST1", index: s) else {
@@ -9282,7 +9290,13 @@ final class ArenaScene: SKScene {
     }
 
     /// Move camOverride toward the target at the exe pan speed; true when arrived.
-    private func panCamera(to target: CGPoint, speedX: CGFloat, speedY: CGFloat) -> Bool {
+    private func panCamera(to rawTarget: CGPoint, speedX: CGFloat, speedY: CGFloat) -> Bool {
+        // v4.271: clamp script pans to the map bounds. DOS view targets
+        // (e.g. HQ/Event3 centre x3038) assumed the 320-wide DOS view;
+        // with the expanded 585-wide viewport the unclamped centre put
+        // the right edge past the 3200 map edge and the map looked cut
+        // off during dialogue (user video).
+        let target = clampedCamera(rawTarget)
         var o = camOverride ?? camBase
         o.x += max(-speedX, min(speedX, target.x - o.x))
         o.y += max(-speedY, min(speedY, target.y - o.y))
@@ -9944,7 +9958,7 @@ final class ArenaScene: SKScene {
             let movZ: [CGFloat] = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,9,7,4,5,4,1,2,1,-2,-2,-4,-5,-3,-7,-3,-2,-2,-1]
             if t < mov.count, mov[t] != 0 {
                 let nx = px + dir * -mov[t]
-                if !inStage || playerGroundGate(nx, py, axisX: true, allowPitEntry: true) { px = nx }
+                if !inStage || playerGroundGate(nx, py, axisX: true, allowPitEntry: !onHQPedestal(px, py)) { px = nx }
             }
             pz = max(0, pz + (t < movZ.count ? movZ[t] : 0))
             if t + 1 >= 35 { pz = 0; pstate = .idle; enterStand() } else { pstate = .shock(t + 1, dir) }
@@ -9959,7 +9973,7 @@ final class ArenaScene: SKScene {
             // v4.236: the slide may enter a pit (gate allowPitEntry) and
             // then the fall takes over; a fall already running keeps
             // stepping instead of freezing for the hurt duration.
-            if hurtVX != 0 { let nx = px + hurtVX; if !inStage || (playerGroundGate(nx, py, axisX: true, allowPitEntry: true) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
+            if hurtVX != 0 { let nx = px + hurtVX; if !inStage || (playerGroundGate(nx, py, axisX: true, allowPitEntry: !onHQPedestal(px, py)) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
             pstate = t + 1 >= hurtDur ? .idle : .hurt(t + 1)
             if case .idle = pstate { enterStand() }
             if fallT >= 0 { stepPitFall() }
@@ -9990,7 +10004,7 @@ final class ArenaScene: SKScene {
             let dir: CGFloat = player.facingLeft ? -1 : 1
             let vx = max(0, 3 - CGFloat(t) / 40)
             let nx = px + dir * vx
-            if !inStage || (playerGroundGate(nx, py, axisX: true, allowPitEntry: true) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }   // v4.234: same pit-fall wall as hurt slide; v4.236: slide may enter a pit
+            if !inStage || (playerGroundGate(nx, py, axisX: true, allowPitEntry: !onHQPedestal(px, py)) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }   // v4.234: same pit-fall wall as hurt slide; v4.236: slide may enter a pit
             pstate = t >= 158 ? .idle : .slip(t + 1)
             // v4.236: slipping into/over a pit falls (a running fall keeps
             // stepping instead of freezing for the 159-tick slip).
