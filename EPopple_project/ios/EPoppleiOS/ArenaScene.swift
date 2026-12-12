@@ -1090,9 +1090,9 @@ final class ArenaScene: SKScene {
     private var jailTracerSeen = false
     private var jailGemDone = false   // persisted: exe DS:0x7aca (Stage1SAVE+6) cleared by Control2Stage1
     private var effectFx: [(node: ActorNode, t: Int, x: CGFloat, y: CGFloat)] = []
-    private var goState = 0, goT = 0
-    private var goNodes: [ActorNode] = []
-    private var goX: CGFloat = 0, goVX: CGFloat = 0
+    private var goArrowState = 0, goArrowT = 0
+    private var goArrowNodes: [ActorNode] = []
+    private var goArrowX: CGFloat = 0, goArrowVX: CGFloat = 0
     private var diodBoardNodes: [ActorNode] = []
     private var diodWaveDone = false
     private var inStage: Bool { floorMap != nil }
@@ -1102,7 +1102,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.288 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.289 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -4511,9 +4511,9 @@ final class ArenaScene: SKScene {
     /// 10 symbol/cursor slots, status upper, status lower.
     private func updateKeypadDisplay() {
         if keypadNodes.isEmpty {
-            let spots: [(CGFloat, CGFloat)] = [(1269, 225), (1273, 170), (1273, 184)]
-                + (0..<10).map { (1327 + CGFloat($0 * 6), 184) }
-                + [(1273, 200), (1273, 212)]
+            var spots: [(CGFloat, CGFloat)] = [(1269, 225), (1273, 170), (1273, 184)]
+            for i in 0..<10 { spots.append((1327 + CGFloat(i * 6), 184)) }
+            spots.append((1273, 200)); spots.append((1273, 212))
             for (x, y) in spots {
                 let n = ActorNode(set: "BACKST7")
                 n.position = CGPoint(x: x, y: sceneY(y))
@@ -7998,7 +7998,8 @@ final class ArenaScene: SKScene {
         cutscenePanTarget = nil
         rainActive = stage == "MAP003" && map003EventStage >= 4   // v4.230 (P6): rain persists on MAP003 re-entry
         for n in rainNodes { n.removeFromParent() }; rainNodes = []
-        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; pitDeadT = -1; pitLiftT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; pitDeadT = -1; pitLiftT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack()   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage)
+        gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.289: un-swallowed from the v4.200 comment (was dead code)
         bossWalk = false; bossWalkDone = false; bossTalkNode?.removeFromParent(); bossTalkNode = nil; bossTalkT = -1   // v4.167: cancel a Boss1 transform TalkBox
         readyT = -1; for n in readyNodes { n.removeFromParent() }; readyNodes = []
         // v4.221: Effect_READY (ctor file 0x588D0, process 0x588F0, show
@@ -8078,9 +8079,10 @@ final class ArenaScene: SKScene {
             diodCtrlT = -1; diodCtrlCount = 0; diodWaveDone = false   // v4.228; v4.283 wave re-arms per MAP001 load
             diodState286 = 0; diodT286 = 0; diodWaveA286 = 3; diodTimerA286 = 0; diodWaveB286 = 3; diodTimerB286 = 0; diodWaveC286 = [true, true, true]; diodSlotIds286 = Array(repeating: -1, count: 16)   // v4.286
             for pr in props286 { pr.node.removeFromParent() }; props286 = []   // v4.286
-            wave3State = 0; wave4State = 0; jailTracerSeen = false; goState = 0; goT = 0   // v4.283
+            wave3State = 0; wave4State = 0; jailTracerSeen = false; goArrowState = 0; goArrowT = 0   // v4.283
             for f in effectFx { f.node.removeFromParent() }; effectFx = []
             for n in goNodes { n.removeFromParent() }; goNodes = []
+            for n in goArrowNodes { n.removeFromParent() }; goArrowNodes = []   // v4.289
             for n in diodBoardNodes { n.removeFromParent() }; diodBoardNodes = []
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let entry = stageEntry(); px = entry.pos.x; py = entry.pos.y
@@ -12514,31 +12516,33 @@ final class ArenaScene: SKScene {
     /// (40,90) frame 23, fixed-screen, accelerating right then bouncing/decaying.
     private func stepGoArrow283() {
         guard stage == "MAPBOSS3" else { return }
-        if goState == 0 {
+        if goArrowState == 0 {
             let spawned = stageSpawns.filter { $0.tag == 37 && $0.done }.count
             let total = stageSpawns.filter { $0.tag == 37 }.count
             guard total > 0, spawned == total, !enemies.contains(where: { $0.tag == 37 && !$0.dead }) else { return }
-            goState = 1; goT = 0; goX = 0; goVX = 0
+            goArrowState = 1; goArrowT = 0; goArrowX = 0; goArrowVX = 0
             for (frame, dx) in [(24, CGFloat(0)), (23, CGFloat(20))] {
                 let n = ActorNode(set: "B3BACK"); n.showSprite(frame)
                 n.position = CGPoint(x: -size.width / 2 + 20 + dx, y: size.height / 2 - 90)
                 n.zPosition = 7000
-                cam.addChild(n); goNodes.append(n)
+                cam.addChild(n); goArrowNodes.append(n)
             }
             GameLog.log("GOARROW show stage=MAPBOSS3 roaches=\(total)")
             return
         }
-        guard goState == 1 else { return }
-        goT += 1
-        if goX < 260 { goVX += 0.08; goX += goVX }   // exe accelerating slide
-        else { goX = 260 + CGFloat(abs((goT / 6) % 12 - 6)) * 2 }   // bounce/decay cycles
-        for (i, n) in goNodes.enumerated() {
-            n.position.x = -size.width / 2 + 20 + goX + (i == 1 ? 20 : 0)
-            n.alpha = goT > 200 ? max(0, 1 - CGFloat(goT - 200) / 30) : 1
+        guard goArrowState == 1 else { return }
+        goArrowT += 1
+        if goArrowX < 260 { goArrowVX += 0.08; goArrowX += goArrowVX }   // exe accelerating slide
+        else { goArrowX = 260 + CGFloat(abs((goArrowT / 6) % 12 - 6)) * 2 }   // bounce/decay cycles
+        let goAlpha: CGFloat = goArrowT > 200 ? max(0, 1 - CGFloat(goArrowT - 200) / 30) : 1
+        for (i, n) in goArrowNodes.enumerated() {
+            let dx: CGFloat = i == 1 ? 20 : 0
+            n.position.x = -size.width / 2 + 20 + goArrowX + dx
+            n.alpha = goAlpha
         }
-        if goT > 230 {
-            for n in goNodes { n.removeFromParent() }; goNodes = []
-            goState = 2
+        if goArrowT > 230 {
+            for n in goArrowNodes { n.removeFromParent() }; goArrowNodes = []
+            goArrowState = 2
             GameLog.log("GOARROW done stage=MAPBOSS3")
         }
     }
