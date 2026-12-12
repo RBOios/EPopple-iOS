@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.257 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.258 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -4870,19 +4870,21 @@ final class ArenaScene: SKScene {
     // pick frames 15..21/hidden, reset at curl > 119. During curl
     // frames 18/19/20 the arrow keeps rolling +y at 131/142/142 x
     // speed/256 px/tick (exe fixed-point), inside the belt end.
-    // v4.255: user video shows the arrows already flattening well
-    // before the belt end. Measured on the MAP000 stage art, the belt
-    // strip runs from the machine mouth (controller -59..-14, +43) to
-    // its lower end at controller y+132 (x +30..+75 at that row), but
-    // counter 330 starts the curl at controller (+30, +112) — 20px of
-    // belt still ahead, and the flattening frames 15..17 hold still
-    // for the first ~14 ticks, so it read as curling mid-belt. Travel
-    // is extended to counter > 390 (97.5px per axis, curl starts at
-    // controller (+45, +127), sprite bottom at the belt end) with the
-    // phase snapshots shifted by the same +60 counter / +15px, so the
-    // arrow keeps its full shape until it reaches the roller. The
-    // curl roll (+y ~15px total) then takes it under the end inside
-    // the strip width, with the alpha fade as before.
+    // v4.258: v4.255's extension overshot. Measured on the MAP000
+    // art, the brown belt surface ends at controller y+125..128
+    // (front face below that), and the arrow path is exactly on the
+    // strip centreline (centre dx = dy-80). At the DOS trigger
+    // (counter 330) the sprite bottom is at y+126.5 — right on the
+    // surface end line. At counter 390 the bottom was at y+141.5,
+    // 14px past the surface, so the squashing arrow hovered over
+    // the belt's front face while curling (user screenshot: arrow
+    // floating above the rail). Back to the DOS trigger and phase
+    // snapshots; the v4.257 continuous squash (not the stepped
+    // frames that read as mid-belt flattening) makes the curl read
+    // correctly from there. During curl the leading bottom-right
+    // corner is pinned at the surface end line — no feed advance,
+    // which used to carry the pinned corner ~8px further past the
+    // end — and the tail feeds in purely by the squash.
     private struct ConveyVisual {
         let node: ActorNode
         var x: CGFloat; var y: CGFloat          // map coords (sprite top-left)
@@ -4937,7 +4939,7 @@ final class ArenaScene: SKScene {
             // Initial positions are phase snapshots along the belt; every
             // arrow resets to the shared start (x-52, y+30) inside the
             // machine mouth, so none can travel past the belt end.
-            for (ox, oy, phase) in [(40, 122, 366), (2, 84, 216), (-36, 46, 66)] as [(CGFloat, CGFloat, CGFloat)] {   // v4.255: +60 counter / +15px phase shift (curl at the belt end)
+            for (ox, oy, phase) in [(25, 107, 306), (-13, 69, 156), (-51, 32, 6)] as [(CGFloat, CGFloat, CGFloat)] {   // v4.258: DOS phase snapshots (curl at counter 330, sprite bottom on the belt surface end line)
                 addConveyVisual(set: set, sprite: 14, x: x + ox, mapY: y + oy,
                                 startX: x - 52, startY: y + 30,
                                 speed: speed, diagonal: true, counter: phase)
@@ -4983,7 +4985,7 @@ final class ArenaScene: SKScene {
                 if v.diagonal {
                     v.counter += v.speed
                     v.x += v.speed / 4; v.y += v.speed / 4
-                    if v.counter > 390 { v.curling = true; v.curl = 0 }   // v4.255: was DOS 330 — curl only at the belt end
+                    if v.counter > 330 { v.curling = true; v.curl = 0 }   // v4.258: DOS trigger — sprite bottom on the belt surface end line (390 floated over the front face)
                 } else {
                     v.x += v.speed / 4
                     if v.x >= v.endX { v.x = v.endX; v.curling = true; v.curl = 0 }
@@ -4994,15 +4996,16 @@ final class ArenaScene: SKScene {
                 // frames held still while flattening, then rolled and
                 // faded in jumps — still unnatural after v4.255 moved
                 // the start to the belt end (user video). Now the travel
-                // sprite itself wraps around the roller: it keeps
-                // feeding in at belt speed, decelerating as the leading
-                // edge wraps, and squashes continuously toward that
-                // leading edge (bottom-right diagonal / right +x), so
-                // the tip stays pinned at the roller while the tail
-                // feeds in and flattens. Alpha only fades in the last
-                // fifth, to zero, so there is no hide pop. Total cycle
-                // length (travel + curl + hidden) is unchanged, so
-                // arrow spacing is preserved.
+                // sprite itself wraps around the roller: the leading
+                // bottom-right corner stays pinned on the belt surface
+                // end line (v4.258: no feed advance — advancing carried
+                // the corner ~8px past the end and the squashed arrow
+                // floated over the front face) and the tail feeds in
+                // purely by squashing continuously toward that corner,
+                // so the bottom edge never leaves the belt plane.
+                // Alpha only fades in the last fifth, to zero, so
+                // there is no hide pop. Curl/hidden durations are
+                // unchanged, so arrow spacing is preserved.
                 let total: CGFloat = v.diagonal ? 60 : 40
                 if v.curl > (v.diagonal ? 119 : 40) {
                     v.curling = false; v.counter = 0; v.curl = 0
@@ -5016,9 +5019,9 @@ final class ArenaScene: SKScene {
                 } else {
                     let p = v.curl / total
                     let sm = p * p * (3 - 2 * p)   // smoothstep wrap progress
-                    let feed = v.speed / 4 * (1 - sm)   // leading edge decelerates into the roller
-                    v.x += feed
-                    if v.diagonal { v.y += feed }
+                    // v4.258: v.x/v.y frozen during curl — the position
+                    // offset below pins the bottom-right corner on the
+                    // belt surface end line for the whole wrap.
                     v.node.isHidden = false
                     v.node.showSprite(v.diagonal ? 14 : 11)
                     if v.diagonal {
