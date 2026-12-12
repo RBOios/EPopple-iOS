@@ -1252,3 +1252,12 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - 같은 메커니즘(camOverride=camBase 후 팬)의 다른 컷신은 LittleKid/OldMan/HQ/Event3/Speaker 등에도 있으나, 이번 지시는 헬기 이벤트 한정이라 변경하지 않음.
 - 로그 표기 SESSION/LAUNCH v4.261.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 대화 전 구간 맵 프레이밍이 평소와 같은지, 말풍선/양쪽 캐릭터 가시성(폰/패드).
+
+## v4.262 — 컨테이너 타격음 + 부활 포즈 초기화 + 지형 오브젝트 진입 차단
+
+- 사용자 보고 3건: (1) ExpCondenser를 때리는데 주먹 소리가 안 남. (2) 죽고 부활하면 누운/기울어진 포즈로 고정됨. (3) 변압기 박스/보라 캐니스터 같은 높은 지형 오브젝트에 겹쳐 올라탐.
+- (1) 원인: 적 명중은 HITS/HITM/HITB(v4.74/v4.146), 바위는 ROCKHIT(63), Snow_Punch는 0x44를 내는데 컨테이너 3종(hitCondenser/hitPlatCondenser/hitExtraCondensers)은 폭발음(0x11)만 있고 피격음이 없었음. DOS 근거: ExpCondenser setAttacked(file 0x5D580) 역어셈블 — HP 차감 후 HP>0이면 playSound(4)=HITS, HP<0이면 상태 2(폭발)로 전이해 피격음 없음. 수정: 생존 피격 시 Sfx.playSound(4), 처치 피격은 기존 폭발음만. HITS.flac은 game1.pack에 존재 확인. 휘두르기(whiff) 소리는 DOS 공격 핸들러에 없음(FAN Attack2의 미로드 9→THROW1 대체와 PowerAttack 12는 기존 유지)이라 추가하지 않음.
+- (2) 원인: 사망이 공중 공격/착지 End/피격 슬라이드/달리기를 중단시켜도 advanceDeath가 pstate만 .idle로 바꿔, refreshPlayer가 동결된 공중 공격 프레임(airAttackMove>=0 분기 — jumpT/fallT가 -1이라 stepAirAttack가 영원히 지우지 않음)이나 달리기/걷기 사이클을 계속 표시했음. 수정: resetPoseForRevive() 신설(enterStand, idleTick/walkTick/runT/landingEndT/airAttackMove/airAttackT/hitstopT/queuedNext/comboConnected/hurtVX/hurtTier 초기화)을 강제 태그/잔기 부활/구덩이 DeadFall 복귀 경로에 호출. 부활 착지 후 정상 대기 포즈, 조작 복원, 무적 깜빡임 기존대로.
+- (3) DOS 근거: canGoLTRT/UPDN(file 0x3DC90/0x3DB90)은 지지 샘플(x-8,x,x+8) 중 하나라도 z+6보다 높으면 거부하므로 오브젝트 footprint(벽 마커 셀)는 진입 불가. 포트는 중심 셀만 검사해 스프라이트가 footprint 안으로 걸어 들어가 구워진 오브젝트 안에/위에 섰음. 수정: playerGroundGate에 측면 샘플(x±8) 벽 마커 검사 추가(현재보다 벽 샘플이 늘면 차단, 이미 겹친 위치에서는 탈출 허용, 엘리베이터/SunkBlock 오버라이드와 MAP003EV/MAPSPCL 면제). 높이 스텝 게이트는 오프라인 BFS에서 MAP006 눈/MAP007 바위 플랫폼의 정상 경로 높이차(>48)를 막아 제외. 벽 샘플 BFS: 전 스테이지 최대 연결 영역의 97~100% 유지(MAP002 97%, 보스방 93~100%) — 줄어든 셀은 오브젝트 footprint 주변.
+- 로그 표기 SESSION/LAUNCH v4.262.
+- 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 컨테이너 타격음, 부활 후 대기 포즈(공중 공격 중 사망 포함), 오브젝트에 겹쳐 올라타지 않는지/좁은 통로·문 통과.

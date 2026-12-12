@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.261 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.262 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1515,6 +1515,28 @@ final class ArenaScene: SKScene {
         guard let f = floorMap else { return true }
         let cz = f.z(Int(nx), Int(mapH - ny))
         if !f.isReal(cz) && cz != 1 { return false }   // wall/empty marker blocks
+        // v4.262: tall terrain objects (transformer box, canister —
+        // user screenshots: player overlapping/climbing onto them).
+        // DOS canGoLTRT/UPDN (0x3DC90/0x3DB90) refuse any of the three
+        // support samples (x-8, x, x+8) above z+6, so the object
+        // footprint (wall-marker cells) blocks entry; flat mode only
+        // tested the centre cell, so the sprite walked into the
+        // footprint and stood inside/on the baked object. Block a step
+        // whose side samples enter wall markers. Escape clause: from an already-overlapping
+        // spot a step that does not increase wall samples passes.
+        // Moving-platform overrides (elevator/SunkBlock) exempt.
+        if stage != "MAP003EV", stage != "MAPSPCL", !overrideSupport(nx, ny) {
+            let my = Int(mapH - ny)
+            func wallSamples(_ x: CGFloat, _ yy: Int) -> Int {
+                [Int(x) - 8, Int(x) + 8].filter { let v = f.z($0, yy); return !f.isReal(v) && v != 1 }.count
+            }
+            let candWall = wallSamples(nx, my)
+            if candWall > 0, candWall > wallSamples(px, Int(mapH - py)) { return false }
+            // No height-step gate: offline BFS showed legit terrain
+            // (MAP006 snow / MAP007 rock platforms) has >48 height
+            // steps on the authored route, so height alone cannot
+            // distinguish object tops from terrain in flat mode.
+        }
         if stage == "MAP003EV" || stage == "MAPSPCL" {
             // Glass puzzle / special room keep the v4.236 gate exactly.
             if supportCount(nx, ny, half: 8) > 0 { return true }
@@ -1648,7 +1670,7 @@ final class ArenaScene: SKScene {
         } else {
             // A_Lift -> A_DecideDead: back to the stage-entry spawn, entry
             // drop-in, HP/lives kept (advanceDeath without the life loss).
-            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; pz = 0
+            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; pz = 0; resetPoseForRevive()   // v4.262
             dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0
             if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             GameLog.log("FALL respawn hp=\(pHP) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage)")
@@ -4800,7 +4822,10 @@ final class ArenaScene: SKScene {
             extraCondensers[i].hp -= dmg
             for n in c.nodes { n.flash() }
             GameLog.log("EXPCOND hit id=\\(c.id) dmg=\\(dmg) hp=\\(extraCondensers[i].hp) stage=\\(stage)")
-            guard extraCondensers[i].hp <= 0 else { continue }
+            // v4.262: surviving hit plays HITS (4) — ExpCondenser
+            // setAttacked file 0x5D580: HP > 0 -> playSound(4);
+            // killing hit goes to explosion state (sound 0x11 below).
+            guard extraCondensers[i].hp <= 0 else { Sfx.playSound(4); continue }
             Sfx.playSound(0x11)
             for (x, y) in [(c.x - 8, c.y + 12), (c.x + 5, c.y + 13)] as [(CGFloat, CGFloat)] {
                 let n = ActorNode(set: "ITEM17"); n.show(604)
@@ -5165,7 +5190,7 @@ final class ArenaScene: SKScene {
         platCondenserHP -= dmg
         for p in platStatic { p.node.flash() }
         GameLog.log("PLAT condenser hit dmg=\(dmg) hp=\(platCondenserHP) stage=MAP002")
-        guard platCondenserHP <= 0 else { return }
+        guard platCondenserHP <= 0 else { Sfx.playSound(4); return }   // v4.262: HITS (setAttacked file 0x5D580)
         // Explosion (ExpCondenser process state 2, file 0x5D214): sound
         // 0x11, pang pair frame 604, remnants, createItem Bomb x5,
         // DS:0x7b03 cleared; Event4 then sinks the platform.
@@ -6381,7 +6406,7 @@ final class ArenaScene: SKScene {
         condenserHP -= dmg
         for n in condenserNodes { n.flash() }
         GameLog.log("EV4 condenser hit dmg=\(dmg) hp=\(condenserHP) stage=MAP000")
-        guard condenserHP <= 0 else { return }
+        guard condenserHP <= 0 else { Sfx.playSound(4); return }   // v4.262: HITS (setAttacked file 0x5D580)
         // Explosion (process state 2, file 0x5D214): sound 0x11, pang pair
         // frame 604, remnants + ItemSpeedGlove1 x2, DS:0x7ad8 cleared.
         Sfx.playSound(0x11)
@@ -7499,6 +7524,20 @@ final class ArenaScene: SKScene {
 
     /// v4.225: leave .dead — revive while lives remain, else game over.
     /// Called by ATTACK (skip) and by stepPlayer after the death wait.
+    /// v4.262: revive/respawn pose reset (user screenshot: after death
+    /// and revival the character stayed in a lying/tilted pose). Death
+    /// can interrupt an air attack, landing-End, hurt slide or run;
+    /// advanceDeath only reset pstate to .idle, so refreshPlayer kept
+    /// showing the frozen air-attack frame (airAttackMove >= 0 branch,
+    /// and stepAirAttack never clears it once jumpT/fallT are -1) or
+    /// the run/walk cycle. Reset every pose-driving counter so revival
+    /// lands in the normal stand cycle with control restored.
+    private func resetPoseForRevive() {
+        enterStand(); idleTick = 0; walkTick = 0; runT = 0
+        landingEndT = 0; airAttackMove = -1; airAttackT = 0
+        hitstopT = 0; queuedNext = false; comboConnected = false
+        hurtVX = 0; hurtTier = 1; lastReleaseDirX = 0
+    }
     private func advanceDeath() {
         guard playerDead else { return }
         // v4.239 TagTeam: active death with the partner alive is a
@@ -7513,13 +7552,13 @@ final class ArenaScene: SKScene {
                 if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             }
             fallT = -1; pitDeadT = -1; pz = 0; invuln = 0; heatPending = -108
-            pstate = .idle
+            pstate = .idle; resetPoseForRevive()   // v4.262
             GameLog.log("TAG forced (death) lives=\(lives) partner hp=\(otherHP)/\(otherMaxHP) stage=\(stage)")
             performSwap(forced: true)
             return
         }
         if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
-            lives -= 1; pHP = maxHP; otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; heatPending = -108; invuln = 60; pstate = .idle   // v4.239: life loss restores both characters (mod stage reset)
+            lives -= 1; pHP = maxHP; otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; heatPending = -108; invuln = 60; pstate = .idle; resetPoseForRevive()   // v4.239: life loss restores both characters (mod stage reset); v4.262 pose reset
             // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
             px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pitDeadT = -1; pz = 0
             dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
