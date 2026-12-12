@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.259 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.260 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -4773,9 +4773,12 @@ final class ArenaScene: SKScene {
             var c = ExtraCondenser(id: d.0, stage: d.1, x: d.2, y: d.3, drawX: d.4, drawY: d.5, base: d.6, set: d.7, item: d.8, count: d.9)
             let parts: [(Int, CGFloat, CGFloat)]
             if extraCondensersDone.contains(c.id) {
-                parts = c.set == "BACKST2"
-                    ? [(c.base, c.drawX - 4, c.drawY + 27), (c.base + 1, c.drawX + 33, c.drawY + 31)]
-                    : [(c.base, c.drawX - 5, c.drawY + 57), (c.base + 1, c.drawX + 32, c.drawY + 57)]
+                // v4.260: remnant offsets are the same for both sets
+                // (drawX-5, drawY+27)/(drawX+32, drawY+31) — template-matched
+                // against the broken shell baked into the stage PNGs.
+                // BACKST1 previously used drawY+57, drawing a second shell
+                // 30px below the baked one.
+                parts = [(c.base, c.drawX - 5, c.drawY + 27), (c.base + 1, c.drawX + 32, c.drawY + 31)]
             } else {
                 parts = [(c.base + 2, c.drawX, c.drawY), (c.base + 3, c.drawX + 21, c.drawY - 1), (c.base + 4, c.drawX + 42, c.drawY - 1)]
             }
@@ -5120,7 +5123,7 @@ final class ArenaScene: SKScene {
     private func buildPlatCondenser() {
         let parts: [(Int, CGFloat, CGFloat)] = platPhase == 0
             ? [(40, 1288, 1139), (41, 1309, 1138), (42, 1330, 1138)]
-            : [(38, 1284, 1166), (39, 1321, 1170)]
+            : [(38, 1283, 1166), (39, 1320, 1170)]   // v4.260: -1 x, template-matched to baked shell
         for (spr, x, y) in parts {
             let n = ActorNode(set: "BACKST2"); n.showSprite(spr)
             n.position = CGPoint(x: x, y: sceneY(y)); n.zPosition = 2001 - sceneY(1296)
@@ -6289,8 +6292,11 @@ final class ArenaScene: SKScene {
     // HP 50 (+0x30), drawn as BACKST1 sprites 53/54/55 at
     // (1416,1047)/(1437,1046)/(1458,1046) (slot 14 = BACKST1, loadStage0
     // file 0x12A2AB); on death it explodes (playSound 0x11, EffectPang
-    // pair frame 604), leaves Backobj remnants 51/52 at (1411,1104)/
-    // (1448,1104), drops createItem type 0x23 = ItemSpeedGlove1 x2
+    // pair frame 604), leaves Backobj remnants 51/52 (port draws them
+    // at (1411,1074)/(1448,1078), coincident with the broken shell
+    // baked into MAP000.png — v4.260; the earlier y1104 reading drew a
+    // second shell 30px below it), drops createItem type 0x23 =
+    // ItemSpeedGlove1 x2
     // (createItem file 0x5BCB0) and clears *flagPtr = DS:0x7ad8 (file
     // 0x5D47D). The port previously had neither event nor the condenser
     // (the _spawns.json ControlCondens/ExpCondenser rows are filtered out
@@ -6349,7 +6355,7 @@ final class ArenaScene: SKScene {
         condenserBubble?.removeFromParent(); condenserBubble = nil
         guard stage == "MAP000" else { return }
         let parts: [(Int, CGFloat, CGFloat)] = map000CondenserDone
-            ? [(51, 1411, 1104), (52, 1448, 1104)]
+            ? [(51, 1411, 1074), (52, 1448, 1078)]   // v4.260: was y1104, a second shell 30px below the baked one
             : [(53, 1416, 1047), (54, 1437, 1046), (55, 1458, 1046)]
         for (spr, x, y) in parts {
             let n = ActorNode(set: "BACKST1"); n.showSprite(spr)
