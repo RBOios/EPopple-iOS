@@ -38,7 +38,12 @@ struct ArenaStartRequest: Equatable {
 /// and mid-jump sprite frames above their Korean labels, like the Android
 /// reference; swapping or levelling up updates them via ArenaControlState.
 /// v4.208: the item button likewise shows the selected item's pickup
-/// sprite (ITEM17) above its name+count label, dimmed when the count is 0.
+/// sprite (ITEM17) above its name+count label.
+/// v4.230 (user request): count 0 / none held shows ONLY the plain white
+/// translucent circle — no sprite, label, or count (replaces the v4.208
+/// greyscale dim). Picking an item up makes the image appear; cycling to
+/// a 0-count item shows the empty circle. A running timed-item timer
+/// still shows image + seconds even at count 0 (v4.226).
 /// v4.209: the swap button shows the other character's idle sprite at
 /// their stored level/form (the select/portrait_*.png files it used before
 /// are purple decoration shapes, not portraits).
@@ -484,10 +489,11 @@ struct ArenaView: View {
     /// it, long-press cycles bomb -> mine -> rocket -> card -> power ->
     /// speed -> roller -> shoes (timed items only while count > 0,
     /// v4.226; while a timer runs the label shows seconds left instead of
-    /// the count). Count 0 with no timer dims
-    /// the sprite (greyscale + faded), label, and border so the button
-    /// reads as empty but stays recognisable (and cyclable); the white
-    /// 50% fill (v4.211) is the same either way. Selection/counts arrive via
+    /// the count). v4.230 (user request): count 0 with no timer shows
+    /// ONLY the plain white translucent circle (same fill/border as the
+    /// other buttons) — no sprite, name, or count; it stays tappable and
+    /// long-press cyclable, and picking an item up makes the image
+    /// appear. Selection/counts arrive via
     /// ArenaControlState, so pickup auto-select, cycling, using the last
     /// one, and character swap (shared selection) all refresh the image.
     private func itemButton(diameter: CGFloat) -> some View {
@@ -504,22 +510,22 @@ struct ArenaView: View {
             scene.itemPressed()
         } label: {
             VStack(spacing: 0) {
-                if let img = Library.frameImage(set: "ITEM17", frame: frames[sel]) {
-                    Image(uiImage: img)
-                        .resizable()
-                        .interpolation(.none)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: diameter * 0.72, height: diameter * 0.52)
-                        .saturation(empty ? 0 : 1)
-                        .opacity(empty ? 0.3 : 1)
+                if !empty {
+                    if let img = Library.frameImage(set: "ITEM17", frame: frames[sel]) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .interpolation(.none)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: diameter * 0.72, height: diameter * 0.52)
+                    }
+                    Text(timerSecs[sel] > 0 ? "\(names[sel]) \(timerSecs[sel])s" : "\(names[sel]) \(counts[sel])")
+                        .font(labelFont(diameter: diameter))
+                        .foregroundColor(.black.opacity(0.85))
                 }
-                Text(timerSecs[sel] > 0 ? "\(names[sel]) \(timerSecs[sel])s" : "\(names[sel]) \(counts[sel])")
-                    .font(labelFont(diameter: diameter))
-                    .foregroundColor(.black.opacity(empty ? 0.35 : 0.85))
             }
             .frame(width: diameter, height: diameter)
             .background(Circle().fill(Color.white.opacity(0.5)))
-            .overlay(Circle().stroke(Color.white.opacity(empty ? 0.35 : 0.7), lineWidth: 2))
+            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
             .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in

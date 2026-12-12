@@ -24,6 +24,9 @@ TARGETS = [
     "PWLSHOOT", "RAIN2", "RAIN3", "ROADANCE", "ROAHIT", "ROCKHIT",
     "SNOWMAN", "SNOWSTEP", "TELEEND", "TELEST", "THUNDER1", "THUNDER2",
     "TOUCHBOM", "WATERDRO", "WHIP",
+    # v4.230: intro/title/ending WAVs (da2[52]/[53] LOGO, TITLE1/2,
+    # SELECT1, B1BREAK da2[0], FIRE da2[104])
+    "LOGO1", "LOGO2", "TITLE1", "TITLE2", "SELECT1", "B1BREAK", "FIRE",
 ]
 
 def dec(meta):

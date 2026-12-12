@@ -46,8 +46,11 @@ struct IntroView: View {
         .contentShape(Rectangle())
         .onTapGesture { finish(skipped: true) }
         .onAppear {
-            GameLog.log("INTRO start (logo 10 + scene 36 frames, track 2)")
-            Bgm.play(2)
+            GameLog.log("INTRO start (logo 10 + scene 36 frames, LOGO1/2 + track 2)")
+            // v4.230: DOS playLogo plays the LOGO1/LOGO2 WAVs (da2[52]/[53],
+            // ~2.1 s / ~2.0 s) over the Byte.pop logo; CD track 2 starts
+            // only with the Scene.pop intro and does not loop.
+            Bgm.stop()
             if gamepadHandlerID == nil {
                 gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
                 buttonDown: { [self] button in
@@ -57,7 +60,7 @@ struct IntroView: View {
             }
         }
         .onDisappear {
-            Bgm.stop()
+            Bgm.stop(); Sfx.stopAll()
             GamepadManager.shared.clearHandlers(gamepadHandlerID)
             gamepadHandlerID = nil
         }
@@ -65,6 +68,9 @@ struct IntroView: View {
             for (i, step) in steps.enumerated() {
                 if Task.isCancelled { return }
                 index = i
+                if i == 0 { Sfx.play("LOGO1") }
+                if i == 5 { Sfx.play("LOGO2") }   // second half of the logo (~2.25 s in)
+                if i == TitleArt.logoFrames.count { Bgm.play(2, loop: false) }   // scene steps only
                 try? await Task.sleep(nanoseconds: UInt64(step.1 * 1_000_000_000))
             }
             if !Task.isCancelled { finish(skipped: false) }

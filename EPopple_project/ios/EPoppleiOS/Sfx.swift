@@ -13,23 +13,82 @@ enum Sfx {
     }() {
         didSet { UserDefaults.standard.set(volume, forKey: "soundVolume") }
     }
-    private static var cache: [String: AVAudioPlayer] = [:]
+    // v4.230: per-file player pool (4 voices) so a retrigger does not chop
+    // the previous instance (DOS SBPLAY mixes voices), plus dedicated loop
+    // players for rain/fan/fire loops and stopAll() for SBSTOP points
+    // (level-up start, stage load, game over).
+    private static var cache: [String: [AVAudioPlayer]] = [:]
+    private static var poolNext: [String: Int] = [:]
+    private static var loopCache: [String: AVAudioPlayer] = [:]
     private static var sessionReady = false
 
-    static func play(_ file: String) {
-        guard enabled else { return }
+    private static func session() {
         if !sessionReady {
             // .playback plays through the hardware silent switch (volume buttons control the level); mixWithOthers keeps music apps playing
             try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
             try? AVAudioSession.sharedInstance().setActive(true)
             sessionReady = true
         }
+    }
+
+    private static func makePlayer(_ name: String) -> AVAudioPlayer? {
+        guard let url = Library.audioURL(name), let p = try? AVAudioPlayer(contentsOf: url) else { return nil }
+        p.prepareToPlay()
+        return p
+    }
+
+    /// pan -1...1 (stereo position), volumeScale multiplies the OPTION volume.
+    static func play(_ file: String, pan: Float = 0, volumeScale: Float = 1) {
+        guard enabled else { return }
+        session()
         let name = file.hasSuffix(".flac") ? file : file + ".flac"
-        if let p = cache[name] {
-            p.volume = volume; p.currentTime = 0; p.play(); return
+        var pool = cache[name] ?? []
+        // Prefer an idle voice; grow the pool to 4 before stealing the oldest.
+        var player = pool.first(where: { !$0.isPlaying })
+        if player == nil, pool.count < 4 {
+            player = makePlayer(name)
+            if let player { pool.append(player); cache[name] = pool }
         }
-        guard let url = Library.audioURL(name), let p = try? AVAudioPlayer(contentsOf: url) else { return }
-        p.volume = volume; p.prepareToPlay(); cache[name] = p; p.play()
+        if player == nil, !pool.isEmpty {
+            let i = (poolNext[name] ?? 0) % pool.count
+            poolNext[name] = i + 1
+            player = pool[i]
+        }
+        guard let p = player else { return }
+        p.numberOfLoops = 0
+        p.pan = max(-1, min(1, pan))
+        p.volume = volume * max(0, min(1, volumeScale))
+        p.currentTime = 0; p.play()
+    }
+
+    /// Looping sample (rain 60/61, cooler fan 86, ending FIRE). Idempotent:
+    /// starting an already-playing loop only refreshes pan/volume.
+    static func startLoop(_ file: String, pan: Float = 0, volumeScale: Float = 1) {
+        guard enabled else { return }
+        session()
+        let name = file.hasSuffix(".flac") ? file : file + ".flac"
+        if loopCache[name] == nil { loopCache[name] = makePlayer(name) }
+        guard let p = loopCache[name] else { return }
+        p.numberOfLoops = -1
+        p.pan = max(-1, min(1, pan))
+        p.volume = volume * max(0, min(1, volumeScale))
+        if !p.isPlaying { p.currentTime = 0; p.play() }
+    }
+
+    static func stopLoop(_ file: String) {
+        let name = file.hasSuffix(".flac") ? file : file + ".flac"
+        loopCache[name]?.stop()
+    }
+
+    static func isLooping(_ file: String) -> Bool {
+        let name = file.hasSuffix(".flac") ? file : file + ".flac"
+        return loopCache[name]?.isPlaying == true
+    }
+
+    /// SBSTOP: silence every effect voice and loop at once.
+    static func stopAll() {
+        for pool in cache.values { for p in pool { p.stop() } }
+        for p in loopCache.values { p.stop() }
     }
 
     // MARK: - exe sound ids (v4.129, confirmed from Popple.exe)
@@ -68,7 +127,7 @@ enum Sfx {
         // 69: never loaded (see unloadedIds)
         70: "TOUCHBOM", 71: "GROWBOMB", 72: "WHIP",
         73: "PIANO1", 74: "PIANO2", 75: "PIANO_DO", 76: "KEYBOARD",
-        77: "B1FALL", 78: "B1FALL",
+        77: "B1FALL", 78: "B1BREAK",   // v4.230: slot 78 is B1BREAK (was B1FALL duplicate)
         // 79: never loaded (see unloadedIds)
         80: "MOTOR1", 81: "PROP", 82: "ROADANCE", 83: "ROAHIT",
         84: "PWBEEP", 85: "PWFAN1", 86: "PWFAN2", 87: "PWFAN3",
@@ -118,8 +177,18 @@ enum Sfx {
     /// (WARPST). Silent when the id has no file (out of range) or the file is
     /// not in the bundle (Library logs the miss). Prefer this over `play(file:)`
     /// for in-arena sounds so the mapping stays in one place.
-    static func playSound(_ id: Int, stage: String? = nil) {
+    static func playSound(_ id: Int, stage: String? = nil, pan: Float = 0, volumeScale: Float = 1) {
         guard let file = fileFor(id: id, stage: stage) else { return }
-        play(file)
+        play(file, pan: pan, volumeScale: volumeScale)
+    }
+
+    static func startLoopSound(_ id: Int, stage: String? = nil, pan: Float = 0, volumeScale: Float = 1) {
+        guard let file = fileFor(id: id, stage: stage) else { return }
+        startLoop(file, pan: pan, volumeScale: volumeScale)
+    }
+
+    static func stopLoopSound(_ id: Int, stage: String? = nil) {
+        guard let file = fileFor(id: id, stage: stage) else { return }
+        stopLoop(file)
     }
 }

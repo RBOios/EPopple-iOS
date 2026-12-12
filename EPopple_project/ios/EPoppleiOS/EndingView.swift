@@ -15,8 +15,8 @@ import SwiftUI
 /// - Tap to skip is allowed (DOS has no skip, but a ~60 s unskippable ending on
 ///   iOS is poor usability).
 /// - ENF5 is NOT shown (the exe never displays it on a fresh boot->ending path).
-/// - The two ending voice WAVs (frames 225/236+) are silent — their file names are
-///   unconfirmed (analysis #6).
+/// - v4.230: the FLI section is WAV-only (B1BREAK at frame 225, FIRE loop
+///   from frame >235); CD track 17 starts at the stills, loop:false.
 /// - After the ending the app returns to the title. DOS exits the program instead,
 ///   which iOS cannot reproduce.
 struct EndingView: View {
@@ -52,8 +52,8 @@ struct EndingView: View {
         .contentShape(Rectangle())
         .onTapGesture { finish(skipped: true) }
         .onAppear {
-            GameLog.log("ENDING start (da6 20 frames + 12 stills, track 17)")
-            Bgm.play(17)
+            GameLog.log("ENDING start (da6 20 frames WAV-only + 12 stills, track 17)")
+            Bgm.stop()   // v4.230: no music over the FLI section
             if gamepadHandlerID == nil {
                 gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
                 buttonDown: { [self] button in
@@ -63,7 +63,7 @@ struct EndingView: View {
             }
         }
         .onDisappear {
-            Bgm.stop()
+            Bgm.stop(); Sfx.stopAll()   // v4.230: FIRE loop must not outlive the ending
             GamepadManager.shared.clearHandlers(gamepadHandlerID)
             gamepadHandlerID = nil
         }
@@ -71,9 +71,15 @@ struct EndingView: View {
             for i in TitleArt.endingFrames.indices {
                 if Task.isCancelled { return }
                 fliIndex = i
+                // v4.230: DOS ending FLI audio — B1BREAK at frame 225,
+                // FIRE loop from frame >235 (first sample past it: 240).
+                if TitleArt.endingFrames[i] == 225 { Sfx.play("B1BREAK") }
+                if TitleArt.endingFrames[i] > 235 { Sfx.startLoop("FIRE") }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
             if Task.isCancelled { return }
+            Sfx.stopLoop("FIRE")
+            Bgm.play(17, loop: false)   // v4.230: track 17 at the stills only
             for i in TitleArt.endingStills.indices {
                 if Task.isCancelled { return }
                 stillIndex = i

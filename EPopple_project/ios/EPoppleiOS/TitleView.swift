@@ -111,6 +111,10 @@ struct TitleView: View {
         }
         .onAppear {
             GameLog.log("TITLE show")
+            // v4.230: DOS playTitle appearance sounds TITLE1 then TITLE2
+            // (da2[96]/[97], ~0.5 s each, sequential).
+            Sfx.play("TITLE1")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Sfx.play("TITLE2") }
             if gamepadHandlerID == nil {
                 gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
                     buttonDown: { [self] button in handleGamepadButton(button) },
@@ -148,7 +152,9 @@ struct TitleView: View {
         let items = panelItems
         guard !items.isEmpty else { return }
         let index = items.firstIndex(of: focusedItem) ?? 0
-        focusedItem = items[(index + delta + items.count) % items.count]
+        let next = items[(index + delta + items.count) % items.count]
+        if next != focusedItem { Sfx.play("SELECT1") }   // v4.230: focus move
+        focusedItem = next
     }
 
     private func handleGamepadDirection(_ direction: GamepadDirection) {
@@ -159,12 +165,14 @@ struct TitleView: View {
             case .down, .right: moveFocus(1)
             }
         case .select:
+            let before = focusedItem
             switch direction {
             case .left: focusedItem = focusedItem == "FAN" ? "CPU" : focusedItem
             case .right: focusedItem = focusedItem == "CPU" ? "FAN" : focusedItem
             case .down: focusedItem = "back"
             case .up: if focusedItem == "back" { focusedItem = "CPU" }
             }
+            if focusedItem != before { Sfx.play("SELECT1") }   // v4.230: focus move
         case .option:
             switch direction {
             case .up: moveFocus(-1)
@@ -181,6 +189,7 @@ struct TitleView: View {
     }
 
     private func adjustFocusedOption(by steps: Int) {
+        Sfx.play("SELECT3")   // v4.230: option change
         switch focusedItem {
         case "sound":
             soundVolume = min(1, max(0, soundVolume + Double(steps) / 64.0))
@@ -225,6 +234,9 @@ struct TitleView: View {
     }
 
     private func confirmFocused() {
+        // v4.230: SELECT2 confirm (character select included); the OPTION
+        // panel's adjust path plays SELECT3 instead (adjustFocusedOption).
+        if panel != .option || focusedItem == "back" { Sfx.play("SELECT2") }
         switch panel {
         case .menu:
             switch focusedItem {
@@ -323,6 +335,7 @@ struct TitleView: View {
         let focused = !item.isEmpty && focusedItem == item
         return Button {
             if !item.isEmpty { focusedItem = item }
+            Sfx.play("SELECT2")   // v4.230: menu confirm
             action()
         } label: {
             Text(label)
@@ -366,6 +379,7 @@ struct TitleView: View {
                              action: @escaping () -> Void) -> some View {
         Button {
             focusedItem = item
+            Sfx.play("SELECT2")   // v4.230: panel confirm
             action()
         } label: {
             Text(label)
@@ -394,7 +408,7 @@ struct TitleView: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(maxHeight: 380)
                 .background(Color.black)
-                .onTapGesture { focusedItem = "next"; advancePage(pages.count) }
+                .onTapGesture { focusedItem = "next"; Sfx.play("SELECT2"); advancePage(pages.count) }
             HStack(spacing: 24) {
                 smallButton("뒤로", item: "back") { goBack() }
                 if page > 0 {
@@ -461,7 +475,7 @@ struct TitleView: View {
                 .frame(width: 76, alignment: .leading)
             Text("작게").font(.caption2).foregroundColor(.gray)
             Slider(value: value, in: 0...1, step: 1.0 / 64.0)
-                .onChange(of: value.wrappedValue) { focusedItem = item; apply($0) }
+                .onChange(of: value.wrappedValue) { focusedItem = item; Sfx.play("SELECT3"); apply($0) }   // v4.230: option change
             Text("크게").font(.caption2).foregroundColor(.gray)
             // v4.218: current volume as a percent; fixed width + tabular
             // digits so the slider does not jump while dragging or when the
@@ -489,7 +503,7 @@ struct TitleView: View {
             Spacer()
             Toggle("", isOn: $hdEnabled)
                 .labelsHidden()
-                .onChange(of: hdEnabled) { focusedItem = "hd"; Library.hd = $0 }
+                .onChange(of: hdEnabled) { focusedItem = "hd"; Sfx.play("SELECT3"); Library.hd = $0 }   // v4.230: option change
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 8)
@@ -501,6 +515,7 @@ struct TitleView: View {
     private func characterCard(character: String, portrait: String) -> some View {
         Button {
             focusedItem = character
+            Sfx.play("SELECT2")   // v4.230: character select confirm
             GameLog.log("TITLE start char=\(character) stage=MAP000")
             onStart(character)
         } label: {
