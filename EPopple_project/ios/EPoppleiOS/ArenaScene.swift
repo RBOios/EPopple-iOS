@@ -1080,9 +1080,9 @@ final class ArenaScene: SKScene {
     private func layoutViewport() {
         // v4.222: bottom-left cluster, offset right of the virtual
         // joystick footprint so the stick never covers it: phone stick
-        // (16pt margin + 120pt) is ~93 scene units wide at 270-tall
-        // viewport, pad (24 + 150)pt ~76 units at 360-tall; origin at
-        // safe-left + 124 clears both with room to spare and stays put
+        // (28pt margin + 120pt, v4.236) is ~102 scene units wide at
+        // 270-tall viewport, pad (24 + 150)pt ~76 units at 360-tall;
+        // origin at safe-left + 124 clears both and stays put
         // when the pad auto-hides under a gamepad (v4.217). Cluster:
         // text row on top, icon + lives left, HP bar, heat bar below
         // (DOS order: energy y182 above heat y192 in top-down coords).
@@ -1094,12 +1094,21 @@ final class ArenaScene: SKScene {
         // v4.230 (U2/P3): sprite gem/level row inset by the safe area
         // plus a rounded-corner margin on both landscape orientations
         // (notch left or right); the timer suffix label sits under it.
-        let gemX = -size.width / 2 + safeInsetsScene.left + 10
-        let gemY = size.height / 2 - safeInsetsScene.top - 8
+        // v4.236: spacing from the actual ITEM17 sprite sizes (gem icon
+        // 16x12, digits 8x8 in 8px cells, L 8x12, V 12x12): the old 14px
+        // digit start overlapped the 16px icon and the 8px LV spacing
+        // overlapped the 12px V into the level digit (garbled glyphs in
+        // the user screenshot). Extra top/left margin clears the rounded
+        // corner even if the safe-area report lags a rotation.
+        let gemX = -size.width / 2 + safeInsetsScene.left + 14
+        let gemY = size.height / 2 - safeInsetsScene.top - 12
         hudGemIcon.position = CGPoint(x: gemX, y: gemY)
-        for (i, n) in hudGemDigits.enumerated() { n.position = CGPoint(x: gemX + 14 + CGFloat(i) * 8, y: gemY) }
-        for (i, n) in hudLvNodes.enumerated() { n.position = CGPoint(x: gemX + 14 + 7 * 8 + 6 + CGFloat(i) * 8, y: gemY) }
-        hud.position = CGPoint(x: gemX, y: gemY - 14)
+        for (i, n) in hudGemDigits.enumerated() { n.position = CGPoint(x: gemX + 18 + CGFloat(i) * 8, y: gemY) }
+        let lvX = gemX + 18 + 7 * 8 + 6
+        hudLvNodes[0].position = CGPoint(x: lvX, y: gemY)          // L (8 wide)
+        hudLvNodes[1].position = CGPoint(x: lvX + 8, y: gemY)      // V (12 wide)
+        hudLvNodes[2].position = CGPoint(x: lvX + 20, y: gemY)     // level digit
+        hud.position = CGPoint(x: gemX, y: gemY - 16)
         hudIcon.position = CGPoint(x: hudX + 10, y: hudY + 14)
         hudLives2.position = CGPoint(x: hudX + 22, y: hudY + 14)   // tens (DOS x20)
         hudLives1.position = CGPoint(x: hudX + 22, y: hudY + 14)   // ones; shifted right in update when tens shown
@@ -1304,30 +1313,56 @@ final class ArenaScene: SKScene {
         let my = Int(mapH - y)
         return [Int(x) - half, Int(x), Int(x) + half].filter { f.isReal(f.z($0, my)) }.count
     }
-    /// Player grounded move (flat mode): centre walkable AND at least one support
-    /// sample on real floor (DOS canFall point), so the player stops ~8px past a
-    /// cliff edge and must jump the gap. Exception: long bridgeGap crossings
-    /// (pit run > 72px horizontally / > 56px vertically, e.g. MAP004's 96px room
-    /// gaps) stay walkable — flat mode's substitute for the DOS elevator/SunkBlock
-    /// height routes, which a jump cannot cross (run jump ~136px horizontal but
-    /// only ~62px vertical). If knockback already pushed the player fully past
-    /// the edge (no support), any walkable step is allowed so they can walk back.
-    private func playerGroundGate(_ nx: CGFloat, _ ny: CGFloat, axisX: Bool) -> Bool {
-        if !walkable(nx, ny) { return false }
-        guard let f = floorMap else { return true }
-        if supportCount(nx, ny, half: 8) > 0 { return true }
-        if supportCount(px, py, half: 8) == 0 { return true }   // already past the edge: escape
-        let run = f.pitRun(Int(nx), Int(mapH - ny), dx: axisX ? 1 : 0, dy: axisX ? 0 : 1, limit: 160)
-        return run > (axisX ? 72 : 56)
+    /// v4.236: the one intentional flat-mode bridge crossing. MAP004 is
+    /// the only stage configured with bridgeGap 100 (its start room is
+    /// ringed by a 96px pit the DOS height/elevator routes cross); a pit
+    /// cell there that bridgeGap counts walkable (real floor both sides
+    /// within 100px) stays walkable/landable. Every other pit is a real
+    /// abyss: the old generic "long pit run" exception (run > 72 H /
+    /// > 56 V) matched almost every pit in the game, because pit areas
+    /// extend hundreds of px vertically (MAP000 start gap: run H 48 but
+    /// run V 112), so playerOverPit never fired and a deliberate jump
+    /// into the chasm teleported back to take-off instead of falling
+    /// (user report, v4.235).
+    private func longBridgeCrossing(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        guard let f = floorMap, f.bridgeGap > 48 else { return false }
+        let mx = Int(x), my = Int(mapH - y)
+        return f.z(mx, my) == 1 && f.walkable(mx, my)
     }
-    /// Jump landing (flat mode): supported, or over a long bridgeGap crossing
-    /// on either axis (see playerGroundGate); otherwise back to take-off.
-    private func playerLandingOK() -> Bool {
-        if !walkable(px, py) { return false }
+    /// Player grounded move (flat mode), DOS canGo + canFall: pit cells
+    /// (value 1) are passable, wall markers (0/999/1999/3333/9999) block.
+    /// A step keeping a support sample on real floor always passes (the
+    /// centre may overhang the edge by ~8px, exactly the DOS sample
+    /// geometry). A step that loses all support over a pit passes only
+    /// for idle ground movement (allowPitEntry) — walking/running off a
+    /// cliff — and the caller starts the pit fall the same tick, so the
+    /// gap can never be walked across. Attack lunge / landing-End slide
+    /// pass allowPitEntry false and stop at the edge. Long bridgeGap
+    /// crossings (MAP004) stay walkable. v4.224 instead required the
+    /// centre cell walkable, which put an invisible wall at the edge:
+    /// the MAP000 gap centre is not bridgeable at bridgeGap 48
+    /// (floor-to-floor 49px, sampled distances sum to 52), so walking
+    /// toward the abyss stopped dead and never fell (user report).
+    private func playerGroundGate(_ nx: CGFloat, _ ny: CGFloat, axisX: Bool, allowPitEntry: Bool = false) -> Bool {
         guard let f = floorMap else { return true }
+        let cz = f.z(Int(nx), Int(mapH - ny))
+        if !f.isReal(cz) && cz != 1 { return false }   // wall/empty marker blocks
+        if supportCount(nx, ny, half: 8) > 0 { return true }
+        if longBridgeCrossing(nx, ny) { return true }
+        guard allowPitEntry, stage != "MAP003EV", stage != "MAPSPCL" else { return false }
+        let my = Int(mapH - ny)
+        return [Int(nx) - 8, Int(nx), Int(nx) + 8].contains { f.z($0, my) == 1 }
+    }
+    /// Jump landing (flat mode): any support sample on real floor lands
+    /// (DOS canStandGround), even with the centre over the pit near the
+    /// edge; a long bridgeGap crossing (MAP004) also lands. Otherwise
+    /// the caller falls (playerOverPit) or returns to take-off (wall
+    /// markers / glass puzzle). v4.224 required the centre walkable, so
+    /// an edge landing with support teleported back to take-off.
+    private func playerLandingOK() -> Bool {
+        guard floorMap != nil else { return true }
         if supportCount(px, py, half: 8) > 0 { return true }
-        return f.pitRun(Int(px), Int(mapH - py), dx: 1, dy: 0, limit: 160) > 72
-            || f.pitRun(Int(px), Int(mapH - py), dx: 0, dy: 1, limit: 160) > 56
+        return longBridgeCrossing(px, py)
     }
     // v4.232: pit falling in flat mode. DOS A_Fall (CPU file 0x8FB20 / FAN
     // 0x99BD0) drops z by the ActCPUFALLZ table (DS 0x44b8: -1,-2,-3,...)
@@ -1347,17 +1382,18 @@ final class ArenaScene: SKScene {
     // (user video, MAP000 start gap).
     /// True when the player is over a real pit with no support: centre or a
     /// support sample on a pit cell (value 1), no sample on real floor, and
-    /// not a long bridgeGap crossing (those stay walkable/landable flat-mode
-    /// substitutes, e.g. MAP004). MAP003EV (glass puzzle) and MAPSPCL keep
-    /// the old return-to-take-off landing.
+    /// not the MAP004 long bridgeGap crossing. MAP003EV (glass puzzle) and
+    /// MAPSPCL keep the old return-to-take-off landing. v4.236: the old
+    /// pit-run length condition (H <= 72 AND V <= 56) excluded nearly
+    /// every real pit — pit areas run hundreds of px vertically — so the
+    /// fall never started on a jump landing (teleport to take-off =
+    /// the bouncing-in-the-chasm symptom) or a knockback.
     private func playerOverPit() -> Bool {
         guard inStage, stage != "MAP003EV", stage != "MAPSPCL", let f = floorMap else { return false }
         if supportCount(px, py, half: 8) > 0 { return false }
+        if longBridgeCrossing(px, py) { return false }
         let my = Int(mapH - py)
-        let samples = [Int(px) - 8, Int(px), Int(px) + 8].map { f.z($0, my) }
-        guard samples.contains(1) else { return false }
-        return f.pitRun(Int(px), my, dx: 1, dy: 0, limit: 160) <= 72
-            && f.pitRun(Int(px), my, dx: 0, dy: 1, limit: 160) <= 56
+        return [Int(px) - 8, Int(px), Int(px) + 8].contains { f.z($0, my) == 1 }
     }
     private func startPitFall() {
         fallT = 0; airAttackMove = -1; enterStand(); lastReleaseDirX = 0
@@ -2908,8 +2944,11 @@ final class ArenaScene: SKScene {
             return nil
         }
         if !playerDead, jumpT < 0, fallT < 0, dropT < 0, let (vx, vy) = belt(px, py) {
-            if walkable(px + vx, py) { px += vx }
-            if walkable(px, py + vy) { py += vy }
+            // v4.236: a belt may carry the player off a pit edge; the
+            // idle over-pit check starts the fall next tick (belt attr
+            // reads 0 over the pit, so it cannot carry across).
+            if playerGroundGate(px + vx, py, axisX: true, allowPitEntry: true) { px += vx }
+            if playerGroundGate(px, py + vy, axisX: false, allowPitEntry: true) { py += vy }
         }
         for i in enemies.indices where (enemies[i].kind == "Chip1" || enemies[i].kind == "Chip2") && !enemies[i].dead && enemies[i].fallT < 0 {
             if let (vx, vy) = belt(enemies[i].x, enemies[i].y) {
@@ -8625,6 +8664,14 @@ final class ArenaScene: SKScene {
         // processHeatGauge: one unit per tick from the pending delta into the gauge, clamped 0..108
         if heatPending > 0 { heat = min(108, heat + 1); heatPending -= 1 } else if heatPending < 0 { heat -= 1; heatPending += 1; if heat < 0 { heat = 0; heatPending = 0 } }
         if pitDeadT >= 0 { stepDeadFall(); return }   // v4.232: A_DeadFall wait, input ignored
+        // v4.236: invariant — grounded with no support over a pit always
+        // falls, whatever state carried the player there (conveyor,
+        // knockback, slip, attack lunge, item/thunder timers). Scripted
+        // movement (locked/dialog/bossWalk auto-walk) is exempt; its
+        // targets are authored on floor.
+        if fallT < 0, jumpT < 0, !locked, !dialogActive, !bossWalk, playerOverPit() {
+            if case .dead = pstate {} else { pstate = .idle; startPitFall(); return }
+        }
         switch pstate {
         case .tired(let dur, let t):                              // A_Tired: 22-frame loop for 0x13a ticks, then back to stand
             pstate = t >= dur ? .idle : .tired(dur, t + 1)
@@ -8643,9 +8690,14 @@ final class ArenaScene: SKScene {
             // knockdown+StandUp 74), invulnerability = hurt duration.
             // v4.234: a hit during a pit fall must not slide the player back
             // over static floor below the z tolerance (stepPitFall wall).
-            if hurtVX != 0 { let nx = px + hurtVX; if !inStage || (walkable(nx, py) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
+            // v4.236: the slide may enter a pit (gate allowPitEntry) and
+            // then the fall takes over; a fall already running keeps
+            // stepping instead of freezing for the hurt duration.
+            if hurtVX != 0 { let nx = px + hurtVX; if !inStage || (playerGroundGate(nx, py, axisX: true, allowPitEntry: true) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
             pstate = t + 1 >= hurtDur ? .idle : .hurt(t + 1)
             if case .idle = pstate { enterStand() }
+            if fallT >= 0 { stepPitFall() }
+            else if jumpT < 0, !locked, !dialogActive, playerOverPit() { pstate = .idle; startPitFall() }
         case .powering(let charge):
             // v4.227 Powering: charge caps at 256; heat +1 per 16 ticks
             // past charge 119. Release is handled in attackReleased.
@@ -8672,8 +8724,12 @@ final class ArenaScene: SKScene {
             let dir: CGFloat = player.facingLeft ? -1 : 1
             let vx = max(0, 3 - CGFloat(t) / 40)
             let nx = px + dir * vx
-            if !inStage || (walkable(nx, py) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }   // v4.234: same pit-fall wall as hurt slide
+            if !inStage || (playerGroundGate(nx, py, axisX: true, allowPitEntry: true) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }   // v4.234: same pit-fall wall as hurt slide; v4.236: slide may enter a pit
             pstate = t >= 158 ? .idle : .slip(t + 1)
+            // v4.236: slipping into/over a pit falls (a running fall keeps
+            // stepping instead of freezing for the 159-tick slip).
+            if fallT >= 0 { stepPitFall() }
+            else if jumpT < 0, !locked, !dialogActive, playerOverPit() { pstate = .idle; startPitFall() }
         case .item(let k, let t):
             guard let a = Self.useAnim[character]?[k] else { pstate = .idle; break }
             // v4.226: SpeedGlove shortcut — the rocket punch animation
@@ -8776,8 +8832,12 @@ final class ArenaScene: SKScene {
                 if vx != 0 || vy != 0 {
                     let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
                     if inStage {
-                        if playerGroundGate(nx, py, axisX: true) { px = nx }   // v4.224: grounded support gate
-                        if playerGroundGate(px, ny, axisX: false) { py = ny }
+                        if playerGroundGate(nx, py, axisX: true, allowPitEntry: true) { px = nx }   // v4.236: walk/run off a cliff edge
+                        if playerGroundGate(px, ny, axisX: false, allowPitEntry: true) { py = ny }
+                        // v4.236: losing all support over a pit starts the
+                        // fall this same tick (DOS canFall), so the gap
+                        // cannot be walked across one step per tick.
+                        if !locked, !dialogActive, playerOverPit() { startPitFall(); break }
                     } else {
                         px = nx
                         py = max(floorMin, min(floorMax, ny))
@@ -11877,7 +11937,7 @@ final class ArenaScene: SKScene {
         }
         let airborne = jumpT >= 0 || fallT >= 0
         if heights, inStage, let f = floorMap { if jumpT >= 0 || fallT >= 0 { jumpT = -1; fallT = -1; let h = f.z(Int(px), Int(mapH - py)); if f.isReal(h) { zAbs = CGFloat(h) } else { px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ }; pz = 0 } }
-        else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !playerLandingOK() { px = lastGood.x; py = lastGood.y } }
+        else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !playerLandingOK(), !playerOverPit() { px = lastGood.x; py = lastGood.y } }   // v4.236: hit over a pit falls (idle check starts it), no teleport rescue
         if godTimer > 0 { return }
         landingEndT = 0; enterStand(); lastReleaseDirX = 0
         airAttackMove = -1; catchEnemyId = -1; queuedNext = false
@@ -11972,17 +12032,19 @@ final class ArenaScene: SKScene {
             // 124+counter%23; FAN walk 30+counter%44, up 75+counter%44,
             // run 120+counter%32 (A_Run frame exprs, player_states.json).
             // WalkFast/RunFast reuse the same bases. Stand: CPU
-            // counter%61, FAN (counter/3)%29; after 900 idle ticks the
-            // bored pose — A_Stand's constant frame 61 (CPU) / 29 (FAN),
-            // the frame right after the idle cycle. Pure-vertical-down
-            // has no separate DOS base in the audit, so it uses Walk.
+            // counter%61, FAN (counter/3)%29, cycling indefinitely.
+            // v4.236: v4.226 switched to a guessed "bored pose" frame
+            // 61 (CPU) / 29 (FAN) after 900 idle ticks, but those are
+            // the EMPTY separator frames after the idle cycle (0 parts
+            // in every CPU/FAN level set, verified in the packs), so
+            // the player vanished after 15 s idle at 60 ticks/s
+            // (user screenshot). Pure-vertical-down has no separate
+            // DOS base in the audit, so it uses Walk.
             if moveState == .run {
                 player.show(character == "FAN" ? 120 + max(0, runT - 1) % 32 : 124 + max(0, runT - 1) % 23)
             } else if walkTick > 0 {
                 let base = walkUp ? (character == "FAN" ? 75 : 93) : c.walkBase
                 player.show(base + max(0, walkTick - 1) % max(1, c.walkMod))
-            } else if idleTick >= 900 {
-                player.show(character == "FAN" ? 29 : 61)
             } else {
                 player.show(character == "FAN" ? (idleTick / 3) % 29 : idleTick % 61)
             }

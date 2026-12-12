@@ -98,18 +98,19 @@ struct EPoppleLayout {
     var buttonWidthCoeff: CGFloat
     var buttonHeightCoeff: CGFloat
     var margin: CGFloat              // horizontal control margin, added to the safe-area inset
+    var joystickMargin: CGFloat      // v4.236: joystick-only leading margin (phone stick moved inward at user request; diamond keeps `margin`)
     var bottomMargin: CGFloat        // added to the bottom safe-area inset (home indicator)
 
     static let phone = EPoppleLayout(
         maxViewportWidth: 640, maxViewportHeight: 360, portraitLetterbox: true,
         joystickCap: 120, joystickFloor: 84, joystickWidthCoeff: 0.27,
         buttonCap: 58.5, buttonFloor: 39, buttonWidthCoeff: 0.1275, buttonHeightCoeff: 0.15,
-        margin: 16, bottomMargin: 16)
+        margin: 16, joystickMargin: 28, bottomMargin: 16)
     static let pad = EPoppleLayout(
         maxViewportWidth: 640, maxViewportHeight: 480, portraitLetterbox: false,
         joystickCap: 150, joystickFloor: 110, joystickWidthCoeff: 0.20,
         buttonCap: 72, buttonFloor: 52, buttonWidthCoeff: 0.09, buttonHeightCoeff: 0.11,
-        margin: 24, bottomMargin: 24)
+        margin: 24, joystickMargin: 24, bottomMargin: 24)
     static var current: EPoppleLayout {
         UIDevice.current.userInterfaceIdiom == .pad ? .pad : .phone
     }
@@ -403,7 +404,7 @@ struct ArenaView: View {
             let stick: CGFloat = min(layout.joystickCap, max(layout.joystickFloor, w * layout.joystickWidthCoeff))
             let btn: CGFloat = min(layout.buttonCap, max(layout.buttonFloor, min(w * layout.buttonWidthCoeff, h * layout.buttonHeightCoeff)))
             let pitch = btn * 0.75
-            let stickCentre = CGPoint(x: geo.safeAreaInsets.leading + layout.margin + stick / 2,
+            let stickCentre = CGPoint(x: geo.safeAreaInsets.leading + layout.joystickMargin + stick / 2,
                                       y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - stick / 2)
             let clusterCentre = CGPoint(x: w - geo.safeAreaInsets.trailing - layout.margin - btn * 1.25,
                                         y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - btn * 1.25)
