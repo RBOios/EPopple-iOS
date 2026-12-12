@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.255 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.256 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -6361,7 +6361,14 @@ final class ArenaScene: SKScene {
     /// E1_MOTOR(1445,1098) pose 3 (ControlEvent4 state 1, file 0xB5E28).
     private func spawnE1Motor() {
         guard e1MotorNode == nil else { return }
-        let n = ActorNode(set: "MOTORX"); addChild(n); e1MotorNode = n
+        // v4.256: E1_MOTOR frames 760..967 live in HQE1X, not MOTORX.
+        // The port used MOTORX (the enemy Motor set, same frame count
+        // range), whose 869..884 idle is a dizzy gear orbiting the head
+        // with an empty frame 876 — the rescued helicopter looked
+        // broken apart (rotor detached, body tilting, blinking out).
+        // HQE1X 760..967 is the assembled helicopter, rotor spinning
+        // on top, no empty frames (verified by rendering both sets).
+        let n = ActorNode(set: "HQE1X"); addChild(n); e1MotorNode = n
         e1MotorState = 3; e1MotorT = 0; e1MotorX = 1445; e1MotorY = 1098; e1MotorLift = 0
         n.facingLeft = true   // ctor +0x14 = 1 (file 0xC8DC1)
         stepE1Motor()
