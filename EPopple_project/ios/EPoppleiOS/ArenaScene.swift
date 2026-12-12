@@ -224,6 +224,7 @@ struct ArenaControlState: Equatable {
     var character = "CPU"
     var level = "1"   // v4.207: attack/jump button sprites use the current form's set
     var otherLevel = "1"   // v4.209: swap button sprite uses the inactive character's stored form
+    var partnerDown = false   // v4.240: inactive character down -> manual tag blocked, swap button dimmed/off
     var bombs = 0, mines = 0, rockets = 0, cards = 0
     // v4.226: timed consumables (inventory count + active timer seconds)
     var powerGloves = 0, speedGloves = 0, rollers = 0, jumpShoes = 0
@@ -293,7 +294,7 @@ final class ArenaScene: SKScene {
     var onControlState: ((ArenaControlState) -> Void)?
     private var lastControlState: ArenaControlState?
     func publishControlState(force: Bool = false) {
-        let st = ArenaControlState(character: character, level: level, otherLevel: otherLevel, bombs: bombs, mines: mines, rockets: rockets, cards: cards, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, powerGloveTimerSec: (powerGloveTimer + 59) / 60, speedGloveTimerSec: (speedGloveTimer + 59) / 60, rollerTimerSec: (rollerTimer + 59) / 60, rocketTimerSec: (rocketTimer + 59) / 60, jumpShoesTimerSec: (jumpShoesTimer + 59) / 60, selectedItem: selectedItem)
+        let st = ArenaControlState(character: character, level: level, otherLevel: otherLevel, partnerDown: partnerDown, bombs: bombs, mines: mines, rockets: rockets, cards: cards, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, powerGloveTimerSec: (powerGloveTimer + 59) / 60, speedGloveTimerSec: (speedGloveTimer + 59) / 60, rollerTimerSec: (rollerTimer + 59) / 60, rocketTimerSec: (rocketTimer + 59) / 60, jumpShoesTimerSec: (jumpShoesTimer + 59) / 60, selectedItem: selectedItem)
         if force || st != lastControlState { lastControlState = st; onControlState?(st) }
     }
     /// Stage name ("MAP001"...) whose spawn list weights the enemy mix; "" = all kinds equally.

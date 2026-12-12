@@ -593,6 +593,11 @@ struct ArenaView: View {
     /// internal layout; white 50% fill with a dark label.
     private func swapButton(diameter: CGFloat) -> some View {
         let other = controls.state.character == "FAN" ? "CPU" : "FAN"
+        // v4.240 (user request): partner down -> manual tag is blocked
+        // (ArenaScene.swapPressed guard), so the button reads as
+        // switched off: dark fill, greyscaled faint sprite, dim label.
+        // Reviving the partner restores the normal white 50% look.
+        let down = controls.state.partnerDown
         return VStack(spacing: 0) {
                 if let img = formImage(character: other, level: controls.state.otherLevel,
                                        frame: other == "FAN" ? 30 : 62) {
@@ -601,16 +606,18 @@ struct ArenaView: View {
                         .interpolation(.none)
                         .aspectRatio(contentMode: .fit)
                         .frame(width: diameter * 0.66, height: diameter * 0.55)
-                        .opacity(0.95)
+                        .saturation(down ? 0 : 1)
+                        .opacity(down ? 0.35 : 0.95)
                 }
                 Text("교대")
                     .font(labelFont(diameter: diameter))
-                    .foregroundColor(.black.opacity(0.85))
+                    .foregroundColor(down ? .white.opacity(0.45) : .black.opacity(0.85))
             }
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(Color.white.opacity(touch.litButtons[0] ? 0.75 : 0.5)))
-            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
-            .accessibilityLabel("캐릭터 교대")
+            .background(Circle().fill(down ? Color.black.opacity(0.45)
+                                           : Color.white.opacity(touch.litButtons[0] ? 0.75 : 0.5)))
+            .overlay(Circle().stroke(Color.white.opacity(down ? 0.25 : 0.7), lineWidth: 2))
+            .accessibilityLabel(down ? "캐릭터 교대 불가, 파트너 다운" : "캐릭터 교대")
     }
 
     /// Item button: selected item's pickup sprite (ITEM17 frames, the same
