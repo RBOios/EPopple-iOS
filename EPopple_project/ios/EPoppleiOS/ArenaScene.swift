@@ -716,6 +716,8 @@ final class ArenaScene: SKScene {
     private var jumpPeakZ: CGFloat = 0   // v4.273: highest pz this jump (terrace landing guard)
     private var jumpFromH = 0   // v4.277: floor height at jump take-off (terrace return exemption)
     private var fallFromH = 300   // v4.278: floor height the pit fall started from (descent landing on lower floor)
+    private var fallSlideVX: CGFloat = 0   // v4.279: decaying run-jump momentum carried into a pit fall (was fixed 4 px/tick forever via jumpKind)
+    private var fallWasRunJump = false     // v4.279: fall landing after a run jump gets the landing-End stiffness
     private var jumpHigh = false   // v4.226: JumpShoes A_JumpHigh table (peak 83) instead of A_Jump (peak 48)
     private var runT = 0           // v4.226: ticks in the Run/RunFast state (exe state counter; >= 17 = long run jump)
     private var jumpDirX: CGFloat = 1
@@ -1055,7 +1057,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.278 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.279 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1781,6 +1783,14 @@ final class ArenaScene: SKScene {
     }
     private func startPitFall() {
         fallT = 0; airAttackMove = -1; enterStand(); lastReleaseDirX = 0
+        // v4.279: capture run-jump momentum as a decaying slide and
+        // clear jumpKind. airVelocity gave jumpKind priority over the
+        // fall branch, so a run jump ending over a pit kept its fixed
+        // 4 px/tick velocity for the whole fall (and jumpKind survived
+        // the fall landing, ready to re-slide on the next fall).
+        fallSlideVX = jumpKind != 0 ? jumpDirX * jumpVX() : 0
+        fallWasRunJump = jumpKind != 0
+        jumpKind = 0
         // v4.278: remember the height fallen from (highest real support
         // sample, else the jump take-off height) so a descent from the
         // 364 terrace can land on the 300 floor below instead of being
@@ -1852,13 +1862,20 @@ final class ArenaScene: SKScene {
         if crossH != nil, zNow < CGFloat(crossH!) { pz = CGFloat(crossH! - fallFromH); zNow = CGFloat(crossH!) }   // sink no deeper than the floor being crossed to
         if (airOK(nx, py) || crossH != nil), !terraceWallBlocks(nx, py), steerOK(nx, py) { px = nx }   // v4.273/v4.278
         if (airOK(px, ny) || crossH != nil), !terraceWallBlocks(px, ny), steerOK(px, ny) { py = ny }
+        fallSlideVX *= 0.7; if abs(fallSlideVX) < 0.1 { fallSlideVX = 0 }   // v4.279: friction
         stepAirAttack()
         // Land when z reaches a real sample (within the fall step's
         // overshoot), or a moving platform catches the player.
         let landed = overrideSupport(px, py)
             || supportHeights(px, py).contains { CGFloat($0) <= zNow + 6 && CGFloat($0) >= zNow - 40 }
         if landed {
-            fallT = -1; pz = 0; airAttackMove = -1; enterStand(); snapFootClearAfterLanding()
+            fallT = -1; pz = 0; airAttackMove = -1; snapFootClearAfterLanding()
+            // v4.279: a run jump that fell short and edge-grabbed still
+            // ends with the DOS landing-End stiffness (input ignored,
+            // 1 px/tick slide 4 ticks), not a free slide; other falls
+            // stand. Cutscene triggers wait for landingEndT == 0.
+            if fallWasRunJump { startLandingEnd() } else { enterStand() }
+            fallSlideVX = 0; fallWasRunJump = false
             GameLog.log("FALL land player pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
             return
         }
@@ -4785,6 +4802,13 @@ final class ArenaScene: SKScene {
     /// exactly like player Walk so refreshPlayer picks walk/up frames.
     @discardableResult
     private func autoWalk(to tx: CGFloat, _ ty: CGFloat) -> Bool {
+        // v4.279: a cutscene auto-walk must never inherit the run-jump
+        // landing End — stepPlayer (which decrements landingEndT) is
+        // frozen out by the cutscene, so the landing pose stayed frozen
+        // while autoWalk slid the player to the dialog spot (user:
+        // run-jump across the MAP000 gap, frozen jump pose sliding to
+        // the HQ dialog). Triggers also wait for landingEndT == 0.
+        landingEndT = 0; jumpKind = 0; fallSlideVX = 0; fallWasRunJump = false
         let dx = tx - px, dy = ty - py
         if abs(dx) <= 1, abs(dy) <= walkVY {
             px = tx; py = ty; enterStand(); idleTick = 0; lastReleaseDirX = 0
@@ -4814,7 +4838,7 @@ final class ArenaScene: SKScene {
         switch arenaPhase {
         case 0:
             let my = sceneY(py)
-            guard !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 500, px < 740, my > 750, my < 990 else { return false }
+            guard !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0, px > 500, px < 740, my > 750, my < 990 else { return false }   // v4.279
             arenaPhase = 1; arenaT = 0; applyOverrides()   // unseal the SW cells (999 -> 803)
             GameLog.log("ARENA trigger pos=(\(Int(px)),\(Int(my))) stage=MAP002")
             return true
@@ -5791,8 +5815,8 @@ final class ArenaScene: SKScene {
         switch kidPhase {
         case 0:
             let my = sceneY(py)
-            if !playerDead, !dialogActive, jumpT < 0, fallT < 0,
-               px > 1430, px < 1661, my > 1284, my < 1372 {
+            if !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0,
+               px > 1430, px < 1661, my > 1284, my < 1372 {   // v4.279
                 if Library.frameSet("TALK2X") == nil {
                     GameLog.log("KID dialog skipped (TALK2X missing) stage=MAP002")
                     finishKidDialog()
@@ -6058,7 +6082,7 @@ final class ArenaScene: SKScene {
         switch oldPhase {
         case 0:
             let my = sceneY(py)
-            if map001OldStage == 1, !playerDead, !dialogActive, jumpT < 0, fallT < 0,
+            if map001OldStage == 1, !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0,   // v4.279
                px > 782, px < 1000, my > 940, my < 1058 {
                 if Library.frameSet("TALK1X") == nil {
                     GameLog.log("OLDMAN dialog skipped (TALK1X missing) stage=MAP001")
@@ -6277,7 +6301,7 @@ final class ArenaScene: SKScene {
                 // State 1 trigger (file 0xEE47D): grounded, z > 1000, inside the rect.
                 // floorH stands in for the player z (the rect floor reads 1002+).
                 let my = sceneY(py)
-                guard !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 513, px < 730, my > 904, my < 1016, floorH(px, py) > 1000 else { return false }
+                guard !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0, px > 513, px < 730, my > 904, my < 1016, floorH(px, py) > 1000 else { return false }   // v4.279
                 if Library.frameSet("TALK4MX") == nil {
                     // No dialog set in the packs: skip straight to the statue fight
                     // rather than soft-locking the stage progression.
@@ -7038,7 +7062,7 @@ final class ArenaScene: SKScene {
             case 2:
                 stepE1Motor()
                 let my = sceneY(py)
-                if !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 1310, px < 1600, my > 1115, my < 1200, islandClear {
+                if !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0, px > 1310, px < 1600, my > 1115, my < 1200, islandClear {   // v4.279
                     if Library.frameSet("TALK1X") == nil {
                         // No dialog set in the packs: skip to the fly-off
                         // rather than soft-locking the event flag.
@@ -7129,7 +7153,7 @@ final class ArenaScene: SKScene {
                     ev3Phase = 6
                 } else {
                     let my = sceneY(py)
-                    if !playerDead, !dialogActive, jumpT < 0, fallT < 0, px > 2905, px < 3150, my > 920, my < 1000 {
+                    if !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0, px > 2905, px < 3150, my > 920, my < 1000 {   // v4.279
                         if Library.frameSet("TALK1X") == nil {
                             GameLog.log("EV3 dialog skipped (TALK1X missing) stage=MAP000")
                             map000Ev3Stage = 1; autoSave(); ev3Phase = 6
@@ -9471,7 +9495,7 @@ final class ArenaScene: SKScene {
         switch hqEventStep {
         case 1:
             // Trigger rect (file 0xB3806): grounded player inside x 2607..3200, y 1090..1200 (map coords).
-            guard stage == "MAP000", !playerDead, !dialogActive, jumpT < 0, fallT < 0, pz == 0,
+            guard stage == "MAP000", !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0, pz == 0,   // v4.279: not mid landing-End
                   px > 2607, px < 3200, py > sceneY(1200), py < sceneY(1090) else { return false }
             if Library.frameSet("TALK1X") == nil {
                 // No dialog set in the packs: keep the v4.145 behaviour (plain flee, no cutscene).
@@ -10231,7 +10255,10 @@ final class ArenaScene: SKScene {
         if jumpKind != 0 { return (jumpDirX * jumpVX(), 0) }
         if fallT >= 0 {
             if moveQX != 0 { player.facingLeft = moveQX < 0 }
-            return (CGFloat(moveQX) * 1.0, CGFloat(moveQY) * walkVY)
+            // v4.279: decaying run-jump momentum first, then DOS
+            // walk-speed steering (A_Fall).
+            let vx = abs(fallSlideVX) > 1 ? fallSlideVX : CGFloat(moveQX) * 1.0
+            return (vx, CGFloat(moveQY) * walkVY)
         }
         if jumpT <= 2 { return (0, 0) }   // jumpT was already incremented: ticks 1-2 unsteered
         if moveQX != 0 { player.facingLeft = moveQX < 0 }
@@ -10255,7 +10282,7 @@ final class ArenaScene: SKScene {
         if landingEndT == 0 { enterStand() }
     }
     private func startLandingEnd() {
-        landingEndT = 16; landingSlideDir = jumpDirX; enterStand(); lastReleaseDirX = 0
+        landingEndT = 16; landingSlideDir = jumpDirX; enterStand(); lastReleaseDirX = 0; jumpKind = 0   // v4.279
         heatPending += 2   // v4.227: run-jump landing heat
         airAttackMove = -1
     }
