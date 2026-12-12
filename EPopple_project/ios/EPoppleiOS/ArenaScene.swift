@@ -1052,7 +1052,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.273 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.274 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1606,17 +1606,34 @@ final class ArenaScene: SKScene {
     /// clears the 64 step; normal jump peak 48 does not). Centre
     /// cell only, so walking parallel along the front wall and
     /// stepping back down stay free.
+    /// v4.274: two entries remained (user video, terrace east edge).
+    /// (1) The pedestal exception tested only map y >= 1092, so the
+    /// 300 ground EAST of the terrace (x >= 2896, y1096..) also
+    /// counted as the south strip and jumping/walking west entered
+    /// the pedestal footprint. The south strip is now also bounded
+    /// to the pedestal x range. (2) A centre cell over the pit/wall
+    /// markers east/north of the terrace is not real floor, so the
+    /// cur <= 308 guard returned "no block" and air-steering from
+    /// over the chasm entered terrace cells, sticking on the wall
+    /// face. Non-real current cells now count as the 300 low ground
+    /// (visual-z carried from a terrace take-off still exempts a
+    /// descending return). Offline sweep of every 1px approach
+    /// (x2550..3200, y1000..1200, pz 0/24/48): illegitimate entries
+    /// 1111 (3px-step sweep) -> 0; pedestal south step, JumpShoes,
+    /// descending and parallel movement unaffected.
     private func terraceWallBlocks(_ nx: CGFloat, _ ny: CGFloat) -> Bool {
         guard stage == "MAP000", px > 2550 || nx > 2550, let f = floorMap else { return false }
         let cand = f.z(Int(nx), Int(mapH - ny))
         guard f.isReal(cand), cand >= 360 else { return false }
         let cur = f.z(Int(px), Int(mapH - py))
-        guard f.isReal(cur), cur <= 308 else { return false }
-        if onHQPedestal(nx, ny), onHQPedestal(px, py) || (mapH - py) >= 1092 { return false }
+        if f.isReal(cur), cur > 308, cand - cur <= 58 { return false }   // already high / authored ramp step
+        if onHQPedestal(nx, ny), onHQPedestal(px, py) || ((mapH - py) >= 1092 && px >= 2656 && px < 2896) { return false }
         // Effective height over the low ground: jump z plus any
         // visual-z still carried from taking off on the terrace.
-        let eff = pz + max(0, playerVisualZ - CGFloat(max(0, cur - 300)))
-        if jumpT >= 0, eff >= CGFloat(cand - cur - 6) { return false }
+        // Over pit/wall cells the base is the 300 ground (v4.274).
+        let base = f.isReal(cur) ? cur : 300
+        let eff = pz + max(0, playerVisualZ - CGFloat(max(0, base - 300)))
+        if jumpT >= 0, eff >= CGFloat(cand - base - 6) { return false }
         return true
     }
     private func playerGroundGate(_ nx: CGFloat, _ ny: CGFloat, axisX: Bool, allowPitEntry: Bool = false) -> Bool {
