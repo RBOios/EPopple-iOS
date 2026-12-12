@@ -1017,7 +1017,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.244 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.245 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -8902,12 +8902,16 @@ final class ArenaScene: SKScene {
         if hpDisplay < 0 { hpDisplay = CGFloat(pHP) }
         if hpDisplay > CGFloat(pHP) { hpDisplay = max(CGFloat(pHP), hpDisplay - 1) }
         else if hpDisplay < CGFloat(pHP) { hpDisplay = min(CGFloat(pHP), hpDisplay + 1) }
-        hpBarFill.xScale = max(0, min(108, hpDisplay)) / 108
-        hpShine.xScale = hpBarFill.xScale
-        hpSeg2.xScale = max(0, min(108, hpDisplay - 108)) / 108
-        hpSeg2.isHidden = hpDisplay <= 108
-        hpSeg3.xScale = max(0, min(108, hpDisplay - 216)) / 108
-        hpSeg3.isHidden = hpDisplay <= 216
+        // v4.245: fill is a fraction of the active character's max HP,
+        // like the inactive gauge (v4.239). The old raw hpDisplay/108
+        // drew Lv1 full HP (56) as 56/108 = half a bar at stage start
+        // (user screenshot), contradicting loadMaxHP's documented
+        // pHP/maxHP scaling. Drain still steps 1 HP/tick in hpDisplay.
+        let hpFrac = maxHP > 0 ? max(0, min(1, hpDisplay / CGFloat(maxHP))) : 0
+        hpBarFill.xScale = hpFrac
+        hpShine.xScale = hpFrac
+        hpSeg2.isHidden = true   // v4.245: single fractional bar; DOS 108px segment rows retired
+        hpSeg3.isHidden = true
         let heatFrac = max(0, min(1, CGFloat(heat) / 108))
         heatBarFill.xScale = heatFrac; heatShine.xScale = heatFrac
         if lives != hudLivesShown {
