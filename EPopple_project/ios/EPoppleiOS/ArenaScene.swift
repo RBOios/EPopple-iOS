@@ -1361,20 +1361,46 @@ final class ArenaScene: SKScene {
     }
     private func startPitFall() {
         fallT = 0; airAttackMove = -1; enterStand(); lastReleaseDirX = 0
+        bufferedJumpUntil = .distantPast   // v4.234: no buffered jump out of a pit fall
         GameLog.log("FALL start player pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
     }
+    /// v4.234: support from a moving-platform override (Elevator/SunkBlock
+    /// box) at a sample point. A platform that moves under a falling player
+    /// may still catch them; static floor may not (see stepPitFall).
+    private func overrideSupport(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        guard let f = floorMap, !f.overrides.isEmpty else { return false }
+        let my = Int(mapH - y)
+        return [Int(x) - 8, Int(x), Int(x) + 8].contains { sx in
+            f.overrides.contains { sx >= $0.x0 && sx < $0.x1 && my >= $0.y0 && my < $0.y1 }
+        }
+    }
     /// Flat-mode A_Fall: accelerating drop (pz goes negative), walk-speed
-    /// steering, land the tick a support sample reaches real floor
-    /// (canStandGround snap), DeadFall once below the screen.
+    /// steering, land the tick a support sample reaches real floor while
+    /// still within the DOS z tolerance, DeadFall once below the screen.
+    /// v4.234: the z condition was missing. DOS movement (canGoLTRT file
+    /// 0x3DC90 / canGoUPDN 0x3DB90) refuses a step whose floor sample is
+    /// above z+6, so once the player has fallen more than 6 below floor
+    /// level they cannot steer back over the platform — the edge is a
+    /// wall, and canStandGround (0x3DDD0) never gets a sample to snap to.
+    /// The port steered with airOK (pit and floor cells both passable at
+    /// any depth) and landed on any support sample at any pz, so from the
+    /// MAP000 gap centre (pit x1280..1327) steering 1px/tick reached the
+    /// edge sample in 17 ticks at pz=-153 and "landed" 153px below the
+    /// platform, then walked/jumped back out (user video, v4.233). The
+    /// DeadFall depth (~195px below the view centre) was never reached.
+    /// Now: below pz=-6 a step that would put a support sample on static
+    /// floor is refused and landing requires pz >= -6, leaving only the
+    /// DOS edge-grab window (fall ticks 1-3, pz -1/-3/-6, ~3px of steer)
+    /// plus the jump-landing support check that runs before the fall.
     private func stepPitFall() {
         fallT += 1
         pz -= CGFloat(min(fallT, 35))
         let (vx, vy) = airVelocity()   // fall branch: walk-speed steering
         let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
-        if airOK(nx, py) { px = nx }
-        if airOK(px, ny) { py = ny }
+        if airOK(nx, py), pz >= -6 || supportCount(nx, py, half: 8) == 0 || overrideSupport(nx, py) { px = nx }
+        if airOK(px, ny), pz >= -6 || supportCount(px, ny, half: 8) == 0 || overrideSupport(px, ny) { py = ny }
         stepAirAttack()
-        if supportCount(px, py, half: 8) > 0 {
+        if supportCount(px, py, half: 8) > 0, pz >= -6 || overrideSupport(px, py) {
             fallT = -1; pz = 0; airAttackMove = -1; enterStand()
             GameLog.log("FALL land player pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
             return
@@ -6880,10 +6906,11 @@ final class ArenaScene: SKScene {
     func jumpPressed(buffered: Bool = false) {
         if !buffered { jumpHeld = true }   // v4.227 hold state (thunder chord)
         if dialogActive || bossWalk || locked { return }
-        if landingEndT > 0 || jumpT >= 0 || fallT >= 0 {   // v4.233: buffer for the landing tick
+        if landingEndT > 0 || jumpT >= 0 {   // v4.233: buffer for the landing tick; v4.234: never during a pit fall (fallT) — no jump out of the chasm
             if !buffered { bufferedJumpUntil = Date().addingTimeInterval(0.15) }
             return
         }
+        if fallT >= 0 { return }   // v4.234: A_Fall has no jump input
         // Both buttons together = thunder attack.
         if attackHeld || tickNow - lastAttackTick <= 12, tryThunder() { lastJumpTick = tickNow; return }   // v4.233: scaled x2
         lastJumpTick = tickNow
@@ -6993,7 +7020,10 @@ final class ArenaScene: SKScene {
         player.flash()
         Sfx.playSound(62)   // BANANA
         if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=slip"); return }
-        jumpT = -1; fallT = -1; pz = 0; landingEndT = 0; enterStand(); lastReleaseDirX = 0
+        // v4.234: a Banana touch during a pit fall must not cancel the fall
+        // (it cleared fallT/pz, rescuing the player mid-chasm); the slip
+        // slide is walled like stepPitFall and the fall resumes after.
+        jumpT = -1; if fallT < 0 { pz = 0 }; landingEndT = 0; enterStand(); lastReleaseDirX = 0
         pstate = .slip(0)
         GameLog.log("SLIP start pos=(\\(Int(px)),\\(Int(py)))")
     }
@@ -8611,7 +8641,9 @@ final class ArenaScene: SKScene {
             // v4.227 frame-record knockback slide always (hurtVX set in
             // hurtPlayer); duration by tier (light 10, medium 20,
             // knockdown+StandUp 74), invulnerability = hurt duration.
-            if hurtVX != 0 { let nx = px + hurtVX; if !inStage || walkable(nx, py) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
+            // v4.234: a hit during a pit fall must not slide the player back
+            // over static floor below the z tolerance (stepPitFall wall).
+            if hurtVX != 0 { let nx = px + hurtVX; if !inStage || (walkable(nx, py) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
             pstate = t + 1 >= hurtDur ? .idle : .hurt(t + 1)
             if case .idle = pstate { enterStand() }
         case .powering(let charge):
@@ -8640,7 +8672,7 @@ final class ArenaScene: SKScene {
             let dir: CGFloat = player.facingLeft ? -1 : 1
             let vx = max(0, 3 - CGFloat(t) / 40)
             let nx = px + dir * vx
-            if !inStage || walkable(nx, py) { px = nx }
+            if !inStage || (walkable(nx, py) && !(fallT >= 0 && pz < -6 && supportCount(nx, py, half: 8) > 0 && !overrideSupport(nx, py))) { px = nx }   // v4.234: same pit-fall wall as hurt slide
             pstate = t >= 158 ? .idle : .slip(t + 1)
         case .item(let k, let t):
             guard let a = Self.useAnim[character]?[k] else { pstate = .idle; break }
