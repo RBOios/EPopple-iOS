@@ -97,6 +97,7 @@ struct EPoppleLayout {
     var buttonFloor: CGFloat
     var buttonWidthCoeff: CGFloat
     var buttonHeightCoeff: CGFloat
+    var buttonPitchCoeff: CGFloat    // v4.253: cluster centre -> button centre, in diameters
     var margin: CGFloat              // horizontal control margin, added to the safe-area inset
     var joystickMargin: CGFloat      // v4.236: joystick-only leading margin (phone stick moved inward at user request; diamond keeps `margin`)
     var bottomMargin: CGFloat        // added to the bottom safe-area inset (home indicator)
@@ -104,12 +105,12 @@ struct EPoppleLayout {
     static let phone = EPoppleLayout(
         maxViewportWidth: 640, maxViewportHeight: 360, portraitLetterbox: true,
         joystickCap: 120, joystickFloor: 84, joystickWidthCoeff: 0.27,
-        buttonCap: 58.5, buttonFloor: 39, buttonWidthCoeff: 0.1275, buttonHeightCoeff: 0.15,
+        buttonCap: 52, buttonFloor: 36, buttonWidthCoeff: 0.1133, buttonHeightCoeff: 0.1333, buttonPitchCoeff: 1.06,
         margin: 16, joystickMargin: 28, bottomMargin: 16)
     static let pad = EPoppleLayout(
         maxViewportWidth: 640, maxViewportHeight: 480, portraitLetterbox: false,
         joystickCap: 150, joystickFloor: 110, joystickWidthCoeff: 0.20,
-        buttonCap: 72, buttonFloor: 52, buttonWidthCoeff: 0.09, buttonHeightCoeff: 0.11,
+        buttonCap: 64, buttonFloor: 46, buttonWidthCoeff: 0.08, buttonHeightCoeff: 0.0978, buttonPitchCoeff: 1.06,
         margin: 24, joystickMargin: 24, bottomMargin: 24)
     static var current: EPoppleLayout {
         UIDevice.current.userInterfaceIdiom == .pad ? .pad : .phone
@@ -524,11 +525,19 @@ struct ArenaView: View {
             let h = geo.size.height
             let stick: CGFloat = min(layout.joystickCap, max(layout.joystickFloor, w * layout.joystickWidthCoeff))
             let btn: CGFloat = min(layout.buttonCap, max(layout.buttonFloor, min(w * layout.buttonWidthCoeff, h * layout.buttonHeightCoeff)))
-            let pitch = btn * 0.75
+            // v4.253 (user request, emulator-pad reference): buttons are
+            // smaller and clearly separated. pitch (cluster centre ->
+            // button centre) is 1.06 diameters, so adjacent centres are
+            // ~1.5 diameters apart and the edge gap is ~0.5 diameters
+            // (phone: 52pt buttons, ~78pt adjacent pitch, ~26pt gap).
+            let pitch = btn * layout.buttonPitchCoeff
+            let clusterHalf = pitch + btn / 2   // cluster edge -> centre
             let stickCentre = CGPoint(x: geo.safeAreaInsets.leading + layout.joystickMargin + stick / 2,
                                       y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - stick / 2)
-            let clusterCentre = CGPoint(x: w - geo.safeAreaInsets.trailing - layout.margin - btn * 1.25,
-                                        y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - btn * 1.25)
+            // Right/bottom button edges sit exactly `margin` inside the
+            // safe area (as before); the wider diamond grows left/up.
+            let clusterCentre = CGPoint(x: w - geo.safeAreaInsets.trailing - layout.margin - clusterHalf,
+                                        y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - clusterHalf)
             // Order: 0 swap (top), 1 item (left), 2 attack (right), 3 jump (bottom)
             let centres = [CGPoint(x: clusterCentre.x, y: clusterCentre.y - pitch),
                            CGPoint(x: clusterCentre.x - pitch, y: clusterCentre.y),
@@ -711,7 +720,7 @@ struct ArenaView: View {
 /// VirtualPad.swift PadTouchController/PadTouchView, user-supplied
 /// source). One UIKit multitouch layer receives every finger and binds
 /// it to the nearest control:
-/// - capture radius wider than the drawn circles (buttons: 0.78x the
+/// - capture radius wider than the drawn circles (buttons: 0.65x the
 ///   neighbour-centre spacing, joystick: 1.6x its radius — RBOFF's
 ///   buttonCapture/dpadCapture), so gaps and circle edges still press;
 /// - sliding a finger between buttons switches the press;
@@ -732,7 +741,13 @@ struct ArenaPadLayout {
     var buttonSpacing: CGFloat = 0   // neighbour centre distance
 
     static let joystickCapture: CGFloat = 1.6   // RBOFF dpadCapture
-    static let buttonCapture: CGFloat = 0.78    // RBOFF buttonCapture
+    // v4.253: was RBOFF's 0.78; at the wider 1.5-diameter spacing that
+    // reach (1.17 diameters) would eat warp-marker taps well outside
+    // the cluster. 0.65 gives reach ~0.97 diameters: the gap midpoint
+    // between adjacent buttons (0.75 diameters from each centre) is
+    // still covered, so sliding attack<->jump never drops, and the
+    // nearest-centre assignment resolves overlaps.
+    static let buttonCapture: CGFloat = 0.65
 
     var joystickReach: CGFloat { joystickSize / 2 * Self.joystickCapture }
     var buttonReach: CGFloat { buttonSpacing * Self.buttonCapture }
