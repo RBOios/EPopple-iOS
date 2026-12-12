@@ -996,6 +996,13 @@ final class ArenaScene: SKScene {
     private var speakerDialogDone: Set<String> = []
     private var speakerPasswdRepeat = false
     private var speakerEyeNodes: [ActorNode] = []
+    // v4.285: Speaker face animation state (ControlSpeaker_ST7 process file 0x134AE0):
+    // per-panel blink counter +0x3B, face tick for the mouth blink (+0x10), and the
+    // non-locking eye-close run (state 5) after a dialog ends.
+    private var speakerBlinkT = [0, 0, 0]
+    private var speakerFaceTick = 0
+    private var speakerClosePanel = ""
+    private var speakerCloseT = -1
     // v4.178: password keypad / power switches / Piano_WAY bridge (persisted progress).
     private var speakerPasswordSolved = false   // exe DS:0x7bd5 == 0
     private var speakerPowerOn = false          // exe DS:0x7bc9 == 0
@@ -1004,7 +1011,7 @@ final class ArenaScene: SKScene {
     private var keypadState = 0                 // exe ControlKeyScreen +0x1d: 0 input, 1 fail wait, 2 solved
     private var keypadT = 0
     private var keypadPressed: Set<Int> = []    // button indices currently stood on (edge trigger)
-    private var keypadNodes: [ActorNode] = []   // cam-child display (panel + symbols + status)
+    private var keypadNodes: [ActorNode] = []   // v4.285: world display (panel + blink + symbols + status), exe show coords
     private var powerSwitches: [Bool] = [false, false, false]
     private var powerSwitchNodes: [ActorNode] = []
     private var bridgeKeysShown = 0
@@ -1069,7 +1076,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.284 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.285 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1289,8 +1296,7 @@ final class ArenaScene: SKScene {
         spclOverlay?.size = size
         entryFadeNode?.size = size   // v4.230 (P4)
         updateQuakeBand()
-        positionKeypadDisplay()
-        if dialogActive { positionDialogBubble() }
+        if dialogActive { positionDialogBubble() }   // v4.285: keypad display is world-anchored, no layout pass
         for (i, n) in readyNodes.enumerated() { n.position = dosScreenPoint(i == 0 ? 130 : 162, 80) }   // v4.221: READY fixed-screen anchor
         if let n = hqDlgNode, !n.isHidden { positionHQBubble() }   // v4.273
     }
@@ -3426,7 +3432,8 @@ final class ArenaScene: SKScene {
         n.dim(dim)
     }
     // MARK: level-up animation (A_LevelUpStart of Level1 0x4b150: timer +0x43; Letter+Gem effects at tick 20, EnemyDie bursts every 6 ticks
-    // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). Sprites are placeholders.
+    // after tick 35 in a 48-tick rotation, class swap when the second counter +0x12e reaches 0x9a = 154). v4.285: bursts are the real
+    // EffectEnemyDie (ctor 0x31f40, ITEM17 sprites 427+counter) at the exe ellipse offsets, not the DieEffectSmall child stand-in.
     private var levelUpT = 0
     /// exe DS:0x7bb1 (1-byte BSS flag): 0 until the special room finishes (ControlSpecialRoomEvent state 16), then 1.
     /// Level-up destination, original code (H1, user decision 2026-12-10: follow the DOS original, not the Android version):
@@ -3486,7 +3493,7 @@ final class ArenaScene: SKScene {
     /// (ITEM17 sprites 543..546, table DS:0x2af6), so the earlier "stand-in" guess is confirmed as the real child
     /// effect. Offsets are DOS px, applied raw. The big burst has no pre-exported clip (Data/_effects.json lives in
     /// the full game1.pack), so it is drawn straight from the ITEM17 sprites, which are already in game2.pack.
-    private func playMotorDieEffect(at p: CGPoint) {
+    private func playMotorDieEffect(at p: CGPoint, tickScale: Double = 1) {   // v4.285: tickScale 2 = level-up half-rate presentation
         let dx = [0, -9, -5, -4, -11, -11, -11, -11, -11, -11]
         let dy = [0, -9, -5, -5, -9, -5, -5, -5, -8, -11]
         let node = SKSpriteNode()
@@ -3500,12 +3507,12 @@ final class ArenaScene: SKScene {
                 }
                 node.position = CGPoint(x: p.x + CGFloat(dx[c]), y: p.y + CGFloat(dy[c]))
             })
-            acts.append(.wait(forDuration: 1.0 / 60.0))
+            acts.append(.wait(forDuration: tickScale / 60.0))
         }
         acts.append(.removeFromParent())
         node.run(.sequence(acts))
-        node.run(.sequence([.wait(forDuration: 7.0 / 60.0), .run { [weak self] in _ = self?.playFX("DieEffectSmall", at: CGPoint(x: p.x - 12, y: p.y - 2)) }]))
-        node.run(.sequence([.wait(forDuration: 9.0 / 60.0), .run { [weak self] in _ = self?.playFX("DieEffectSmall", at: CGPoint(x: p.x + 12, y: p.y - 2)) }]))
+        node.run(.sequence([.wait(forDuration: 7.0 * tickScale / 60.0), .run { [weak self] in _ = self?.playFX("DieEffectSmall", at: CGPoint(x: p.x - 12, y: p.y - 2)) }]))
+        node.run(.sequence([.wait(forDuration: 9.0 * tickScale / 60.0), .run { [weak self] in _ = self?.playFX("DieEffectSmall", at: CGPoint(x: p.x + 12, y: p.y - 2)) }]))
     }
     /// A_LevelUpStart: SBSTOP (stops sound effects) then cdPlay(8) for CPU / cdPlay(9) for FAN (once); the stage track is restarted afterwards (0x4b7b2, track DS:0x6bb2).
     private var levelUpMusicResumeT = -1   // v4.230 (A8): ticks until stage BGM resumes
@@ -3536,13 +3543,14 @@ final class ArenaScene: SKScene {
             lvBannerTarget = min(size.width / 2 - 90, max(-size.width / 2 + 10, (px - camBase.x) - 0x2e))
         }
         if t > 35, t % 6 == 0 {
-            let a = CGFloat((t % 48) / 6) * .pi / 4
-            let p = CGPoint(x: px + cos(a) * 18, y: py + 20 + sin(a) * 18)
-            if !playFX("DieEffectSmall", at: p) {      // EffectEnemyDie stand-in (the real clip of that class is not identified)
-                let ring = SKShapeNode(circleOfRadius: 4); ring.strokeColor = .orange; ring.fillColor = .yellow; ring.lineWidth = 1
-                ring.position = p; ring.zPosition = 4900; addChild(ring)
-                ring.run(.sequence([.group([.scale(to: 3, duration: 0.3), .fadeOut(withDuration: 0.3)]), .removeFromParent()]))
-            }
+            // v4.285: exe burst positions by r = t % 48 (A_LevelUpStart file 0x4B2D0..0x4B564):
+            // dx = [-30,0,30,60,30,0,-30,-60], height offset = [6,8,6,-4,-20,-24,-20,-4] for
+            // r = 0,6,12,18,24,30,36,42 — an ellipse (60 x 16) centred 8 px below the ctor
+            // height base, swept clockwise from upper-left. Scene centre py+20 as before.
+            let dx: [CGFloat] = [-30, 0, 30, 60, 30, 0, -30, -60]
+            let dh: [CGFloat] = [6, 8, 6, -4, -20, -24, -20, -4]
+            let k = (t % 48) / 6
+            playMotorDieEffect(at: CGPoint(x: px + dx[k], y: py + 28 + dh[k]), tickScale: 2)
             // no sound here: the exe's A_LevelUpStart plays no WAV (SBSTOP at the start, SBPLAY at the end; the EffectEnemyDie burst is silent)
         }
         if t >= 154 {
@@ -4302,16 +4310,35 @@ final class ArenaScene: SKScene {
         default:              // MAP007_PASSWD2 reminder
             camOverride = nil
         }
+        speakerClosePanel = speakerPanel; speakerCloseT = 0   // v4.285: state 5 eye-close (visual only; control already restored)
         speakerPanel = ""
     }
 
     /// ControlSpeaker_ST7::show (file 0x135270): BACKST7 plate frame 31 + eye frame
-    /// (type bases 13/19/25, closed = base+3) drawn twice at type offsets, mouth frame 35
-    /// blinking while talking. Eye blink uses a simple alternation (Motion_Eye table
-    /// DS:0x5ccc not reproduced). Only the three Speaker panels are drawn; the seven
-    /// decorative standalone eye controls in createObjects7 are not.
+    /// (type bases 13/19/25) drawn twice at type offsets, mouth frame 35 while the
+    /// talking flag +0x57 is set. v4.285: the eye frame follows the exe Motion_Eye
+    /// tables (DS:0x5C68/0x5CCC/0x5CF4, int32 in obj2) instead of the old 20-tick
+    /// alternation, which also froze during dialogs because speakerTick did not
+    /// advance there (the face looked static while talking):
+    /// - state 2 eye-open (pan phase): frame = base + Motion_Eye_Open[t/3],
+    ///   t = 0..73 (process file 0x10E673; table 3,4,5,4,4,3,2,3,4,5,5,4,3,2,3,4,5,5,4,3,2,1,0)
+    /// - state 3 talking / state 4 waiting: blink Motion_Eye[t/3] for t < 30
+    ///   (1,2,3,4,5,4,3,2,1,0), then base; random restart 1/120 per tick
+    ///   (files 0x10E6B2 / 0x10E708). Mouth only in state 3, visible when
+    ///   (counter/5) % 2 == 1 (show file 0x10ED11).
+    /// - state 5 eye-close: frame = base + Motion_Eye_Close[t/3], t = 0..28
+    ///   (1,2,3,4,5,5,4,3,3,3; file 0x10E755), then idle.
+    /// - state 7 idle: same blink as state 4, random restart 1/100 (file 0x10E94E).
+    /// - state 1/6/8 closed: frame = base + 3 (not used by the port flow; the
+    ///   state-6 random extra sprite 32/33 is not reproduced).
+    /// Only the three Speaker panels are drawn; the seven decorative standalone
+    /// eye controls in createObjects7 are not.
+    private static let motionEyeOpen = [3, 4, 5, 4, 4, 3, 2, 3, 4, 5, 5, 4, 3, 2, 3, 4, 5, 5, 4, 3, 2, 1, 0]
+    private static let motionEye = [1, 2, 3, 4, 5, 4, 3, 2, 1, 0]
+    private static let motionEyeClose = [1, 2, 3, 4, 5, 5, 4, 3, 3, 3]
     private func updateSpeakerEyes() {
         guard stage == "MAP007" else { return }
+        speakerFaceTick += 1
         if speakerEyeNodes.isEmpty {
             for panel in Self.speakerPanels {
                 let plate2: (CGFloat, CGFloat) = panel.type == 1 ? (60, 9) : panel.type == 2 ? (59, 17) : (60, 3)
@@ -4325,14 +4352,35 @@ final class ArenaScene: SKScene {
                 }
             }
         }
+        if speakerCloseT >= 0 {
+            speakerCloseT += 1
+            if speakerCloseT > 28 { speakerCloseT = -1; speakerClosePanel = "" }
+        }
         for (i, panel) in Self.speakerPanels.enumerated() {
             let base = [13, 19, 25][panel.type - 1]
             let active = speakerPanel == panel.name && (speakerPhase != 0 || dialogActive)
-            let eye = active && (speakerTick / 20) % 2 == 0 ? base : base + 3
+            let talking = active && dialogActive
+            var offset: Int
+            if active && speakerPhase == 1 {
+                offset = Self.motionEyeOpen[min(speakerT / 3, Self.motionEyeOpen.count - 1)]
+                speakerBlinkT[i] = 0
+            } else if !active && speakerClosePanel == panel.name && speakerCloseT >= 0 {
+                offset = Self.motionEyeClose[min(speakerCloseT / 3, Self.motionEyeClose.count - 1)]
+                speakerBlinkT[i] = 0
+            } else {
+                // states 3/4/7 blink: Motion_Eye for 30 ticks, then open, random restart
+                let t = speakerBlinkT[i]
+                offset = t < 30 ? Self.motionEye[t / 3] : 0
+                if t >= 30 && Int.random(in: 0..<(active ? 120 : 100), using: &rng) == 0 {
+                    speakerBlinkT[i] = 0
+                } else {
+                    speakerBlinkT[i] = t + 1
+                }
+            }
             let nodes = Array(speakerEyeNodes[(i * 5)..<(i * 5 + 5)])
-            nodes[0].show(31); nodes[1].show(eye); nodes[2].show(31); nodes[3].show(eye)
+            nodes[0].show(31); nodes[1].show(base + offset); nodes[2].show(31); nodes[3].show(base + offset)
             nodes[4].show(35)
-            nodes[4].isHidden = !(active && (speakerTick / 5) % 2 == 1)
+            nodes[4].isHidden = !(talking && (speakerFaceTick / 5) % 2 == 1)
         }
     }
 
@@ -4361,8 +4409,7 @@ final class ArenaScene: SKScene {
 
     private func stepKeypad() {
         let my = sceneY(py)
-        let near = px > 1180 && px < 1480 && my > 660 && my < 860
-        updateKeypadDisplay(near: near)
+        updateKeypadDisplay()   // v4.285: always drawn at the exe world position
         if keypadState == 1 {
             keypadT += 1
             if keypadT > 200 { keypadState = 0; keypadEntry = []; keypadT = 0 }
@@ -4396,40 +4443,43 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// Display overlay while near the keypad (exe show draws the panel in the world at
-    /// (1269,225), far above the buttons; the port pins it to the camera so the entry is
-    /// readable while stepping on the buttons — deviation, documented in ARENA.md).
-    private func updateKeypadDisplay(near: Bool) {
+    /// v4.285: password display at the exe world position (ControlKeyScreen::show
+    /// file 0x10E220; the port previously pinned it to the camera top-left).
+    /// Panel frame 12 at (1269,225), blink frame 36 at (1273,170) when
+    /// (counter/8) % 2 == 1, frame 37 at (1273,184), entered symbols frame
+    /// 43+value at (1327+6i,184), cursor frame 56 at (1327+6*count,184) when
+    /// (counter/4) % 2 == 1, fail frames 38/39 and success frames 40/41 at
+    /// (1273,200)/(1273,212) when (counter/16) % 2 == 1. Drawn always in
+    /// MAP007 like the exe object (the panel sits on the wall above the floor
+    /// buttons; video shows it there). Node order: panel, blink, frame37,
+    /// 10 symbol/cursor slots, status upper, status lower.
+    private func updateKeypadDisplay() {
         if keypadNodes.isEmpty {
-            for _ in 0..<12 {
-                let n = ActorNode(set: "BACKST7"); n.zPosition = 7100; n.isHidden = true
-                cam.addChild(n); keypadNodes.append(n)
+            let spots: [(CGFloat, CGFloat)] = [(1269, 225), (1273, 170), (1273, 184)]
+                + (0..<10).map { (1327 + CGFloat($0 * 6), 184) }
+                + [(1273, 200), (1273, 212)]
+            for (x, y) in spots {
+                let n = ActorNode(set: "BACKST7")
+                n.position = CGPoint(x: x, y: sceneY(y))
+                n.zPosition = 2000 - sceneY(225)
+                addChild(n); keypadNodes.append(n)
             }
         }
-        for n in keypadNodes { n.isHidden = !near }
-        guard near else { return }
-        positionKeypadDisplay()
+        for n in keypadNodes { n.isHidden = false }
         keypadNodes[0].show(12)
+        keypadNodes[1].show(36)
+        keypadNodes[1].isHidden = (speakerTick / 8) % 2 == 0
+        keypadNodes[2].show(37)
         for i in 0..<10 {
-            let n = keypadNodes[1 + i]
+            let n = keypadNodes[3 + i]
             if i < keypadEntry.count { n.show(43 + keypadEntry[i]) }
             else if i == keypadEntry.count && keypadState == 0 && (speakerTick / 4) % 2 == 1 { n.show(56) }
             else { n.isHidden = true }
         }
-        let status = keypadNodes[11]
-        if keypadState == 1 && (speakerTick / 16) % 2 == 1 { status.show(38) }
-        else if keypadState == 2 && (speakerTick / 16) % 2 == 1 { status.show(40) }
-        else { status.isHidden = true }
-    }
-
-    /// v4.214: keypad panel anchored to the viewport's top-left (was fixed
-    /// cam coords tuned for 480x270: panel 50 from the left, 40 below the top).
-    private func positionKeypadDisplay() {
-        guard keypadNodes.count == 12 else { return }
-        let left = -size.width / 2 + safeInsetsScene.left, top = size.height / 2 - safeInsetsScene.top   // clear of the notch side
-        keypadNodes[0].position = CGPoint(x: left + 50, y: top - 40)
-        for i in 0..<10 { keypadNodes[1 + i].position = CGPoint(x: left + 108 + CGFloat(i * 6), y: top - 81) }
-        keypadNodes[11].position = CGPoint(x: left + 54, y: top - 97)
+        let blink = (speakerTick / 16) % 2 == 1
+        if keypadState == 1 && blink { keypadNodes[13].show(38); keypadNodes[14].show(39) }
+        else if keypadState == 2 && blink { keypadNodes[13].show(40); keypadNodes[14].show(41) }
+        else { keypadNodes[13].isHidden = true; keypadNodes[14].isHidden = true }
     }
 
     /// Power_Switch (ctor file 0x137DF0) builds three Stage2Switches (ctor file 0xB7390)
@@ -4544,7 +4594,103 @@ final class ArenaScene: SKScene {
     private var caveT = 0
     private var caveWait = -1   // v4.192: CaveGate state 5 (process file 0x5FC50): after the 60-count the gate quakes (EffectQuake(1), call file 0x5FE9F) and the stage change waits for the counter to pass 40
     private var caveCollapseT = -1   // v4.192: ControlCaveStage4 counter (process file 0xEFE80), armed on MAP004 entry from Boss 3
+    // ---- v4.285: face gate (StageGate) eye/mouth animation ----
+    // StageGate::show (file 0x393B0) draws, per gate: pupil sprite (lip-9) at
+    // (x-5+dx1[dir], z+dy1[dir]) and (x+50+dx2[dir], z+dy2[dir]) with the look
+    // tables DS:0x3240/0x3248/0x3250/0x3258, eyelid frames frame+6 at (x,z) and
+    // frame at (x+52,z), upper lip sprite at (x-3,z+12) and lower lip at
+    // (x-3,z+37). Here z is the ctor height arg, used directly as the draw row
+    // (the face sits on the wall above the gate row in the stage art; video
+    // shows the pink face door with blinking eyelids, moving pupils and lips
+    // that part as the player walks in). Process (file 0x38A00) anim states:
+    // 0 idle (frame=base; DS:0x3230[(counter>>6)&15] != 0 -> state 1;
+    // counter & 0x3FF == 0 -> state 2 and dir = (dir+1) & 7), 1 blink
+    // (frame = base + t/2 for t 0..10, then counter += 63), 2 look
+    // (frame = base+3 for 80 ticks), 3 locked type-0 (frame = base+2).
+    // Mouth: states 2/3/5 of the walk-in grow +0x36 (0..16) / +0x3A (0..24)
+    // every other tick and the lips are drawn clipped to those heights; the
+    // port has no walk-in, so proximity grows the same counters and the lip
+    // sprites part instead of clipping (documented deviation).
+    // Per-stage ctor args (createObjects*): set / frame base / lip sprite.
+    private struct GateFace { let x: CGFloat; let y: CGFloat; let z: CGFloat }
+    private static let gateFaceTable: [String: (set: String, base: Int, lip: Int, gates: [GateFace])] = [
+        "MAP000": ("BACKST1", 12, 68, [GateFace(x: 3014, y: 928, z: 692)]),
+        "MAP001": ("BACKST1", 12, 68, [GateFace(x: 30, y: 1104, z: 1038), GateFace(x: 62, y: 720, z: 357)]),
+        "MAP002": ("BACKST2", 2593, 55, [GateFace(x: 102, y: 1344, z: 1284), GateFace(x: 726, y: 904, z: 193)]),
+        "MAP003": ("BACKST3", 0, 9, [GateFace(x: 70, y: 1072, z: 790), GateFace(x: 1094, y: 904, z: 358), GateFace(x: 2398, y: 864, z: 414)]),
+        "MAP004": ("BACKST4", 0, 51, [GateFace(x: 54, y: 2336, z: 2037)]),
+        "MAP006": ("BACKST6", 61, 79, [GateFace(x: 1606, y: 1712, z: 1649)]),
+        "MAP007": ("BACKST7", 0, 9, [GateFace(x: 998, y: 1096, z: 1009), GateFace(x: 446, y: 1160, z: 1099)]),
+    ]
+    private var gateFaceNodes: [ActorNode] = []   // 6 per gate: pupilL, pupilR, lidL, lidR, lipU, lipL
+    private var gateFaceAnim: [(counter: Int, state: Int, t: Int, dir: Int, open: Int)] = []
+    private func gateFaceLocked(_ g: GateFace) -> Bool {
+        if stage == "MAP000" { return map000Ev3Stage != 2 }
+        if stage == "MAP003" && g.x == 1094 { return !boss3Done }
+        if stage == "MAP003" && g.x == 2398 { return !pickedKeyDisks.contains(63) }
+        return false
+    }
+    private func updateGateFaces() {
+        guard let spec = Self.gateFaceTable[stage] else { return }
+        if gateFaceNodes.isEmpty {
+            for g in spec.gates {
+                for _ in 0..<6 {
+                    let n = ActorNode(set: spec.set)
+                    n.zPosition = 2000 - sceneY(g.z)
+                    addChild(n); gateFaceNodes.append(n)
+                }
+                gateFaceAnim.append((counter: 1, state: 0, t: 0, dir: 0, open: 0))
+            }
+        }
+        let dx1: [CGFloat] = [0, -8, 0, 10, -8, -5, -2, 11]
+        let dx2: [CGFloat] = [0, -10, 0, 7, 7, -3, 2, -11]
+        let dy1: [CGFloat] = [0, -5, -10, -6, -4, -11, 2, -7]
+        let dy2: [CGFloat] = [0, -5, -10, -7, -4, 2, 1, -7]
+        let blinkTable = [0, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0]   // DS:0x3230
+        for (i, g) in spec.gates.enumerated() {
+            var a = gateFaceAnim[i]
+            let locked = gateFaceLocked(g)
+            var frame = spec.base
+            if locked {
+                frame = spec.base + 2
+            } else {
+                switch a.state {
+                case 1:
+                    frame = spec.base + a.t / 2
+                    a.t += 1
+                    if a.t > 10 { a.state = 0; a.counter += 63 }
+                case 2:
+                    frame = spec.base + 3
+                    a.t += 1
+                    if a.t > 80 { a.state = 0 }
+                default:
+                    frame = spec.base
+                    if blinkTable[(a.counter >> 6) & 15] != 0 { a.state = 1; a.t = 0 }
+                    if a.counter & 0x3FF == 0 { a.state = 2; a.t = 0; a.dir = (a.dir + 1) & 7; frame = spec.base + 3 }
+                    a.counter += 1
+                }
+            }
+            let near = !locked && abs(px - (g.x + 26)) < 44 && abs(sceneY(py) - g.y) < 34 && jumpT < 0 && fallT < 0
+            if near { a.open = min(24, a.open + 1) } else { a.open = max(0, a.open - 1) }
+            gateFaceAnim[i] = a
+            let nodes = Array(gateFaceNodes[(i * 6)..<(i * 6 + 6)])
+            nodes[0].showSprite(spec.lip - 9)
+            nodes[0].position = CGPoint(x: g.x - 5 + dx1[a.dir], y: sceneY(g.z + dy1[a.dir]))
+            nodes[1].showSprite(spec.lip - 9)
+            nodes[1].position = CGPoint(x: g.x + 50 + dx2[a.dir], y: sceneY(g.z + dy2[a.dir]))
+            nodes[2].show(frame + 6); nodes[2].position = CGPoint(x: g.x, y: sceneY(g.z)); nodes[2].zPosition = 2001 - sceneY(g.z)
+            nodes[3].show(frame); nodes[3].position = CGPoint(x: g.x + 52, y: sceneY(g.z)); nodes[3].zPosition = 2001 - sceneY(g.z)
+            nodes[4].showSprite(spec.lip)
+            nodes[4].position = CGPoint(x: g.x - 3, y: sceneY(g.z + 12) + CGFloat(a.open) * 2 / 3)
+            nodes[4].zPosition = 2002 - sceneY(g.z)
+            nodes[5].showSprite(spec.lip + 1)
+            nodes[5].position = CGPoint(x: g.x - 3, y: sceneY(g.z + 37) - CGFloat(a.open))
+            nodes[5].zPosition = 2002 - sceneY(g.z)
+        }
+    }
+
     private func stepGates() {
+        updateGateFaces()   // v4.285: face animation runs even during gate grace
         if gateGrace > 0 { gateGrace -= 1; return }
         if stage == "MAP004" {   // CaveGate (ctor file 0x5FBF0, process file 0x5FC50, IsInArea file 0x600B0): stand in x (744,784), map y (887,896); state 2 counts +0x26 every other tick to > 60, state 4 locks the player, state 5 counts down to 1 -> EffectQuake(1) (call file 0x5FE9F) + dust + sound 0x42, then counter > 40 -> NextStage 8 (Boss 3). Leaving the area early (state 3) counts +0x26 down and quakes (EffectQuake(1), call file 0x6000E) + sound 0x42 when it passes 0.
             if caveWait >= 0 {
@@ -7757,7 +7903,7 @@ final class ArenaScene: SKScene {
         for s in sparkFx { s.node.removeFromParent() }; sparkFx = []   // v4.265: stage-scoped spark effects
         for m in missiles { m.node.removeFromParent() }; missiles = []; for m in poppleShots { m.node.removeFromParent() }; poppleShots = []   // v4.229
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
-        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpTransit()   // v4.284: a reset cancels any star-sky transit
+        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; thunderOverlay?.removeFromParent(); thunderOverlay = nil; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpTransit()   // v4.284: a reset cancels any star-sky transit
         if stage == "MAPSPCL" { specialRoomDone = false; spclDlg1Done = false; spclDlg2Done = false; dlgSeen.remove("MAPSPCL"); dlgSeen.remove("MAPSPCL2"); GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs; dialog replays on re-entry
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
@@ -7765,8 +7911,10 @@ final class ArenaScene: SKScene {
             speakerTimers = [:]; speakerDone = []   // v4.149: speaker KeyPlace release resets per stage entry
             speakerPhase = 0; speakerPanel = ""; speakerT = 0; speakerDialogDone = []; speakerPasswdRepeat = false   // v4.177: Speaker controls are recreated per MAP007 load (createObjects7, file 0x109CC0); PASSWD full dialog replays on re-entry because DS:0x7bcf is never cleared in the exe
             for n in speakerEyeNodes { n.removeFromParent() }; speakerEyeNodes = []
+            speakerBlinkT = [0, 0, 0]; speakerClosePanel = ""; speakerCloseT = -1   // v4.285
             keypadEntry = []; keypadState = speakerPasswordSolved ? 2 : 0; keypadT = 0; keypadPressed = []   // v4.178: ControlKeyScreen ctor arg (createObjects7: DS:0x7bd5 ? 0 : 2)
             for n in keypadNodes { n.removeFromParent() }; keypadNodes = []
+            for n in gateFaceNodes { n.removeFromParent() }; gateFaceNodes = []; gateFaceAnim = []   // v4.285
             powerSwitches = speakerPowerOn ? [true, true, true] : [false, false, false]
             for n in powerSwitchNodes { n.removeFromParent() }; powerSwitchNodes = []
             bridgeKeysShown = speakerBridgeDone ? 6 : 0
@@ -8163,9 +8311,10 @@ final class ArenaScene: SKScene {
     /// half-width, |dy| < +0x15f depth, |z| < 60, not +0x35 & 4) through
     /// setThunderAttacked (Realactor file 0x89920: HP -= field 0x16f damage,
     /// pending state 0x4b, +0x35 = 0), player HP -= 5, sound 13/14
-    /// (THUNDER1/THUNDER2), palette flash (not ported), 42 ticks, then tired by
+    /// (THUNDER1/THUNDER2), palette flash (v4.285: setThunderPalette, below), 42 ticks, then tired by
     /// heat tier (+0x96: >102/96/80 -> 86/64/42, else 20; state 0x3b). Port input:
     /// ATTACK and JUMP pressed within 12 ticks of each other while idle/attacking (v4.233: 6 at 30Hz).
+    private var thunderOverlay: SKSpriteNode?   // v4.285: setThunderPalette dim (z below HUD, above world)
     private var tickNow = 0
     private var lastAttackTick = -100, lastJumpTick = -100
     private func tryThunder() -> Bool {
@@ -8177,6 +8326,18 @@ final class ArenaScene: SKScene {
         return true
     }
     private func stepThunder(_ t: Int) {
+        // v4.285: setThunderPalette(pct) (file 0x133C0) scales the snapshot DAC
+        // (entries 0x00-0x2B, 0x40-0xC3, 0xCE-0xFF; HUD ranges excluded) by
+        // pct/100 each tick: pct = t < 20 ? 100 - t : t + 58 (CPU file 0x647D1,
+        // FAN file 0x6F0C8), restored to 100 at the end (file 0x64800). The port
+        // dims the world (not the HUD) with a black overlay alpha = 1 - pct/100,
+        // peaking at 0.22 on tick 20.
+        if thunderOverlay == nil {
+            let o = SKSpriteNode(color: .black, size: size); o.zPosition = 5900
+            cam.addChild(o); thunderOverlay = o
+        }
+        thunderOverlay?.size = size
+        thunderOverlay?.alpha = CGFloat(t < 20 ? t : 42 - t) / 100
         let scanT = character == "FAN" ? 5 : 0
         if t == scanT {
             let dmg = Combat.damageTable["Player\(character)Level\(level)"]?["0x16f"] ?? 2
@@ -8185,7 +8346,7 @@ final class ArenaScene: SKScene {
             let rangeY = CGFloat([80, 90, 100, 110, 120, 150][levelIdx])
             Sfx.playSound(character == "FAN" ? 14 : 13)
             pHP -= 5
-            if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=thunder"); return }
+            if pHP <= 0 { pHP = 0; pstate = .dead; thunderOverlay?.alpha = 0; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=thunder"); return }
             for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !ockUnhittable(enemies[i]) {   // v4.229: thunder scan respects +0x35
                 guard abs(enemies[i].x - px) < rangeX, abs(enemies[i].y - py) < rangeY, abs(enemies[i].lift - pz) < 60 else { continue }
                 var st = enemies[i].state
@@ -8213,6 +8374,7 @@ final class ArenaScene: SKScene {
             }
         }
         if t >= 41 {
+            thunderOverlay?.alpha = 0   // v4.285: setThunderPalette(100) at the end
             // v4.227: no forced tired (only heat > 74, tier+1) and no exit
             // invulnerability; the player is unhittable during thunder
             // itself (hurtPlayer guard).
