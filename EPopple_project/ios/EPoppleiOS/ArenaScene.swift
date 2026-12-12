@@ -875,6 +875,67 @@ final class ArenaScene: SKScene {
         return f.walkable(Int(x), Int(mapH - y))
     }
 
+    // v4.224: cliff-edge support. DOS samples the floor at (x-half, y), (x, y),
+    // (x+half, y) into +0x68/+0x6a/+0x6c (Player::setHeight file 0x3DE90, half = 8;
+    // Enemy::getHeight file 0x3E440, half = ctor dword +0x7b). Player movement
+    // (canGoLTRT 0x3DC90 / canGoUPDN 0x3DB90 / canGoDIAGONAL 0x3DA70) only refuses
+    // samples above z+6, so a pit (value 1) is passable and canFall (0x3DD90) starts
+    // once z-6 exceeds ALL three samples — the centre can pass the edge by ~8px,
+    // then the player falls; standing/walking floating over a gap never happens.
+    // Generic enemies mostly move through canMoveNotFall (0x3E7B0, 217 call sites:
+    // Snow/Tracer1/Nut1/Piano/Enter/Bolt1/...), which requires ALL three samples
+    // within z+-6, so they stop with the centre `half` px inside the edge;
+    // canMoveLeft/RightNotFall (0x3E690/0x3E720, Trans1/Key2/Motor/Monitor) require
+    // the leading sample in range. The port instead tested only the centre cell
+    // plus bridgeGap (pit cells with floor on both sides within 48px counted
+    // walkable), so player and enemies could stand and walk across the whole gap
+    // floating over the void (user screenshot, MAP000 start cliff).
+    /// Count of DOS support samples (x-half, x, x+half) on real floor.
+    private func supportCount(_ x: CGFloat, _ y: CGFloat, half: Int) -> Int {
+        guard let f = floorMap else { return 3 }
+        let my = Int(mapH - y)
+        return [Int(x) - half, Int(x), Int(x) + half].filter { f.isReal(f.z($0, my)) }.count
+    }
+    /// Player grounded move (flat mode): centre walkable AND at least one support
+    /// sample on real floor (DOS canFall point), so the player stops ~8px past a
+    /// cliff edge and must jump the gap. Exception: long bridgeGap crossings
+    /// (pit run > 72px horizontally / > 56px vertically, e.g. MAP004's 96px room
+    /// gaps) stay walkable — flat mode's substitute for the DOS elevator/SunkBlock
+    /// height routes, which a jump cannot cross (run jump ~136px horizontal but
+    /// only ~62px vertical). If knockback already pushed the player fully past
+    /// the edge (no support), any walkable step is allowed so they can walk back.
+    private func playerGroundGate(_ nx: CGFloat, _ ny: CGFloat, axisX: Bool) -> Bool {
+        if !walkable(nx, ny) { return false }
+        guard let f = floorMap else { return true }
+        if supportCount(nx, ny, half: 8) > 0 { return true }
+        if supportCount(px, py, half: 8) == 0 { return true }   // already past the edge: escape
+        let run = f.pitRun(Int(nx), Int(mapH - ny), dx: axisX ? 1 : 0, dy: axisX ? 0 : 1, limit: 160)
+        return run > (axisX ? 72 : 56)
+    }
+    /// Jump landing (flat mode): supported, or over a long bridgeGap crossing
+    /// on either axis (see playerGroundGate); otherwise back to take-off.
+    private func playerLandingOK() -> Bool {
+        if !walkable(px, py) { return false }
+        guard let f = floorMap else { return true }
+        if supportCount(px, py, half: 8) > 0 { return true }
+        return f.pitRun(Int(px), Int(mapH - py), dx: 1, dy: 0, limit: 160) > 72
+            || f.pitRun(Int(px), Int(mapH - py), dx: 0, dy: 1, limit: 160) > 56
+    }
+    /// Enemy grounded move: DOS canMoveNotFall equivalent — all three support
+    /// samples on real floor (no bridgeGap), centre stops `half` px inside the
+    /// edge. Escape clause: a candidate with more support than the current spot
+    /// is allowed, so an enemy knocked toward an edge can walk back. Bosses and
+    /// airborne enemies keep the old centre test (scripted arena movement).
+    private func enemyGroundGate(_ i: Int, _ nx: CGFloat, _ ny: CGFloat) -> Bool {
+        if !rocks.isEmpty && rockBlocks(nx, ny) { return false }
+        guard floorMap != nil, enemies[i].lift == 0, enemies[i].fallT < 0,
+              !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler"].contains(enemies[i].kind)
+        else { return walkable(nx, ny) }
+        let cand = supportCount(nx, ny, half: enemies[i].half)
+        if cand == 3 { return true }
+        return cand > supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half)
+    }
+
     // v4.180: enemy z foundation. Exe model (file offsets): Enemy::getHeight (0x3E440)
     // samples the floor at (x-half, y), (x, y), (x+half, y) into +0x68/+0x6a/+0x6c, half
     // being the ctor-written dword +0x7b; canMove (0x3E480) needs z+6 >= every sample,
@@ -7155,7 +7216,7 @@ final class ArenaScene: SKScene {
                 jumpT += 1
                 if jumpT >= jumpLen {
                     jumpT = -1; pz = 0
-                    if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y }   // landed on a pit/wall: back to take-off point (guess)
+                    if inStage, !playerLandingOK() { px = lastGood.x; py = lastGood.y }   // v4.224: landed unsupported over a jumpable gap (or on a pit/wall): back to take-off point
                 }
             }
             if jumpT >= 0, jumpKind != 0 {                    // run jump: fixed direction, exe vx table
@@ -7165,8 +7226,8 @@ final class ArenaScene: SKScene {
                 let nx = max(10, min(worldW - 10, px + move.dx * walkSpeed * speedMul * (jumpT >= 0 ? airMul : 1)))
                 let ny = py + move.dy * walkSpeed * speedMul * 0.6 * (jumpT >= 0 ? airMul : 1)
                 if inStage {
-                    if walkable(nx, py) || (jumpT >= 0 && airOK(nx, py)) { px = nx }
-                    if walkable(px, ny) || (jumpT >= 0 && airOK(px, ny)) { py = ny }
+                    if jumpT >= 0 ? airOK(nx, py) : playerGroundGate(nx, py, axisX: true) { px = nx }   // v4.224: grounded support gate
+                    if jumpT >= 0 ? airOK(px, ny) : playerGroundGate(px, ny, axisX: false) { py = ny }
                 } else {
                     px = nx
                     py = max(floorMin, min(floorMax, ny))
@@ -7972,8 +8033,8 @@ final class ArenaScene: SKScene {
                 // would leave attr-0x20 cells while currently inside.
                 let confined = enemies[i].kind == "Condens" && floorMap?.attr(Int(enemies[i].x), Int(sceneY(enemies[i].y))) == 0x20
                 // v4.182: Motor movement uses the exe canMove gate (no bridgeGap).
-                let gateX = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, nx, enemies[i].y) : walkable(nx, enemies[i].y)
-                let gateY = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, enemies[i].x, ny) : walkable(enemies[i].x, ny)
+                let gateX = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, nx, enemies[i].y) : enemyGroundGate(i, nx, enemies[i].y)   // v4.224: canMoveNotFall support gate
+                let gateY = enemies[i].kind == "Motor" ? enemyCanMoveGate(i, enemies[i].x, ny) : enemyGroundGate(i, enemies[i].x, ny)
                 if gateX && (!confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20) { enemies[i].x = nx }
                 if gateY && (!confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20) { enemies[i].y = ny }
                 enemies[i].anim += 1
@@ -8926,7 +8987,7 @@ final class ArenaScene: SKScene {
         let b = e[2] > 127 ? e[2] - 256 : e[2]
         guard b != 0 else { return }
         let nx = enemies[i].x + CGFloat(b * scale) * (enemies[i].node.facingLeft ? -1 : 1)
-        if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+        if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
     }
 
     /// Monitor attack = state 9 of Monitor.process (docs/ENEMIES.md): frame 403+t for t 0...89, +0x35 = 0x11,
@@ -8994,8 +9055,8 @@ final class ArenaScene: SKScene {
             let vx = CGFloat(enemies[i].s60) / 256, vy = CGFloat(enemies[i].s64) / 256   // exe x1, not the generic x4/x2
             let nx = enemies[i].x + (abs(dx) > 10 ? (dx > 0 ? vx : -vx) : 0)
             let ny = enemies[i].y + (abs(dy) > 1 ? (dy > 0 ? vy : -vy) : 0)
-            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
-            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+            if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
+            if enemyGroundGate(i, enemies[i].x, ny) { enemies[i].y = ny }
             if abs(dx) > 200 { enemies[i].bs = 0x1F; enemies[i].bt = 0 }
             else if age % 700 == 0 { enemies[i].bs = 1; enemies[i].bt = 0 }
         case 0x1F:
@@ -9003,8 +9064,8 @@ final class ArenaScene: SKScene {
             let vx = CGFloat(enemies[i].s60) * 3 / 256, vy = CGFloat(enemies[i].s64) / 256
             let nx = enemies[i].x + (abs(dx) > 5 ? (dx > 0 ? vx : -vx) : 0)
             let ny = enemies[i].y + (abs(dy) > 5 ? (dy > 0 ? vy : -vy) : 0)
-            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
-            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
+            if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
+            if enemyGroundGate(i, enemies[i].x, ny) { enemies[i].y = ny }
             if abs(dx) < 60 { enemies[i].bs = 0x1E; enemies[i].bt = 0 }
         default: // state 1 (idle): frame 272+t%48
             enemies[i].bt += 1
@@ -9127,7 +9188,7 @@ final class ArenaScene: SKScene {
         enemies[i].fr = a.base + min(t, a.len - 1)
         if t < a.vel.count, a.vel[t] != 0 {
             let nx = enemies[i].x + CGFloat(a.vel[t]) * (enemies[i].node.facingLeft ? -1 : 1)
-            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
         }
         if a.active.contains(t) && abs(dx) < 50 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(a.dmg) }
         if t >= a.len - 1 { enemies[i].bs = 0; enemies[i].bt = 0; enemies[i].fr = nil; enemies[i].cooldown = 45 }
@@ -9212,7 +9273,7 @@ final class ArenaScene: SKScene {
             f = Self.transFrames[min(t, Self.transFrames.count - 1)]
             if Self.transVelTicks.contains(t) {
                 let nx = enemies[i].x + (enemies[i].node.facingLeft ? -1 : 1)
-                if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+                if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }   // v4.224
             }
         }
         if enemies[i].kind == "Boss1" && enemies[i].bs == 13 { f = 412 + (t / 4) % 35 }   // v4.163: exe (c/4) % 35
@@ -9780,7 +9841,7 @@ final class ArenaScene: SKScene {
     private var hurtVX: CGFloat = 0
     private func hurtPlayer(_ dmg: Int, fromX: CGFloat? = nil) {
         if heights, inStage, let f = floorMap { if jumpT >= 0 || fallT >= 0 { jumpT = -1; fallT = -1; let h = f.z(Int(px), Int(mapH - py)); if f.isReal(h) { zAbs = CGFloat(h) } else { px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ }; pz = 0 } }
-        else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y } }
+        else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !playerLandingOK() { px = lastGood.x; py = lastGood.y } }   // v4.224
         if godTimer > 0 { return }
         pHP -= dmg; invuln = 40
         hurtVX = fromX.map { px >= $0 ? 1.2 : -1.2 } ?? 0

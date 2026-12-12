@@ -50,6 +50,19 @@ final class FloorMap {
         return !(v == 0 || v == 1 || v == 999 || v == 1999 || v == 3333 || v == 9999 || v == 0x270f)
     }
 
+    /// Contiguous pit run (floor value 1) through (x,y) along an axis, capped at
+    /// `limit` px (v4.224: distinguishes a jumpable cliff gap from the long
+    /// bridgeGap crossings flat mode substitutes for elevator/SunkBlock routes).
+    func pitRun(_ x: Int, _ y: Int, dx: Int, dy: Int, limit: Int) -> Int {
+        guard z(x, y) == 1 else { return 0 }
+        var n = 1
+        var s = 1
+        while n <= limit, z(x + dx * s, y + dy * s) == 1 { n += 1; s += 1 }
+        s = 1
+        while n <= limit, z(x - dx * s, y - dy * s) == 1 { n += 1; s += 1 }
+        return n
+    }
+
     /// Floor-cell attribute byte (cell offset +6; exe getAttrWarp 0x17240 reads it for the
     /// warp/spark/convey checks, ARENA.md:285). Returns 0 outside the map.
     /// Warp cell = (attr >> 2) == 1; spark = (attr & 2) != 0.
