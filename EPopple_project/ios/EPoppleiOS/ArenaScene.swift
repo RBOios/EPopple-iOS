@@ -1053,7 +1053,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.275 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.276 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1816,10 +1816,11 @@ final class ArenaScene: SKScene {
             // v4.275: A_Lift (state 0x51, file 0x94D60) — the help the
             // rescued E1_MOTOR promised ("만약 떨어지면 내가 구해줄께"):
             // z is set 250 below the fall row and rises by counter/10
-            // per tick with Lift frames 2213+counter/24 until above the
-            // screen, then A_DecideDead respawns at the stage-entry
-            // spawn. No helicopter actor is spawned by the exe handler;
-            // the rising Lift pose is the rescue. Port previously
+            // per tick with Lift frame base+counter%24 (v4.276: idiv
+            // remainder) until above the screen, then A_DecideDead
+            // respawns at the stage-entry spawn. No helicopter actor
+            // is spawned by the exe handler; the helicopter+rotor are
+            // parts of the player Lift frame itself. Port previously
             // teleported straight to the spawn drop-in.
             pitLiftT = 0; pz = -250
             GameLog.log("FALL lift start hp=\(pHP) stage=\(stage)")
@@ -13757,7 +13758,7 @@ final class ArenaScene: SKScene {
         }
         player.zPosition = 2000 - py
         player.alpha = tagT >= 0 ? tagAlpha : (invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1)   // v4.247: hidden until beam lands
-        if pitLiftT >= 0 { player.show(2213 + (pitLiftT / 48) % 24); return }   // v4.275: A_Lift frames 2213+counter/24 (DOS 30Hz, half rate at 60 ticks)
+        if pitLiftT >= 0 { player.show((character == "FAN" ? 2200 : 2213) + (pitLiftT / 2) % 24); return }   // v4.276: A_Lift frame = base + counter%24 (CPU 0x8a5 file 0x94D7D / FAN 0x898 file 0x9F13D; idiv remainder, not quotient) — the helicopter+rotor are parts of the player frame (CPU body 440, rotor 441..448), advancing every DOS tick; half rate at 60 ticks. v4.275 read it as counter/24 and /48, so the rotor barely moved, and FAN used the CPU base (empty frame 2224)
         if dropT >= 0 { if dropHalf { player.show((character == "FAN" ? 1756 : 1741) + max(dropT - 1, 0) % 9) } else { player.show(0) }; return }      // state 0x42 (0x94FC0): entrance frames 1741+counter%9 (CPU) / 1756+counter%9 (FAN), all present in the LV1..SP sets; state 0x41 (0x6e961): frame 0 while dropping in
         if levelUpT > 0 {       // A_LevelUpStart 0x4b212: player frame = 0x361 + counter (+0x12e, 0..0x99), same numbering in every level set
             player.show(0x361 + min(levelUpT - 1, 0x99)); return
