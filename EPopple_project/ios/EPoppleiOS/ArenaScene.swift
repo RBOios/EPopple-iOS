@@ -412,6 +412,13 @@ final class ArenaScene: SKScene {
         var reactUnhitFrom = -1 // v4.199: counter tick from which the reaction is unhittable (exe +0x35 = 0/4); -1 = hittable throughout
         var reactAir = false   // v4.199: airborne reaction (exe +0x40 = 1): frame-record z bounce, canFall only at the end
         var reactRoll: CGFloat = 0 // v4.199: WalkBomb bounce roll velocity (state 9)
+        var throwT = -1        // v4.251: catch-throw flight tick; -1 = not thrown
+        var throwDur = 0       // v4.251: flight length in ticks
+        var throwVX: CGFloat = 0 // v4.251: flight x velocity (decays per tick)
+        var throwDmg = 0       // v4.251: damage dealt to other enemies mid-flight
+        var throwHitIds: Set<Int> = [] // v4.251: enemies already hit by this throw
+        var downT = 0          // v4.251: landed get-up/down ticks (no AI/contact/catch)
+        var catchGraceT = 0    // v4.251: post-get-up ticks where re-catch is blocked
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
         var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002); v4.169: 2 = guard Snow
         var patrolLo: CGFloat = 0, patrolHi: CGFloat = 0   // v4.170: Trans1 +0xab/+0xaf player-y activation band (map-y); 0/0 = none
@@ -677,6 +684,7 @@ final class ArenaScene: SKScene {
     private var hitstopT = 0
     private var chargeStored = 0
     private var catchEnemyId = -1
+    private var pstateIsCatchHold: Bool { if case .catchHold = pstate { return true }; return false }   // v4.251
     private var airAttackMove = -1
     private var airAttackT = 0
     private var hurtDur = 20
@@ -1027,7 +1035,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.250 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.251 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -8026,7 +8034,7 @@ final class ArenaScene: SKScene {
     /// hittable, not a boss/scripted kind. Bosses, HQ and the ghost-like
     /// kinds are excluded (interpretation; audit names scanCatch only).
     private func catchable(_ e: Enemy) -> Bool {
-        !e.dead && e.fallT < 0 && e.lift < 20
+        !e.dead && e.fallT < 0 && e.lift < 20 && e.throwT < 0 && e.downT == 0 && e.catchGraceT == 0   // v4.251: no re-grab mid-flight/down/get-up
             && !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter", "Chip1", "Diod"].contains(e.kind)   // v4.228: melee-invulnerable kinds are not catchable either
             && !Self.reactUnhittable(e) && !Self.motorUnhittable(e)
     }
@@ -8050,6 +8058,97 @@ final class ArenaScene: SKScene {
         heatPending += m == 13 ? 2 : 1   // CatchMiddle +2, direction throws +1
         if m == 12 { player.facingLeft.toggle() }   // back throw turns around
         startAttack(m)
+    }
+    /// v4.251: kinds that can be grabbed/thrown (catchable's kind list,
+    /// without the state checks — the victim is mid-hit when this runs).
+    private func catchableKind(_ kind: String) -> Bool {
+        !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter", "Chip1", "Diod"].contains(kind)
+    }
+    /// v4.251: thrown-enemy flight (user report: a thrown enemy popped
+    /// straight back up and stuck to the player). Before this, a catch
+    /// throw was only a damage scan at the player's feet: kinds with a
+    /// reactSpec took the 24-tick bomb reaction in place (0.4 s at the
+    /// 60-tick rate), kinds without one (Trans1 etc.) took stun 10 +
+    /// a 0.6 px/tick slide, and either way AI resumed adjacent to the
+    /// player. DOS evidence: the throw types 0x46/0x47/0x30 route to
+    /// the airborne/bomb reaction branch in setAttacked (v4.199/v4.227),
+    /// i.e. the victim is launched, not merely staggered; the exact
+    /// launch velocity is frame-record data the port does not model,
+    /// so the flight below is a tuned equivalent: front/back throws
+    /// fly 36 ticks (0.6 s) starting at 4.6 px/tick decaying x0.96
+    /// (~88 px travel, landing ~106 px from the player), peak lift
+    /// 34 px; CatchMiddle slams mostly in place (24 ticks, peak 28).
+    /// Landing starts a down/get-up period (75 ticks, middle 90 =
+    /// 1.25/1.5 s) with no AI, contact damage or re-catch, then a
+    /// 30-tick attack cooldown + 30-tick re-catch grace. Mid-flight
+    /// the body damages other enemies once each (throw damage, type
+    /// 0x46). Landing over a pit falls (existing fall state, no gems
+    /// if it dies there — same as other enemy falls).
+    private func startThrown(_ i: Int, move m: Int, dmg: Int) {
+        let dir: CGFloat = player.facingLeft ? -1 : 1   // back throw already toggled facing
+        enemies[i].throwT = 0
+        enemies[i].throwDur = m == 13 ? 24 : 36
+        enemies[i].throwVX = dir * (m == 13 ? 0.8 : 4.6)
+        enemies[i].throwDmg = dmg
+        enemies[i].throwHitIds = []
+        enemies[i].downT = 0
+        enemies[i].stun = 0; enemies[i].kbVX = 0
+        if enemies[i].react == 0 { enemies[i].fr = cfg?.enemies[enemies[i].kind]?.walkBase }   // static down pose for kinds without a reaction spec
+        enemies[i].node.facingLeft = dir > 0   // tumble facing away from travel
+        GameLog.log("THROW \(enemies[i].kind) move=\(m) dmg=\(dmg) from=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
+    }
+    private func stepThrown(_ i: Int) {
+        enemies[i].throwT += 1
+        let t = enemies[i].throwT, dur = max(1, enemies[i].throwDur)
+        // Tumble: advance the hit-reaction frames while airborne.
+        if enemies[i].react != 0 {
+            enemies[i].fr = enemies[i].reactBase + t / max(1, enemies[i].reactDiv)
+        }
+        let nx = enemies[i].x + enemies[i].throwVX
+        if rocks.isEmpty || !rockBlocks(nx, enemies[i].y) {
+            enemies[i].x = inStage ? max(16, min(mapW - 16, nx)) : nx
+        } else { enemies[i].throwVX = 0 }
+        enemies[i].throwVX *= 0.96
+        let peak: CGFloat = enemies[i].throwDur <= 24 ? 28 : 34
+        enemies[i].lift = peak * CGFloat(sin(Double.pi * Double(min(t, dur)) / Double(dur)))
+        // Body damage to other enemies (once each), not to the player.
+        if t > 4 {
+            for j in enemies.indices where j != i && !enemies[j].dead && enemies[j].fallT < 0
+                && !(enemies[j].id == catchEnemyId && pstateIsCatchHold)
+                && enemies[j].throwT < 0 && enemies[j].downT == 0
+                && !enemies[i].throwHitIds.contains(enemies[j].id)
+                && abs(enemies[j].x - enemies[i].x) < 20 && abs(enemies[j].y - enemies[i].y) < 12
+                && abs(enemies[j].lift - enemies[i].lift) < 30 {
+                enemies[i].throwHitIds.insert(enemies[j].id)
+                chargeRevive()   // v4.239: hit_enemy recharge
+                var st = enemies[j].state
+                _ = Combat.hit(enemy: enemies[j].kind, state: &st, damage: enemies[i].throwDmg, attackType: 0x46, rng: &rng)
+                enemies[j].state = st
+                var reactSnd: Int? = nil
+                if st.hp > 0, !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "Motor"].contains(enemies[j].kind) {
+                    reactSnd = enemyHitReaction(j, attackType: 0x46, dmg: enemies[i].throwDmg, attackerFacingLeft: enemies[i].throwVX < 0)
+                }
+                if reactSnd == nil, st.hp > 0, !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "Motor"].contains(enemies[j].kind) {
+                    enemies[j].stun = max(enemies[j].stun, 14)
+                }
+                if let rs = reactSnd { Sfx.playSound(rs) }
+                enemies[j].node.flash()
+                if st.hp <= 0 { killEnemy(j) }
+            }
+        }
+        if t >= dur {
+            enemies[i].throwT = -1
+            enemies[i].lift = 0
+            enemies[i].react = 0; enemies[i].reactT = 0; enemies[i].mHold = 0; enemies[i].m7a = 0
+            if Self.fallKinds.contains(enemies[i].kind), enemyCanFall(i) {
+                startEnemyFall(i, ret: 0, vx: enemies[i].throwVX * 0.5)   // thrown over a pit: falls
+                GameLog.log("THROW \(enemies[i].kind) landed over pit, falling")
+            } else {
+                enemies[i].downT = enemies[i].throwDur <= 24 ? 90 : 75
+                GameLog.log("THROW \(enemies[i].kind) landed down=\(enemies[i].downT) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
+            }
+            enemies[i].throwVX = 0
+        }
     }
 
     // ---- Dialogs (TalkBox, ctor 0x5A5B0 / process 0x5A610 / show 0x5A6D0) ----
@@ -9948,6 +10047,10 @@ final class ArenaScene: SKScene {
             }
             e.node.flash()
             if st.hp > 0 || e.kind == "MotorBoss" || e.kind == "Cooler" || e.kind == "Megatron" { if let bs = bossSnd { Sfx.playSound(bs) } else if let rs = reactSnd { Sfx.playSound(rs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }
+            // v4.251: a surviving catch-throw victim actually flies (see
+            // startThrown) instead of taking the hit in place at the
+            // player's feet and resuming AI adjacent to the player.
+            if m >= 11, st.hp > 0, catchableKind(e.kind) { startThrown(i, move: m, dmg: dmg) }
             if !ockIntercept(i), st.hp <= 0 { killEnemy(i) }   // v4.229: Ock thresholds checked on every hit
         }
     }
@@ -10311,7 +10414,7 @@ final class ArenaScene: SKScene {
         var idx: [Int] = []
         for i in enemies.indices {
             let e = enemies[i]
-            if e.dead || e.fallT >= 0 || e.lift != 0 || e.stun > 0 || e.react != 0 || e.tag == 2 { continue }
+            if e.dead || e.fallT >= 0 || e.lift != 0 || e.stun > 0 || e.react != 0 || e.tag == 2 || e.throwT >= 0 || e.downT > 0 { continue }   // v4.251
             if excluded.contains(e.kind) || cfg?.enemies[e.kind]?.still == true { continue }
             if e.bs >= 10 { continue }   // multi-attack in progress
             if Self.simpleAttack[e.kind] != nil && e.bs == 1 { continue }
@@ -10386,6 +10489,20 @@ final class ArenaScene: SKScene {
                 continue
             }
             if freezeTimer > 0 { continue }   // TimeWatch
+            // v4.251: thrown flight + landed down/get-up. Neither acts,
+            // chases, deals contact damage, nor can be re-caught
+            // (catchable/separateEnemies exclude both states).
+            if enemies[i].catchGraceT > 0, enemies[i].downT == 0, enemies[i].throwT < 0 { enemies[i].catchGraceT -= 1 }
+            if enemies[i].throwT >= 0 { stepThrown(i); continue }
+            if enemies[i].downT > 0 {
+                enemies[i].downT -= 1
+                if enemies[i].downT == 0 {
+                    enemies[i].fr = nil
+                    enemies[i].cooldown = max(enemies[i].cooldown, 30)   // no instant attack on get-up
+                    enemies[i].catchGraceT = 30                          // no instant re-grab either
+                }
+                continue
+            }
             // v4.169: Stage6Control3 guard Snow (tag 2) sits in state 0x67 (frame 1571, process
             // file 0x115DF3) until SnowBomb1 completes; Stage6Control3::process (file 0x11FB50)
             // then queues state 0x66 on all seven — wake frames 1573 + (t/2) % 11 for 20 ticks

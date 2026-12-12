@@ -84,7 +84,7 @@ struct EPoppleApp: App {
     @State private var saves: [SaveData] = []
     init() {
         Breadcrumb.log("launch; resources=\(Library.root.path) exists=\(FileManager.default.fileExists(atPath: Library.root.path))")
-        GameLog.log("LAUNCH v4.250")
+        GameLog.log("LAUNCH v4.251")
         _ = GamepadManager.shared   // v4.217: register connect/disconnect + scan already-connected pads at launch
         Library.logInventory()
         saves = SaveStore.loadAll()   // v4.133: also migrates a v4.132 EPoppleSave.json into slot 1
