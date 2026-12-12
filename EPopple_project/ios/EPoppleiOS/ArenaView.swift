@@ -346,7 +346,7 @@ struct ArenaView: View {
             .ignoresSafeArea()
             SpriteView(scene: scene).ignoresSafeArea()
             controlsOverlay
-            itemBarOverlay   // v4.287: DOS item-select bar (non-hit-testable, stays up with a gamepad)
+            itemBarOverlay   // v4.287: DOS item-select bar (stays up with a gamepad); v4.290: slots tappable to select
             cheatOverlay
             if let img = loadingImage {
                 ZStack {
@@ -593,8 +593,9 @@ struct ArenaView: View {
     /// rocket/card always, timed items while owned or running),
     /// centred in the gap between joystick and diamond when it fits,
     /// otherwise centred above the control row (portrait phone).
-    /// It never hit-tests, so joystick/buttons/scene taps are
-    /// unaffected, and it sits outside the fading virtual pad so
+    /// v4.290: tapping a slot selects that item directly (only
+    /// the bar itself hit-tests; the rest of the overlay is
+    /// transparent), and it sits outside the fading virtual pad so
     /// gamepad LB/RB cycling stays visible. Tap=use / long-press=
     /// cycle on the item button and gamepad cycle are unchanged.
     private var itemBarOverlay: some View {
@@ -627,7 +628,6 @@ struct ArenaView: View {
                 .position(x: centreX, y: centreY)
         }
         .ignoresSafeArea()
-        .allowsHitTesting(false)
     }
 
     private func itemBar(slot: CGFloat, barW: CGFloat, barH: CGFloat) -> some View {
@@ -673,6 +673,8 @@ struct ArenaView: View {
                     .fill(isSel ? Color.yellow.opacity(0.22) : Color.clear))
                 .overlay(RoundedRectangle(cornerRadius: 8)
                     .stroke(isSel ? Color.yellow.opacity(0.9) : Color.clear, lineWidth: 2))
+                .contentShape(Rectangle())
+                .onTapGesture { if idx >= 0 { scene.selectItemPressed(idx) } }   // v4.290: tap slot to select
             }
         }
         .frame(width: barW, height: barH)

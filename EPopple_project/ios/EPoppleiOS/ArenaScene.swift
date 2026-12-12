@@ -1102,7 +1102,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.289 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.290 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1470,10 +1470,15 @@ final class ArenaScene: SKScene {
     private func stepFollowCamera() {
         guard tickNow != lastFollowTick else { return }   // once per logic tick (refreshPlayer has other callers)
         lastFollowTick = tickNow
+        // v4.290: in the MAP000 east visual-z area the sprite is
+        // drawn at py + playerVisualZ (up to +175 on the canister
+        // top / gate shelf); follow the drawn row or the player
+        // walks off the top of the view there.
+        let effPy = py + ((stage == "MAP000" && px > 2550) ? playerVisualZ : 0)
         // Teleport/respawn far outside the view: re-seed on the player
         // (DOS scroll logic snaps in this case too), no long pan.
-        if abs(px - camBase.x) > size.width / 2 + 80 || abs(py - camBase.y) > size.height / 2 + 80 {
-            camBase = clampedCamera(CGPoint(x: px, y: py + 40))
+        if abs(px - camBase.x) > size.width / 2 + 80 || abs(effPy - camBase.y) > size.height / 2 + 80 {
+            camBase = clampedCamera(CGPoint(x: px, y: effPy + 40))
             return
         }
         let dx = px - camBase.x   // player offset from view centre
@@ -1490,7 +1495,7 @@ final class ArenaScene: SKScene {
         // DOS centre line y=100; deadzone top 85 (15 above centre),
         // bottom 160 (60 below). Bands above: 75/55/30 (25/45/70
         // above centre); below: 170/180/190 (70/80/90 below centre).
-        let dy = py - camBase.y   // + = player above centre
+        let dy = effPy - camBase.y   // + = player above centre (v4.290: drawn row)
         let speedY: CGFloat
         if dy > 15 {
             speedY = dy < 25 ? 1 : dy < 45 ? 2 : dy < 70 ? 3 : 4
@@ -8796,6 +8801,19 @@ final class ArenaScene: SKScene {
         publishControlState(force: true)
         GameLog.log("ITEM select=\(selectedItem) bombs=\(bombs) mines=\(mines) rockets=\(rockets) cards=\(cards) power=\(powerGloves) speed=\(speedGloves) roller=\(rollers) shoes=\(jumpShoes)")
     }
+    /// v4.290: tapping a slot in the bottom item bar selects it
+    /// directly (user question). Same eligibility as cycling:
+    /// bomb/mine/rocket/card are selectable even at count 0 (DOS
+    /// carousel keeps them), timed items only while owned.
+    func selectItemPressed(_ idx: Int) {
+        guard !dialogActive, !warpTransitActive, gameOverPhase == 0, ockDissolveT < 0 else { return }
+        let counts = [bombs, mines, rockets, cards, powerGloves, speedGloves, rollers, jumpShoes]
+        guard idx >= 0, idx < 8, idx < 4 || counts[idx] > 0, idx != selectedItem else { return }
+        selectedItem = idx
+        Sfx.playSound(36)   // ITEMCHAN
+        publishControlState(force: true)
+        GameLog.log("ITEM select=\(selectedItem) bombs=\(bombs) mines=\(mines) rockets=\(rockets) cards=\(cards) power=\(powerGloves) speed=\(speedGloves) roller=\(rollers) shoes=\(jumpShoes)")
+    }
 
     /// v4.226: activate a timed consumable (4 power / 5 speed / 6 roller /
     /// 7 jump shoes; rocket activation is in rocketPressed). Consumes one
@@ -14979,15 +14997,22 @@ final class ArenaScene: SKScene {
         // up to the 364 terrace and the gate above. Drawing the
         // player at the map row put them on the platform front
         // face, floating over the canister. Offset north by
-        // floorH-300 (capped 80 so the 475 gate shelf stays in
-        // view under the py-based camera) in this area only;
+        // floorH-300 in this area only (v4.290: uncapped, camera
+        // follows the drawn row);
         // stepping up snaps (the pedestal step), stepping back
         // down decays at fall speed instead of gliding/snap.
         if tickNow != lastVisualZTick {
             lastVisualZTick = tickNow
             let fh = floorH(px, py)
+            // v4.290: no 80px cap. The gate shelf / canister top is
+            // fh 475, so the DOS draw offset is 175; capping at 80
+            // drew the player 95px south, on the canister side wall
+            // below the rim, looking stuck/floating and unable to
+            // go up (user video). stepFollowCamera now follows the
+            // drawn row (py + playerVisualZ) in this area, so the
+            // shelf and gate stay in view without the cap.
             var target: CGFloat = (stage == "MAP000" && px > 2550 && fh > 300 && fh < 900)
-                ? min(80, CGFloat(fh - 300)) : 0
+                ? CGFloat(fh - 300) : 0
             // v4.273: while airborne over higher floor, cap the
             // offset so pz + visualZ never exceeds the higher of
             // jump height and floor step — snapping the full +64
