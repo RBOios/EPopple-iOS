@@ -254,7 +254,7 @@ final class ArenaScene: SKScene {
     private var swappingCharacter = false
     /// v4.206 Android-style swap: each character keeps its own level/gems
     /// (Android MainStatus _player1/2Level + _player1/2PoppleCount); HP,
-    /// lives, score and item counts are shared (_playerHealth, _item*Count).
+    /// lives and item counts are shared (_playerHealth, _item*Count).
     private var otherLevel = "1", otherGems = 0
     private(set) var selectedItem = 0
     var onControlState: ((ArenaControlState) -> Void)?
@@ -286,6 +286,7 @@ final class ArenaScene: SKScene {
     } }
 
     private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int), slip(Int), thunder(Int) }  // item(0 bomb | 1 mine, tick); slip/thunder = v4.199 exe states 0x13/0x32
+    // (pstate itself is declared below; its didSet zeroes deadT on entering .dead)
     private struct HitboxFile: Codable {
         struct Box: Codable { let halfW: Int; let h: Int; let depth: Int? }
         let body: [String: Box]
@@ -377,7 +378,7 @@ final class ArenaScene: SKScene {
     private var hudText = ""   // v4.201: last assigned HUD string (SKLabelNode.text re-rasterises on assignment)
     // v4.222: DOS-style bottom-left HUD cluster (see layoutViewport):
     // character icon + lives number, framed blue energy (HP) bar, red
-    // heat gauge below it, gem/LV/score text above the bars. DOS exe:
+    // heat gauge below it, gem/LV text above the bars. DOS exe:
     // energy bar at screen (44,182) 108px segments x3 (putEnergyBar
     // file 0x7E1E0, EnergyBarOffsetY row 182, border y 180), heat
     // gauge at (44,192) width = heat 0..108 (putHeatGauge file
@@ -408,7 +409,11 @@ final class ArenaScene: SKScene {
     private var enemies: [Enemy] = []
     private var pool: [String] = ["Stander1"]
     private var rng = SplitMix64(seed: 2024)
-    private var pstate: PState = .idle
+    private var pstate: PState = .idle {
+        didSet {   // v4.225: restart the death timer on entering .dead (all death sites assign .dead)
+            if case .dead = pstate, case .dead = oldValue {} else if case .dead = pstate { deadT = 0 }
+        }
+    }
     private var queuedNext = false
     private var hitThisAttack = Set<Int>()   // enemy ids already hit by the current swing
     private var coolerSeen = false
@@ -470,10 +475,16 @@ final class ArenaScene: SKScene {
     private var goX = -30, goVX = 10, goDir = 1, goC = 0, goY = -120, goVY = 0, goG = 0, goBounce = 0
     private var goNodes: [SKSpriteNode] = []   // sprites 0..7 + character + 2 sparkles, cam children
     private var spawnPoint = CGPoint(x: 120, y: 110)    // exe Player +0x8a/+0x8e: the position the player was created at; A_DecideDead respawns there
-    private var pHP = 50, maxHP = 50
+    private var pHP = 56, maxHP = 56   // v4.225: Lv1 max energy (loadMaxHP table)
     private var invuln = 0
     private var walkTick = 0
-    private var score = 0
+    private var deadT = 0   // v4.225: ticks in .dead (auto-advance; see stepPlayer)
+    // v4.225: boss-completion flags (persisted in SaveData). DOS keeps them as
+    // pending bytes: DS:0x7b19 (Boss1, createObjects2 file 0x54190), DS:0x7b2a
+    // (Boss3) / DS:0x7b2b (Boss2) (createObjects3 file 0x55A60); inverted here
+    // (true = done). They decide the MAP002/MAP003 gate destinations in stepGates.
+    private var boss1Done = false, boss2Done = false, boss3Done = false
+    private var map004KeyDone = false   // v4.225: MAP004 BigRock SpecialKey already taken (persisted; no respawn/re-grant)
     private var spawnTimer = 30
     private var acc = 0.0, last = 0.0
     // v4.215: render interpolation between the 30Hz logic ticks (user
@@ -1229,6 +1240,7 @@ final class ArenaScene: SKScene {
         else if stage == "MAP006" { c = (set: "BACKST6", base: 4, a: false) }
         else { return }
         for sp in Library.spawns(stage) where sp.cls == "BigRock" {
+            if stage == "MAP004", map004KeyDone { continue }   // v4.225: the key rock does not respawn once its SpecialKey is taken (was farmable every entry)
             if stage == "MAP006", (sp.x == 280 && sp.y == 1688 && map006Rock280Done) || (sp.x == 264 && sp.y == 1712 && map006Rock264Done) { continue }   // v4.197: DS:0x7b9f/0x7ba0 cleared — createObjects6 skips the broken gate rocks
             let n = ActorNode(set: c.set); n.show(c.base)
             let x = CGFloat(sp.x), y = sceneY(CGFloat(sp.y))
@@ -1720,6 +1732,7 @@ final class ArenaScene: SKScene {
             g.node.alpha = g.age > 80 && g.age / 2 % 2 == 0 ? 0.25 : 1
             guard g.age > 8, !playerDead, abs(g.x - px) < 16, abs(g.y - py) < 12 else { continue }   // pickable after 8 ticks (Gem +0x2c > 7), also while breaking (guess)
             gems += g.v; heatPending -= 10                                                              // each pickup: gauge +0x9a -= 10
+            pHP = min(maxHP, pHP + min(4, max(1, g.v)) + 2)   // v4.225: Gem::process (file 0x75D70) also grants HP +3/+4/+5/+6 by gem value 1/2/3/4 (exe pending delta; port applies at once like energy items)
             GameLog.log("GEM pickup v=\(g.v) total=\(gems)/\(Self.gemNeed[level] ?? 0) stage=\(stage.isEmpty ? "flat" : stage)", key: "gem")
             Sfx.playSound(40)   // exe: gem pickup -> PICKGEM (0x28); item pickup -> PICKITEM (0x27)
             g.node.removeFromParent(); gemDrops.remove(at: i)
@@ -2189,10 +2202,15 @@ final class ArenaScene: SKScene {
     private func clearGems() { for g in gemDrops { g.node.removeFromParent() }; gemDrops = [] }
 
     private var specialKey = 0, cards = 0
+    /// v4.225: the single SpecialKey cap (field pickup already capped at 4;
+    /// the MAP004 rock grant was uncapped). A later version may raise this
+    /// to 5 for the Boss4 key — change it here only.
+    private static let specialKeyCap = 4
+    private func grantSpecialKey() { specialKey = min(Self.specialKeyCap, specialKey + 1) }
     private func breakRock(_ i: Int) {
         rocks[i].brk = 0
         Sfx.playSound(64)   // exe: rock break -> ROCKBREK (0x40, Rock/BigRock.process)
-        if stage == "MAP004" { specialKey += 1; Sfx.playSound(35); onStatus?("SpecialKey \(specialKey)"); GameLog.log("ITEM SpecialKey rock-grant stage=MAP004 keys=\(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item; key pickup -> ITEMSELC (0x23, processItemKey)
+        if stage == "MAP004", !map004KeyDone { map004KeyDone = true; grantSpecialKey(); Sfx.playSound(35); onStatus?("SpecialKey \(specialKey)"); autoSave(); GameLog.log("ITEM SpecialKey rock-grant stage=MAP004 keys=\(specialKey)") }   // rock hides SpecialKey 0x33 (ITEM17 frames 1491..1547); granted directly, no field item; key pickup -> ITEMSELC (0x23, processItemKey); v4.225: once only (map004KeyDone, persisted)
         if stage == "MAP006", rocks[i].x == 280, Int(sceneY(rocks[i].y)) == 1688, !map006Rock280Done { map006Rock280Done = true; autoSave(); GameLog.log("STAGE6 rock (280,1688) broken flag DS:0x7b9f=0") }   // v4.197: BigRock flagPtr
         if stage == "MAP006", rocks[i].x == 264, Int(sceneY(rocks[i].y)) == 1712, !map006Rock264Done { map006Rock264Done = true; autoSave(); GameLog.log("STAGE6 rock (264,1712) broken flag DS:0x7ba0=0") }
         if let d = rocks[i].drop { dropItem(d.cls, n: d.n, x: rocks[i].x, y: rocks[i].y - 6) }
@@ -2415,7 +2433,7 @@ final class ArenaScene: SKScene {
             else if it.cls == "ItemMine1" { mines = min(99, mines + n); selectedItem = 1 }
             else if it.cls == "TelephoneCard" { cards += 1; selectedItem = 3; if stage == "MAP004" { map004CardStage = 2; autoSave() } }   // v4.195: flagPtr DS:0x7b4e cleared, card never respawns
             else if it.cls == "KeyOldman" { map001OldStage = 1; autoSave(); onStatus?("Got the jail key") }   // v4.196: exe pickup clears DS:0x7ace (file 0x7B66A) and adds item type 0x3a; the A_UseKey use is collapsed into the cutscene-zone trigger
-            else if it.cls == "SpecialKey" { specialKey = min(4, specialKey + 1); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() }; if stage == "MAP001", it.x == 870 { map001OldStage = 3; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared); v4.196: old man's key picked (flagPtr DS:0x7ad3 cleared)
+            else if it.cls == "SpecialKey" { grantSpecialKey(); onStatus?("SpecialKey \(specialKey)"); if stage == "MAP002", it.x == 1566 { map002KidStage = 2; autoSave() }; if stage == "MAP001", it.x == 870 { map001OldStage = 3; autoSave() } }   // v4.194: kid key picked (exe flagPtr DS:0x7b01 cleared); v4.196: old man's key picked (flagPtr DS:0x7ad3 cleared)
             else if it.cls == "KeyDisk", let q = keyDiskQuest(atX: it.x, y: sceneY(it.y)) { onKeyDiskPickup(q) }   // v4.149: scene-y -> map-y (see above); v4.143/144 passed it.y straight, so onKeyDiskPickup never ran — no arrow, no elevator. v4.143: arrow sign + elevator starts moving
             GameLog.log("ITEM pickup \(it.cls) x\(n) pos=(\(Int(it.x)),\(Int(it.y))) stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) keys=\(specialKey) cards=\(cards) bombs=\(bombs) mines=\(mines) rockets=\(rockets)")
             Sfx.play("PICKITEM")   // exe: every item pickup -> PICKITEM (0x27); ItemBonus process has no sound call
@@ -2533,8 +2551,24 @@ final class ArenaScene: SKScene {
         guard speakerPhase == 0, !dialogActive, !locked, !playerDead, jumpT < 0, fallT < 0 else { return }
         let my = sceneY(py)
         for panel in Self.speakerPanels {
-            if panel.name == "OPEN", speakerBridgeDone { continue }   // v4.178: state 13 dormant once the bridge is built
-            if panel.disk > 0, !speakerPowerOn, pickedKeyDisks.contains(panel.disk) || speakerDialogDone.contains(panel.name) { continue }
+            // v4.225: disk 64 must never be lost. The OPEN dialog used to be
+            // chosen by the LIVE power state, so turning auxiliary power on
+            // before the first OPEN trigger ran the bridge dialog instead and
+            // disk 64 was never released (and bridgeDone then silenced the
+            // panel for good). Now: while disk 64 is unpicked, OPEN always
+            // runs the disk-release dialog (see stepSpeakerCutscene); the
+            // bridge dialog waits until the disk is picked, and a finished
+            // bridge does not silence OPEN while the disk is still missing.
+            if panel.name == "OPEN", speakerBridgeDone, pickedKeyDisks.contains(64) { continue }   // v4.178: state 13 dormant once the bridge is built (v4.225: and disk 64 taken)
+            if panel.disk > 0 {
+                if pickedKeyDisks.contains(panel.disk) {
+                    // Only OPEN still has work after its disk: the bridge,
+                    // once power is on and the bridge is not built yet.
+                    if !(panel.name == "OPEN" && speakerPowerOn && !speakerBridgeDone) { continue }
+                } else if speakerDialogDone.contains(panel.name) {
+                    continue   // disk dialog already ran this visit (release pending/done); bridge waits for the pickup
+                }
+            }
             let onButton = px >= panel.btnX && px < panel.btnX + 40 && my >= panel.btnY && my < panel.btnY + 16
             let near = abs(px - panel.btnX) < 100 && abs(my - panel.btnY) < 100
             guard onButton || near else { continue }
@@ -2575,7 +2609,8 @@ final class ArenaScene: SKScene {
                 speakerT += 1
                 if speakerT > 73 {
                     speakerPhase = 0; speakerT = 0
-                    let key = panel.name == "OPEN" && speakerPowerOn ? "MAP007_OPEN3" : panel.name == "PASSWD" && speakerPasswdRepeat ? "MAP007_PASSWD2" : "MAP007_\(panel.name)"
+                    // v4.225: OPEN3 (bridge) only after disk 64 is taken; before that OPEN runs the disk dialog even with power on.
+                    let key = panel.name == "OPEN" && speakerPowerOn && pickedKeyDisks.contains(64) ? "MAP007_OPEN3" : panel.name == "PASSWD" && speakerPasswdRepeat ? "MAP007_PASSWD2" : "MAP007_\(panel.name)"
                     startDialog(key, force: true)
                     GameLog.log("SPEAKER \(panel.name) dialog \(key) stage=MAP007")
                     if !dialogActive { finishSpeakerDialog(key) }   // dialog set vanished: never soft-lock
@@ -2910,7 +2945,46 @@ final class ArenaScene: SKScene {
         }   // v4.186: exe door opens by using KeyDisk 62 (ItemSelectScreen::process2 file 0xAE5B0, type 0x3e -> door state 1, file 0xAEDF5) after the DS:0x7b2f cutscene chain creates it (createObjects3 file 0x56753); port pickup==use (v4.143) and the cutscene chain is v4.188, so picked disk 62 + door proximity is the entry for now
         guard let gates = Self.gateTable[stage] else { return }
         for g in gates where abs(CGFloat(g.x) - px) < 20 && abs(sceneY(CGFloat(g.y)) - py) < 14 {
-            guard let code = g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
+            // v4.225: conditional/locked gates. _gates.json merges the type
+            // 0/1/6 ctor variants into one code list, so taking codes.first
+            // always picked the stage code and Boss1/Boss2 were unreachable
+            // (and Stage4/Boss3 skippable). The exe picks ONE variant in
+            // createObjects2/3 from the pending-flag bytes:
+            // - MAP002 (726,904) codes [6,5] (createObjects2 file 0x54190):
+            //   StartPoint==1 -> type6 code6 (MAP003); else DS:0x7b19==1
+            //   (Boss1 pending) -> code5 (Boss1); else code6. Boss1's end
+            //   clears 0x7b19 (boss1Done, set in finishBoss).
+            // - MAP003 centre (1094,904) codes [12,9] (createObjects3 file
+            //   0x55A60): DS:0x7b2a==1 (Boss3 pending) -> type0 LOCKED gate
+            //   code12; else DS:0x7b2b==1 (Boss2 pending) -> code9 (Boss2);
+            //   else StartPoint==4 -> type6 / else code12 (MAP007). 0x7b2a
+            //   is cleared by Boss3's end (file 0xDDA39), 0x7b2b by Boss2's
+            //   completion (file 0xE97F5) — boss3Done/boss2Done.
+            // - MAP000 exit (3014,928) code3 locked until Event3 is done
+            //   (DS:0x7ae0; port map000Ev3Stage == 2).
+            // - MAP003 east (2398,864) code7 locked until KeyDisk 63 is
+            //   picked (DS:0x7b33, cleared by disk 63).
+            // A locked gate does not transition (the DOS type0 gate also
+            // blocks the passage with floor cells; the port has no gate
+            // art/blocking here, so no-transition + status + log).
+            var codeOverride: Int? = nil
+            var lockReason: String? = nil
+            if stage == "MAP002", g.x == 726, g.y == 904 {
+                codeOverride = (arrivedStartPoint == 1 || boss1Done) ? 6 : 5
+            } else if stage == "MAP003", g.x == 1094, g.y == 904 {
+                if !boss3Done { lockReason = "Boss3 pending (DS:0x7b2a)" }
+                else { codeOverride = boss2Done ? 12 : 9 }
+            } else if stage == "MAP000", g.x == 3014, g.y == 928, map000Ev3Stage != 2 {
+                lockReason = "Event3 pending (DS:0x7ae0)"
+            } else if stage == "MAP003", g.x == 2398, g.y == 864, !pickedKeyDisks.contains(63) {
+                lockReason = "KeyDisk 63 pending (DS:0x7b33)"
+            }
+            if let lockReason {
+                onStatus?("gate locked"); gateGrace = 60
+                GameLog.log("GATE locked stage=\(stage) gate=(\(g.x),\(g.y)) codes=\(g.codes) reason=\(lockReason)")
+                return
+            }
+            guard let code = codeOverride ?? g.codes.first(where: { Self.codeToMap[$0] != nil }), let target = Self.codeToMap[code],
                   let mine = Self.codeToMap.first(where: { $0.value == stage })?.key else {
                 onStatus?("gate -> boss/event stage (not in port): codes \(g.codes)"); gateGrace = 120; GameLog.log("GATE unported stage=\(stage) gate=(\(g.x),\(g.y)) codes=\(g.codes)"); return
             }
@@ -5617,7 +5691,14 @@ final class ArenaScene: SKScene {
             return
         }
         guard let n = Self.bossNext[stage] else { reset(); return }
-        GameLog.log("BOSS clear stage=\(stage) -> \(n.1) code=\(n.0)")
+        // v4.225: clear the pending bytes the MAP002/MAP003 gates read
+        // (DS:0x7b19 Boss1 end, DS:0x7b2a Boss3 end file 0xDDA39, DS:0x7b2b
+        // Boss2 completion file 0xE97F5). Set before the stage change so the
+        // autoSave in the stage didSet persists them.
+        if stage == "MAPBOSS1" { boss1Done = true }
+        else if stage == "MAPBOSS3" { boss3Done = true }
+        else if stage == "MAPBOSS2" { boss2Done = true }
+        GameLog.log("BOSS clear stage=\(stage) -> \(n.1) code=\(n.0) bossDone=(\(boss1Done),\(boss2Done),\(boss3Done))")
         arrivedFromCode = n.0; arrivedStartPoint = n.2; carry = true
         stage = n.1
         onStageChange?(n.1)
@@ -5823,8 +5904,8 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0; arrivedStartPoint = 0 }
-        invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; for r in rocketFlying { r.node.removeFromParent() }; rocketFlying = []; pstate = .idle; score = 0; spawnTimer = 30
+        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; specialKey = 0; cards = 0; arrivedFromCode = 0; arrivedStartPoint = 0 }   // v4.225: specialKey/cards too — a new game used to inherit them (restoreSave reassigns them after this reset)
+        invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; for r in rocketFlying { r.node.removeFromParent() }; rocketFlying = []; pstate = .idle; deadT = 0; spawnTimer = 30
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
         refreshPlayer()
@@ -5832,7 +5913,13 @@ final class ArenaScene: SKScene {
     }
 
     private func loadMaxHP() -> Int {
-        maxHP = Combat.damageTable["Player\(character)Level\(level)"]?["0x160"] ?? 50
+        // v4.225: DOS initLevel max energy (+0x103): Lv1 56, Lv2 76, Lv3 108,
+        // Lv4 164, Lv5 216, Sp 216 (both characters; CPU Lv1 file 0x71502).
+        // The old value read damageTable 0x160 (50/55/60/65/70/90) — 0x15f/
+        // 0x160 are thunder range fields, not HP. The HUD bar is a single
+        // 108px segment scaled by pHP/maxHP, so 216 maps to a full bar and
+        // can never overflow the frame (DOS draws up to 3x108 segments).
+        maxHP = ["1": 56, "2": 76, "3": 108, "4": 164, "5": 216, "Sp": 216][level] ?? 56
         return maxHP
     }
     private var playerDead: Bool { if case .dead = pstate { return true } else { return false } }
@@ -5849,19 +5936,20 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: score, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems)   // v4.206: inactive character level/gems
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone)   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
     private func autoSave() {
         guard !isRestoring, let s = saveSnapshot() else { return }
         SaveStore.save(s, slot: activeSlot)
-        GameLog.log("SAVE auto slot=\(activeSlot) stage=\(s.stage) level=\(s.level) lives=\(s.lives) gems=\(s.gems) score=\(s.score)")
+        GameLog.log("SAVE auto slot=\(activeSlot) stage=\(s.stage) level=\(s.level) lives=\(s.lives) gems=\(s.gems)")
     }
     /// Continue a saved run: fresh stage entry (full HP, stage-start spawn, like the
     /// DOS load screen) with the saved character/level/inventory restored afterwards.
-    /// reset() always clears lives/score (and gems/bombs/mines/rockets when carry is
-    /// false), so the saved fields are assigned AFTER the stage reset below.
+    /// reset() always clears lives (and gems/bombs/mines/rockets/specialKey/cards
+    /// when carry is false, v4.225), so the saved fields are assigned AFTER the
+    /// stage reset below.
     func restoreSave(_ s: SaveData) {
         isRestoring = true
         defer { isRestoring = false }
@@ -5882,11 +5970,12 @@ final class ArenaScene: SKScene {
         map006PunchDone = s.map006PunchDone; map006BonusDone = s.map006BonusDone; map006Rock280Done = s.map006Rock280Done; map006Rock264Done = s.map006Rock264Done   // v4.197: before buildStage — Stage6Control1/5 arming + gate-rock spawns read them
         extraCondensersDone = Set(s.extraCondensersDone)   // v4.198: before buildStage/reset — remnant drawing reads it
         map004Statue10Done = s.map004Statue10Done   // v4.200: before buildStage — Stander1 tag + statue gating read it
+        boss1Done = s.boss1Done; boss2Done = s.boss2Done; boss3Done = s.boss3Done; map004KeyDone = s.map004KeyDone   // v4.225: before buildStage — rebuildRocks reads map004KeyDone; stepGates reads the boss flags
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
         if stage == s.stage { buildStage(); reset(); syncBgm() } else { stage = s.stage }  // didSet: buildStage + reset + syncBgm (+ autoSave, suppressed)
-        lives = s.lives; gems = s.gems; score = s.score
+        lives = s.lives; gems = s.gems
         specialKey = s.specialKey; cards = s.cards
         bombs = s.bombs; mines = s.mines; rockets = s.rockets
         otherLevel = s.otherLevel; otherGems = s.otherGems   // v4.206
@@ -5898,7 +5987,7 @@ final class ArenaScene: SKScene {
         specialRoomDone = s.stage == "MAPSPCL" ? false : s.specialRoomDone
         pHP = maxHP
         onStageChange?(stage); onLevelChange?(level)
-        GameLog.log("SAVE continue slot=\(s.slot) char=\(s.character) level=\(s.level) stage=\(s.stage) lives=\(s.lives) gems=\(s.gems) score=\(s.score)")
+        GameLog.log("SAVE continue slot=\(s.slot) char=\(s.character) level=\(s.level) stage=\(s.stage) lives=\(s.lives) gems=\(s.gems)")
         onStatus?("CONTINUE \(s.character) Lv\(s.level) \(s.stage)")
     }
 
@@ -5920,6 +6009,8 @@ final class ArenaScene: SKScene {
         map006PunchDone = false; map006BonusDone = false; map006Rock280Done = false; map006Rock264Done = false   // v4.197
         extraCondensersDone = []   // v4.198
         map004Statue10Done = false   // v4.200
+        boss1Done = false; boss2Done = false; boss3Done = false; map004KeyDone = false   // v4.225
+        specialKey = 0; cards = 0   // v4.225: a new game starts with no keys/cards (reset() non-carry also zeroes them)
         otherLevel = "1"; otherGems = 0; selectedItem = 0   // v4.206
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
     }
@@ -5940,18 +6031,25 @@ final class ArenaScene: SKScene {
         case .idle: if jumpT < 0, fallT < 0 { startAttack(0) }
         case .attack(let m, let t) where t >= 2 && m < combo - 1: queuedNext = true
         case .dead:
-            if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
-                lives -= 1; pHP = maxHP; heatPending = -108; invuln = 60; pstate = .idle
-                // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
-                px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pz = 0
-                dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
-                if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
-                GameLog.log("REVIVE lives=\(lives) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage.isEmpty ? "flat" : stage)")
-            } else {
-                GameLog.log("GAMEOVER lives=0 stage=\(stage.isEmpty ? "flat" : stage)")
-                startGameOver()   // v4.159: exe gameOver sequence (letters + EffectQuake2), then title/reset
-            }
+            advanceDeath()   // v4.225: ATTACK skips the death wait (auto-advance in stepPlayer)
         default: break
+        }
+    }
+
+    /// v4.225: leave .dead — revive while lives remain, else game over.
+    /// Called by ATTACK (skip) and by stepPlayer after the death wait.
+    private func advanceDeath() {
+        guard playerDead else { return }
+        if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
+            lives -= 1; pHP = maxHP; heatPending = -108; invuln = 60; pstate = .idle
+            // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
+            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pz = 0
+            dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
+            if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
+            GameLog.log("REVIVE lives=\(lives) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage.isEmpty ? "flat" : stage)")
+        } else {
+            GameLog.log("GAMEOVER lives=0 stage=\(stage.isEmpty ? "flat" : stage)")
+            startGameOver()   // v4.159: exe gameOver sequence (letters + EffectQuake2), then title/reset
         }
     }
 
@@ -6046,7 +6144,7 @@ final class ArenaScene: SKScene {
     /// v4.206: Android-style character swap (remaster feature; DOS 1P has no
     /// swap key — P1 keys are only Up/Down/Left/Right/Attack/Jump/Down2/Item,
     /// symbols file 0x3D33C..0x3D343). In place: position/facing/HP/lives/
-    /// score/items carry over; level+gems are per-character (Android
+    /// items carry over; level+gems are per-character (Android
     /// MainStatus), so swapping at Sp brings in the other character at its
     /// own level (Sp only if it reached Sp itself). Blocked during dialog,
     /// cutscenes (locked), warp select, game over, air/fall/drop, any
@@ -7113,10 +7211,10 @@ final class ArenaScene: SKScene {
         refreshPlayer()
         updateDebug()
         let clearTag = bossClearTimer > 0 ? "  STAGE CLEAR" : ""
-        // v4.206: HUD order aligned to the Android reference (gems, LV, HP, score).
+        // v4.206: HUD order aligned to the Android reference (gems, LV, HP).
         let need = Self.gemNeed[level] ?? 0
         // v4.223: DOS shows gem count + level only (no HP number, no
-        // score/KO in the DOS HUD); status flags stay as small suffixes.
+        // KO count in the DOS HUD); status flags stay as small suffixes.
         var t = clearTag + "GEM \(need < 100000 ? String(format: "%03d/%03d", gems, need) : "---") LV\(level)"
         if glove { t += " glove" }
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
@@ -7167,7 +7265,15 @@ final class ArenaScene: SKScene {
         switch pstate {
         case .tired(let dur, let t):                              // A_Tired: 22-frame loop for 0x13a ticks, then back to stand
             pstate = t >= dur ? .idle : .tired(dur, t + 1)
-        case .dead: return
+        case .dead:
+            // v4.225: DOS advances on its own after the death animation;
+            // the port waited for ATTACK forever. Auto-advance after 105
+            // ticks (3.5 s at 30 Hz; the port death pose is a single frame,
+            // so this is the wait, not an animation length). ATTACK still
+            // skips via attackPressed -> advanceDeath.
+            deadT += 1
+            if deadT >= 105 { GameLog.log("DEAD auto-advance deadT=\(deadT) lives=\(lives)"); advanceDeath() }
+            return
         case .hurt(let t):
             if hurtVX != 0 { let nx = px + hurtVX; if !inStage || walkable(nx, py) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
             pstate = t >= 19 ? .idle : .hurt(t + 1)
@@ -8592,7 +8698,7 @@ final class ArenaScene: SKScene {
 
     /// Enemy death. Generic enemies: 12-tick fade, ENEMYDIE + gems at once (port convention).
     /// Motor: the exe death state 0x51 (see startMotorDeath) — the sound and gems are deferred to the
-    /// end of the ~114-tick animation, so only the score is taken here.
+    /// end of the ~114-tick animation, so nothing is taken here.
     private func killEnemy(_ i: Int) {
         if enemies[i].kind == "MotorBoss" {
             // v4.171: HP <= 0 does not kill the boss node. The process tail (file
@@ -8600,25 +8706,22 @@ final class ArenaScene: SKScene {
             // then ControlMotorBoss runs the end dialog and the SpecialKey exit; the
             // node is only removed once the key is taken (see the MAPBOSS2 clear
             // branch). Gems/energy come from state 81, not a generic drop.
-            score += 1
             GameLog.log("BOSS2 hp<=0 state=\(enemies[i].bState) pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
             return
         }
         if enemies[i].kind == "Cooler" {
             // v4.172: death state 4 (file 0xE1E00) runs in stepCoolers: quake, pangs,
             // sounds, then the node is removed. No gem drop in the exe.
-            score += 1
             GameLog.log("BOSS3 cooler destroyed pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
             return
         }
         if enemies[i].kind == "Megatron" {
             // v4.173: death state 118 (0x76) in stepMegatron; gems 7, then removal.
-            score += 1
             GameLog.log("BOSS4 hp<=0 death state 118")
             return
         }
         if enemies[i].kind == "Motor" { startMotorDeath(i); return }
-        enemies[i].dead = true; enemies[i].dying = 12; score += 1; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i)
+        enemies[i].dead = true; enemies[i].dying = 12; Sfx.play("ENEMYDIE"); explodeIfBomb(i); dropGems(i)   // v4.225: invented score system removed (no HUD showed it since v4.223)
     }
 
     /// Motor death entry (Motor::setAttacked, file 0xD9840, killing hit): pending state 0x51, hold [0x6e]=8,
@@ -8635,7 +8738,6 @@ final class ArenaScene: SKScene {
         enemies[i].lift = 0
         enemies[i].mHold = 8
         enemies[i].m7a = 2
-        score += 1
         Sfx.play("HITB")
     }
 
@@ -9799,7 +9901,7 @@ final class ArenaScene: SKScene {
             if t > 69 { go(12) }
         case 12:                                                      // fade out (exe 0x15): 100 ticks
             enemies[i].node.alpha = max(0, CGFloat(100 - t) / 100)
-            if t > 99 { enemies[i].dead = true; enemies[i].dying = 1; score += 1 }
+            if t > 99 { enemies[i].dead = true; enemies[i].dying = 1 }
         default:                                                      // ground attack (exe state 3): frame 0x87f + t (phase 2: 0x81f + t), shot at t == 42 (guessed shock 14)
             enemies[i].fr = (phase2 ? 2079 : 2175) + min(t, 53)
             if t == 42 && abs(dx) < 90 && abs(dy) < 20 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(14) }
@@ -9854,7 +9956,7 @@ final class ArenaScene: SKScene {
         let kind = pool[Int.random(in: 0..<pool.count, using: &rng)]
         guard let k = cfg.enemies[kind] else { return }
         let fromLeft = Int.random(in: 0..<2, using: &rng) == 0
-        let strong = kind == "Stander1" && score > 0 && score % 4 == 3
+        let strong = false   // v4.225: the score%4==3 Stander1 variant was invented with the removed score system
         let x: CGFloat = k.still == true ? CGFloat(Int.random(in: 80..<max(81, Int(size.width) - 80), using: &rng)) : (fromLeft ? -10 : size.width + 10)
         let y = CGFloat(Int.random(in: Int(floorMin)...Int(floorMax), using: &rng))
         let node = ActorNode(set: k.set)

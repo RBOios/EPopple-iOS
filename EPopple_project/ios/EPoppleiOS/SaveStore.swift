@@ -41,7 +41,7 @@ struct SaveData: Codable, Equatable {
     var stage: String           // "MAP000" etc.; never "" (the flat arena is not saved)
     var lives: Int              // spare lives (DOS does not store lives; port extension)
     var gems: Int
-    var score: Int              // DOS does not store score; port extension
+    var score: Int = 0          // v4.225: score system removed; field kept (always 0) so old saves decode and a rollback build still finds it
     var specialKey: Int
     var cards: Int
     var bombs: Int
@@ -160,6 +160,16 @@ struct SaveData: Codable, Equatable {
     /// starts fresh, exactly like a first swap).
     var otherLevel: String = "1"
     var otherGems: Int = 0
+    /// v4.225: boss-completion flags for the conditional MAP002/MAP003 gates
+    /// — exe pending bytes DS:0x7b19 (Boss1), DS:0x7b2b (Boss2), DS:0x7b2a
+    /// (Boss3), inverted here (true = done). map004KeyDone = the MAP004
+    /// BigRock SpecialKey has been taken (no respawn/re-grant). Defaults
+    /// false so older saves decode (their boss gates simply re-arm; no
+    /// soft-lock — Boss1/Boss3/Boss2 can be fought again on the way).
+    var boss1Done: Bool = false
+    var boss2Done: Bool = false
+    var boss3Done: Bool = false
+    var map004KeyDone: Bool = false
     /// Short stage label for the title screen ("Stage 6" etc.); falls back to the raw code.
     var stageLabel: String {
         switch stage {
@@ -178,6 +188,68 @@ struct SaveData: Codable, Equatable {
         case "MAPOCK": return "Final: Ock"
         default: return stage
         }
+    }
+}
+
+/// v4.225: tolerant decoding. Swift's synthesised Decodable ignores property
+/// default values (a missing key throws), so every field added after v4.132
+/// would have made older saves fail to decode despite the defaults above.
+/// This decoder treats every missing key as its default; unknown keys (e.g.
+/// a future field read by this build) are ignored as usual. Encoding stays
+/// synthesised and writes every field. The memberwise initializer is kept
+/// because this lives in an extension.
+extension SaveData {
+    // Internal (not private): the synthesised encode(to:) in the main declaration must see it.
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion, savedAt, slot, character, level, stage, lives, gems, score, specialKey, cards, bombs, mines, rockets, specialRoomDone, warpActive, snowBomb1Done, snowBomb2Done, pickedKeyDisks, speakerPasswordSolved, speakerPowerOn, speakerBridgeDone, map003EventStage, map002ArenaDone, map004HQStage, map000Event3Stage, map000Event4Done, map000CondenserDone, map002KidStage, map002PlatDone, map004CardStage, map004PuzzleDone, map001OldStage, map006PunchDone, map006BonusDone, map006Rock280Done, map006Rock264Done, extraCondensersDone, map004Statue10Done, otherLevel, otherGems, boss1Done, boss2Done, boss3Done, map004KeyDone
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        savedAt = try c.decodeIfPresent(Date.self, forKey: .savedAt) ?? Date()
+        slot = try c.decodeIfPresent(Int.self, forKey: .slot) ?? 1
+        character = try c.decodeIfPresent(String.self, forKey: .character) ?? "CPU"
+        level = try c.decodeIfPresent(String.self, forKey: .level) ?? "1"
+        stage = try c.decodeIfPresent(String.self, forKey: .stage) ?? ""
+        lives = try c.decodeIfPresent(Int.self, forKey: .lives) ?? 2
+        gems = try c.decodeIfPresent(Int.self, forKey: .gems) ?? 0
+        score = try c.decodeIfPresent(Int.self, forKey: .score) ?? 0
+        specialKey = try c.decodeIfPresent(Int.self, forKey: .specialKey) ?? 0
+        cards = try c.decodeIfPresent(Int.self, forKey: .cards) ?? 0
+        bombs = try c.decodeIfPresent(Int.self, forKey: .bombs) ?? 0
+        mines = try c.decodeIfPresent(Int.self, forKey: .mines) ?? 0
+        rockets = try c.decodeIfPresent(Int.self, forKey: .rockets) ?? 0
+        specialRoomDone = try c.decodeIfPresent(Bool.self, forKey: .specialRoomDone) ?? false
+        warpActive = try c.decodeIfPresent([Int].self, forKey: .warpActive) ?? []
+        snowBomb1Done = try c.decodeIfPresent(Bool.self, forKey: .snowBomb1Done) ?? false
+        snowBomb2Done = try c.decodeIfPresent(Bool.self, forKey: .snowBomb2Done) ?? false
+        pickedKeyDisks = try c.decodeIfPresent([Int].self, forKey: .pickedKeyDisks) ?? []
+        speakerPasswordSolved = try c.decodeIfPresent(Bool.self, forKey: .speakerPasswordSolved) ?? false
+        speakerPowerOn = try c.decodeIfPresent(Bool.self, forKey: .speakerPowerOn) ?? false
+        speakerBridgeDone = try c.decodeIfPresent(Bool.self, forKey: .speakerBridgeDone) ?? false
+        map003EventStage = try c.decodeIfPresent(Int.self, forKey: .map003EventStage) ?? 0
+        map002ArenaDone = try c.decodeIfPresent(Bool.self, forKey: .map002ArenaDone) ?? false
+        map004HQStage = try c.decodeIfPresent(Int.self, forKey: .map004HQStage) ?? 0
+        map000Event3Stage = try c.decodeIfPresent(Int.self, forKey: .map000Event3Stage) ?? 0
+        map000Event4Done = try c.decodeIfPresent(Bool.self, forKey: .map000Event4Done) ?? false
+        map000CondenserDone = try c.decodeIfPresent(Bool.self, forKey: .map000CondenserDone) ?? false
+        map002KidStage = try c.decodeIfPresent(Int.self, forKey: .map002KidStage) ?? 0
+        map002PlatDone = try c.decodeIfPresent(Bool.self, forKey: .map002PlatDone) ?? false
+        map004CardStage = try c.decodeIfPresent(Int.self, forKey: .map004CardStage) ?? 0
+        map004PuzzleDone = try c.decodeIfPresent(Bool.self, forKey: .map004PuzzleDone) ?? false
+        map001OldStage = try c.decodeIfPresent(Int.self, forKey: .map001OldStage) ?? 0
+        map006PunchDone = try c.decodeIfPresent(Bool.self, forKey: .map006PunchDone) ?? false
+        map006BonusDone = try c.decodeIfPresent(Bool.self, forKey: .map006BonusDone) ?? false
+        map006Rock280Done = try c.decodeIfPresent(Bool.self, forKey: .map006Rock280Done) ?? false
+        map006Rock264Done = try c.decodeIfPresent(Bool.self, forKey: .map006Rock264Done) ?? false
+        extraCondensersDone = try c.decodeIfPresent([Int].self, forKey: .extraCondensersDone) ?? []
+        map004Statue10Done = try c.decodeIfPresent(Bool.self, forKey: .map004Statue10Done) ?? false
+        otherLevel = try c.decodeIfPresent(String.self, forKey: .otherLevel) ?? "1"
+        otherGems = try c.decodeIfPresent(Int.self, forKey: .otherGems) ?? 0
+        boss1Done = try c.decodeIfPresent(Bool.self, forKey: .boss1Done) ?? false
+        boss2Done = try c.decodeIfPresent(Bool.self, forKey: .boss2Done) ?? false
+        boss3Done = try c.decodeIfPresent(Bool.self, forKey: .boss3Done) ?? false
+        map004KeyDone = try c.decodeIfPresent(Bool.self, forKey: .map004KeyDone) ?? false
     }
 }
 
