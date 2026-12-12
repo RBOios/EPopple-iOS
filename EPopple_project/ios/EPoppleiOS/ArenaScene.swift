@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.253 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.254 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -4832,14 +4832,48 @@ final class ArenaScene: SKScene {
     // BACKST3 sprite 11+ moving +x at drawY 702/846/754/986/1021, speeds
     // 5/3/5/7/7, x bounds from the ctor constants. (Spawn y=1 rows are the
     // ctor ebx arg, not a map y; drawY is the ecx arg.)
-    private struct ConveyVisual { let node: ActorNode; var x: CGFloat; var y: CGFloat; let vx: CGFloat; let vy: CGFloat; let wrap: CGFloat; let base: Int; let mod: Int; var t = 0 }
+    // v4.254: DOS ConveyArrow state machine (process file 0x5E860, show
+    // file 0x5EA00). Travel state keeps ONE sprite (BACK 14 diagonal /
+    // BACKST3 11 +x) and moves at speed/4 px/tick — the same rate the
+    // belt pushes the player (stepConvey), so arrows ride with the belt.
+    // Only at the belt end does it switch to the curl state: sprites
+    // 15..21 (BACK) / 12..17 (BACKST3) squash flat as the arrow rolls
+    // under the roller, then it hides and respawns at the belt start.
+    // The old port cycled the curl frames during the whole trip and
+    // wrapped by a fixed length from each arrow's *initial* position, so
+    // arrows morphed mid-belt and the lead arrow travelled a full belt
+    // length past the end, sticking out below/outside the belt.
+    // Diagonal arrows all share one start (controller x-52, y+30; ctor
+    // file 0x5E7D0 stores it at +0/+4) with phase counters 306/156/6
+    // (controller process file 0x5ECE0); travel ends at counter > 330
+    // (82.5px per axis), curl counter thresholds 9/16/27/36/45/54/60
+    // pick frames 15..21/hidden, reset at curl > 119. During curl
+    // frames 18/19/20 the arrow keeps rolling +y at 131/142/142 x
+    // speed/256 px/tick (exe fixed-point), inside the belt end.
+    private struct ConveyVisual {
+        let node: ActorNode
+        var x: CGFloat; var y: CGFloat          // map coords (sprite top-left)
+        let startX: CGFloat; let startY: CGFloat
+        let speed: CGFloat                      // 0 = static machine/eye
+        let diagonal: Bool
+        let endX: CGFloat                       // +x belts: curl trigger x
+        var counter: CGFloat = 0                // DOS +0x10 travel counter
+        var curl: CGFloat = 0                   // DOS +0x42 curl counter
+        var curling = false
+    }
     private var conveyVisuals: [ConveyVisual] = []
-    private func addConveyVisual(set: String, sprite: Int, x: CGFloat, mapY: CGFloat, vx: CGFloat = 0, vy: CGFloat = 0, wrap: CGFloat = 0, base: Int = -1, mod: Int = 1) {
+    private func addConveyVisual(set: String, sprite: Int, x: CGFloat, mapY: CGFloat,
+                                 startX: CGFloat? = nil, startY: CGFloat? = nil,
+                                 speed: CGFloat = 0, diagonal: Bool = false,
+                                 endX: CGFloat = 0, counter: CGFloat = 0) {
         let n = ActorNode(set: set)
-        if base >= 0 { n.showSprite(base) } else { n.showSprite(sprite) }
+        n.showSprite(sprite)
         n.position = CGPoint(x: x, y: sceneY(mapY)); n.zPosition = 1990 - sceneY(mapY)
         addChild(n)
-        conveyVisuals.append(ConveyVisual(node: n, x: x, y: mapY, vx: vx, vy: vy, wrap: wrap, base: base, mod: mod))
+        conveyVisuals.append(ConveyVisual(node: n, x: x, y: mapY,
+                                          startX: startX ?? x, startY: startY ?? mapY,
+                                          speed: speed, diagonal: diagonal,
+                                          endX: endX, counter: counter))
     }
 
     private func buildLeftovers198() {
@@ -4867,9 +4901,13 @@ final class ArenaScene: SKScene {
             addConveyVisual(set: set, sprite: 22, x: x - 63, mapY: y + 10)
             addConveyVisual(set: set, sprite: 27, x: x - 84, mapY: y - 11)
             addConveyVisual(set: set, sprite: 28, x: x - 27, mapY: y - 12)
-            for (ox, oy) in [(28, 110), (-12, 70), (-52, 30)] as [(CGFloat, CGFloat)] {
+            // Initial positions are phase snapshots along the belt; every
+            // arrow resets to the shared start (x-52, y+30) inside the
+            // machine mouth, so none can travel past the belt end.
+            for (ox, oy, phase) in [(28, 110, 306), (-12, 70, 156), (-52, 30, 6)] as [(CGFloat, CGFloat, CGFloat)] {
                 addConveyVisual(set: set, sprite: 14, x: x + ox, mapY: y + oy,
-                                vx: speed / 4, vy: speed / 4, wrap: 80, base: 14, mod: 8)
+                                startX: x - 52, startY: y + 30,
+                                speed: speed, diagonal: true, counter: phase)
             }
         }
         if stage == "MAP003" {
@@ -4882,9 +4920,14 @@ final class ArenaScene: SKScene {
                 ([1324, 1409], 1021, 7, 138),
             ]
             for (xs, drawY, speed, wrap) in rows {
+                // All arrows on a belt share the same start/end: curl
+                // triggers one sprite width before the belt end so the
+                // arrow is never drawn outside the rail, then respawns
+                // at the belt start (spacing is preserved by phase).
                 for x in xs {
                     addConveyVisual(set: "BACKST3", sprite: 11, x: x, mapY: drawY,
-                                    vx: speed / 4, vy: 0, wrap: wrap, base: 11, mod: 7)
+                                    startX: xs[0], startY: drawY,
+                                    speed: speed, endX: xs[0] + wrap - 9)
                 }
             }
         }
@@ -4896,18 +4939,64 @@ final class ArenaScene: SKScene {
             n.show(90 + hintVideoT % 128)
             hintVideoShadow?.showSprite(247 + hintVideoT % 2)
         }
-        for i in conveyVisuals.indices where conveyVisuals[i].wrap > 0 {
-            conveyVisuals[i].t += 1
-            conveyVisuals[i].x += conveyVisuals[i].vx
-            conveyVisuals[i].y += conveyVisuals[i].vy
-            if conveyVisuals[i].t > Int(conveyVisuals[i].wrap / max(0.01, conveyVisuals[i].vx)) {
-                conveyVisuals[i].t = 0
-                conveyVisuals[i].x -= conveyVisuals[i].wrap
-                conveyVisuals[i].y -= conveyVisuals[i].vy * conveyVisuals[i].wrap / max(0.01, conveyVisuals[i].vx)
+        for i in conveyVisuals.indices where conveyVisuals[i].speed > 0 {
+            var v = conveyVisuals[i]
+            if !v.curling {
+                // Travel: fixed arrow sprite, belt speed (speed/4 px/tick,
+                // matching stepConvey's push at 60 ticks).
+                v.node.isHidden = false; v.node.alpha = 1
+                v.node.showSprite(v.diagonal ? 14 : 11)
+                if v.diagonal {
+                    v.counter += v.speed
+                    v.x += v.speed / 4; v.y += v.speed / 4
+                    if v.counter > 330 { v.curling = true; v.curl = 0 }
+                } else {
+                    v.x += v.speed / 4
+                    if v.x >= v.endX { v.x = v.endX; v.curling = true; v.curl = 0 }
+                }
+            } else if v.diagonal {
+                // Curl under the roller (DOS thresholds, file 0x5E8E3):
+                // frames squash 15->21, then hidden, then respawn.
+                if v.curl > 119 {
+                    v.curling = false; v.counter = 0; v.curl = 0
+                    v.x = v.startX; v.y = v.startY
+                    v.node.isHidden = false; v.node.showSprite(14)
+                } else {
+                    let frame: Int
+                    switch v.curl {
+                    case ..<9: frame = 15
+                    case ..<16: frame = 16
+                    case ..<27: frame = 17
+                    case ..<36: frame = 18; v.y += 131 * v.speed / 256
+                    case ..<54: frame = v.curl < 45 ? 19 : 20; v.y += 142 * v.speed / 256
+                    case ..<60: frame = 21
+                    default: frame = 21; v.node.isHidden = true
+                    }
+                    if v.curl < 60 {
+                        v.node.isHidden = false; v.node.showSprite(frame)
+                        // Final squash fades into the roller so the arrow
+                        // never reads as sticking out past the belt end.
+                        v.node.alpha = v.curl < 45 ? 1 : max(0.25, 1 - (v.curl - 45) / 20)
+                    }
+                    v.curl += v.speed
+                }
+            } else {
+                // MAP003 +x curl: BACKST3 12..17 squash at the belt end,
+                // hidden, respawn at the start (reset counter > 40 in exe).
+                if v.curl > 40 {
+                    v.curling = false; v.curl = 0
+                    v.x = v.startX; v.y = v.startY
+                    v.node.isHidden = false; v.node.showSprite(11)
+                } else {
+                    v.node.isHidden = false
+                    v.node.alpha = v.curl < 28 ? 1 : max(0.25, 1 - (v.curl - 28) / 16)
+                    v.node.showSprite(12 + min(5, Int(v.curl / 6.5)))
+                    v.curl += v.speed
+                }
             }
-            let v = conveyVisuals[i]
             v.node.position = CGPoint(x: v.x, y: sceneY(v.y))
-            if v.base >= 0 { v.node.showSprite(v.base + (v.t / 7) % v.mod) }
+            v.node.zPosition = 1990 - sceneY(v.y)   // above belt, below characters
+            conveyVisuals[i] = v
         }
         guard stage == "MAP002" else { return }
         rollerT += 1
