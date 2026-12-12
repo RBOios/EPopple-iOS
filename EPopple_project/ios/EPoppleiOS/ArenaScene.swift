@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.256 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.257 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -3336,8 +3336,28 @@ final class ArenaScene: SKScene {
             if playerGroundGate(px + vx, py, axisX: true, allowPitEntry: true) { px += vx }
             if playerGroundGate(px, py + vy, axisX: false, allowPitEntry: true) { py += vy }
         }
-        for i in enemies.indices where (enemies[i].kind == "Chip1" || enemies[i].kind == "Chip2") && !enemies[i].dead && enemies[i].fallT < 0 {
-            if let (vx, vy) = belt(enemies[i].x, enemies[i].y) {
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 {
+            // v4.257: a thrown enemy lying on the belt (down/get-up, and
+            // plain stun/slide) is carried with it — user threw one onto
+            // the MAP000 rail and it lay there unmoved while the belt ran
+            // under it. DOS only documents Chip1/Chip2/Trash1 riding
+            // (getAttrConvey callers, v4.183); a downed body riding is
+            // the physical expectation and a deliberate extension.
+            // Airborne (throw flight, lift) and TimeWatch-frozen enemies
+            // are not carried. Movement uses airOK (floor or pit, no
+            // wall/rock) instead of the foot gate, so the belt can carry
+            // the body off the edge, where maybeStartGenericFall drops
+            // it like any other enemy fall; belt attr reads 0 over the
+            // pit, so it cannot be carried across a gap.
+            let downCarry = freezeTimer == 0 && enemies[i].throwT < 0 && enemies[i].lift == 0
+                && (enemies[i].downT > 0 || enemies[i].stun > 0)
+            guard enemies[i].kind == "Chip1" || enemies[i].kind == "Chip2" || downCarry,
+                  let (vx, vy) = belt(enemies[i].x, enemies[i].y) else { continue }
+            if downCarry {
+                if airOK(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx }
+                if airOK(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy }
+                maybeStartGenericFall(i)
+            } else {
                 if walkable(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx }
                 if walkable(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy }
             }
@@ -4958,6 +4978,7 @@ final class ArenaScene: SKScene {
                 // Travel: fixed arrow sprite, belt speed (speed/4 px/tick,
                 // matching stepConvey's push at 60 ticks).
                 v.node.isHidden = false; v.node.alpha = 1
+                v.node.xScale = 1; v.node.yScale = 1
                 v.node.showSprite(v.diagonal ? 14 : 11)
                 if v.diagonal {
                     v.counter += v.speed
@@ -4967,47 +4988,57 @@ final class ArenaScene: SKScene {
                     v.x += v.speed / 4
                     if v.x >= v.endX { v.x = v.endX; v.curling = true; v.curl = 0 }
                 }
-            } else if v.diagonal {
-                // Curl under the roller (DOS thresholds, file 0x5E8E3):
-                // frames squash 15->21, then hidden, then respawn.
-                if v.curl > 119 {
+            } else {
+                // v4.257: continuous roll-under instead of the DOS frame
+                // steps (BACK 15..21 / BACKST3 12..17). The stepped
+                // frames held still while flattening, then rolled and
+                // faded in jumps — still unnatural after v4.255 moved
+                // the start to the belt end (user video). Now the travel
+                // sprite itself wraps around the roller: it keeps
+                // feeding in at belt speed, decelerating as the leading
+                // edge wraps, and squashes continuously toward that
+                // leading edge (bottom-right diagonal / right +x), so
+                // the tip stays pinned at the roller while the tail
+                // feeds in and flattens. Alpha only fades in the last
+                // fifth, to zero, so there is no hide pop. Total cycle
+                // length (travel + curl + hidden) is unchanged, so
+                // arrow spacing is preserved.
+                let total: CGFloat = v.diagonal ? 60 : 40
+                if v.curl > (v.diagonal ? 119 : 40) {
                     v.curling = false; v.counter = 0; v.curl = 0
                     v.x = v.startX; v.y = v.startY
-                    v.node.isHidden = false; v.node.showSprite(14)
-                } else {
-                    let frame: Int
-                    switch v.curl {
-                    case ..<9: frame = 15
-                    case ..<16: frame = 16
-                    case ..<27: frame = 17
-                    case ..<36: frame = 18; v.y += 131 * v.speed / 256
-                    case ..<54: frame = v.curl < 45 ? 19 : 20; v.y += 142 * v.speed / 256
-                    case ..<60: frame = 21
-                    default: frame = 21; v.node.isHidden = true
-                    }
-                    if v.curl < 60 {
-                        v.node.isHidden = false; v.node.showSprite(frame)
-                        // Final squash fades into the roller so the arrow
-                        // never reads as sticking out past the belt end.
-                        v.node.alpha = v.curl < 45 ? 1 : max(0.25, 1 - (v.curl - 45) / 20)
-                    }
+                    v.node.isHidden = false; v.node.alpha = 1
+                    v.node.xScale = 1; v.node.yScale = 1
+                    v.node.showSprite(v.diagonal ? 14 : 11)
+                } else if v.curl >= total {
+                    v.node.isHidden = true   // fully rolled under; respawn at cycle end
                     v.curl += v.speed
-                }
-            } else {
-                // MAP003 +x curl: BACKST3 12..17 squash at the belt end,
-                // hidden, respawn at the start (reset counter > 40 in exe).
-                if v.curl > 40 {
-                    v.curling = false; v.curl = 0
-                    v.x = v.startX; v.y = v.startY
-                    v.node.isHidden = false; v.node.showSprite(11)
                 } else {
+                    let p = v.curl / total
+                    let sm = p * p * (3 - 2 * p)   // smoothstep wrap progress
+                    let feed = v.speed / 4 * (1 - sm)   // leading edge decelerates into the roller
+                    v.x += feed
+                    if v.diagonal { v.y += feed }
                     v.node.isHidden = false
-                    v.node.alpha = v.curl < 28 ? 1 : max(0.25, 1 - (v.curl - 28) / 16)
-                    v.node.showSprite(12 + min(5, Int(v.curl / 6.5)))
+                    v.node.showSprite(v.diagonal ? 14 : 11)
+                    if v.diagonal {
+                        v.node.xScale = 1 - 0.35 * sm
+                        v.node.yScale = max(0.12, 1 - 0.88 * pow(sm, 1.2))
+                    } else {
+                        v.node.xScale = max(0.12, 1 - 0.88 * pow(sm, 1.2))
+                        v.node.yScale = 1 - 0.3 * sm
+                    }
+                    v.node.alpha = p < 0.8 ? 1 : max(0, 1 - (p - 0.8) / 0.2)
                     v.curl += v.speed
                 }
             }
-            v.node.position = CGPoint(x: v.x, y: sceneY(v.y))
+            // Squash anchors at the leading edge: sprite parts hang
+            // below/right of the node origin (anchor top-left), so
+            // offset by the squashed-away extent (BACK 14 is 18x14,
+            // BACKST3 11 is 9x8) to keep the tip at the roller.
+            let aw: CGFloat = v.diagonal ? 18 : 9, ah: CGFloat = v.diagonal ? 14 : 8
+            v.node.position = CGPoint(x: v.x + (1 - v.node.xScale) * aw,
+                                      y: sceneY(v.y) - (1 - v.node.yScale) * ah)
             v.node.zPosition = 1990 - sceneY(v.y)   // above belt, below characters
             conveyVisuals[i] = v
         }
