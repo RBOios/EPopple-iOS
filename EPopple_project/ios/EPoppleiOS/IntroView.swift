@@ -1,26 +1,31 @@
 import SwiftUI
 
-/// v4.131: intro slideshow (DOS: playLogo -> playVisual, before the title).
+/// v4.267: intro movies (DOS: playLogo -> playVisual, before the title),
+/// played full-motion from H.264 mp4 conversions of the original FLI files
+/// (tools/export_movie.py): Byte.pop logo (90 frames @ 17.5 fps, ~5.1 s) then
+/// Scene.pop intro (855 frames @ 14 fps, ~61 s, CD track 2), tap/gamepad to
+/// skip, as in the original. LOGO1/LOGO2 WAVs play over the logo (v4.230);
+/// track 2 starts with the scene and does not loop.
 ///
-/// The original plays two FLI movies: Byte.pop (90 frames, "BYTE SHOCK!" logo) and
-/// Scene.pop (855 frames, 14 fps, ~61 s, CD track 2, skippable with Enter/Esc/click).
-/// The port shows the decoded sample frames as a slideshow instead of the full FLI
-/// (855 frames would be ~40 MB of PNGs): logo 10 frames x 0.45 s (~4.5 s, DOS ~5.1 s),
-/// intro 36 frames x 1.0 s (~36 s, DOS ~61 s — compressed, documented in ARENA.md).
-/// Tap anywhere to skip to the title, as in the original.
+/// v4.131 showed decoded sample PNGs as a slideshow (logo 10 x 0.45 s, intro
+/// 36 x 1.0 s), which looked choppy; that path remains only as a fallback if
+/// an mp4 is missing from the bundle.
 ///
-/// Palette note (analysis open point #11): the samples were decoded with the FLI's
-/// internal palette. The exe swaps in SCENE1~6.PAL at frames 159/247/397/486/677;
-/// whether the external palettes match the internal one is unconfirmed, so the
-/// samples are used as decoded and the switch points are only marked by the extra
-/// frames 159/247/397/486/677 in the list.
+/// Palette: FLI-internal (see export_movie.py -- the exe's external
+/// SCENE1~6.PAL swaps land on black cut frames / frames where the FLI's own
+/// palette chunk already applies, so colours match the original).
 struct IntroView: View {
     var onDone: () -> Void
+    @StateObject private var movie = FliPlayer()
     @State private var index = 0
     @State private var finished = false
     @State private var gamepadHandlerID: UUID?   // v4.217: A/B/Menu skips, like tap
 
-    /// (image path, seconds on screen), logo first then intro.
+    private var logoURL: URL? { FliMovie.url("intro_logo.mp4") }
+    private var sceneURL: URL? { FliMovie.url("intro_scene.mp4") }
+    private var useMovie: Bool { logoURL != nil && sceneURL != nil }
+
+    /// Slideshow fallback steps: (image path, seconds on screen), logo first.
     private var steps: [(String, Double)] {
         TitleArt.logoFrames.map { ("intro_logo/byte_\($0).png", 0.45) } +
         TitleArt.sceneFrames.map { ("intro_scene/scene_\($0).png", 1.0) }
@@ -29,7 +34,10 @@ struct IntroView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if index < steps.count {
+            if useMovie {
+                FliMovieView(player: movie.player)
+                    .ignoresSafeArea()
+            } else if index < steps.count {
                 TitleArt.view(steps[index].0)
                     .aspectRatio(320.0 / 200.0, contentMode: .fit)
                     .id(index) // new identity per frame so the opacity transition crossfades
@@ -46,7 +54,6 @@ struct IntroView: View {
         .contentShape(Rectangle())
         .onTapGesture { finish(skipped: true) }
         .onAppear {
-            GameLog.log("INTRO start (logo 10 + scene 36 frames, LOGO1/2 + track 2)")
             // v4.230: DOS playLogo plays the LOGO1/LOGO2 WAVs (da2[52]/[53],
             // ~2.1 s / ~2.0 s) over the Byte.pop logo; CD track 2 starts
             // only with the Scene.pop intro and does not loop.
@@ -58,13 +65,28 @@ struct IntroView: View {
                     }
                 ))
             }
+            if useMovie, let logoURL, let sceneURL {
+                GameLog.log("INTRO start (mp4 logo+scene, LOGO1/2 + track 2)")
+                let sceneItem = movie.prepare(sceneURL)   // preload while logo plays
+                Sfx.play("LOGO1")
+                movie.play(movie.prepare(logoURL),
+                           cues: [(2.25, { Sfx.play("LOGO2") })]) {
+                    guard !finished else { return }
+                    Bgm.play(2, loop: false)
+                    movie.play(sceneItem) { finish(skipped: false) }
+                }
+            } else {
+                GameLog.log("INTRO start (slideshow fallback, LOGO1/2 + track 2)")
+            }
         }
         .onDisappear {
+            movie.stop()
             Bgm.stop(); Sfx.stopAll()
             GamepadManager.shared.clearHandlers(gamepadHandlerID)
             gamepadHandlerID = nil
         }
         .task {
+            if useMovie { return }   // mp4 path is driven by FliPlayer callbacks
             for (i, step) in steps.enumerated() {
                 if Task.isCancelled { return }
                 index = i
@@ -80,6 +102,7 @@ struct IntroView: View {
     private func finish(skipped: Bool) {
         guard !finished else { return }
         finished = true
+        movie.stop()
         GameLog.log("INTRO done skipped=\(skipped)")
         onDone()
     }
