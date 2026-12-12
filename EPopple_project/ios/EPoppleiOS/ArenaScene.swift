@@ -7246,7 +7246,7 @@ final class ArenaScene: SKScene {
         moveQX = 0; moveQY = 0; enterStand()
         tagT = 0; tagForced = forced; tagDropZ = 120
         refreshPlayer(); publishControlState(force: true)
-        Sfx.playSound(36)   // ITEMCHAN (beam-in/out voice/SFX of the mod are not copied; EPopple sound only)
+        Sfx.play("TAGSWAP")   // v4.241: mod beam sound (MMX Fade Out, pitch 1.19, -3.5 dB baked)
         GameLog.log("TAG \(from) Lv\(otherLevel) hp=\(otherHP)/\(otherMaxHP) -> \(to) Lv\(level) hp=\(pHP)/\(maxHP) forced=\(forced) stage=\(stage.isEmpty ? "flat" : stage)")
         autoSave()   // saved character/level/gems/HP + other* now reflect the tag
     }

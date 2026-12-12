@@ -1058,3 +1058,12 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - 검증: 수동 태그 경로는 터치 교대 버튼과 게임패드 Y 모두 ArenaScene.swapPressed() 하나로 모이며, 가드(tagT<0, tagCooldown<=0, !partnerDown, otherHP>0)가 파트너 다운 시 이미 차단하고 있었음(v4.239 모드 both_alive 규칙). 입력 버퍼 경유 태그는 없음. 강제 태그(활성 사망)와 부활 충전은 불변.
 - 표시: ArenaControlState에 partnerDown을 실어 오버레이에 전달. 파트너 다운 중 교대 버튼은 검은 반투명 채움+흐린 테두리+회색조·반투명 스프라이트+흐린 라벨로 꺼진 상태로 표시되고, 부활하면 기존 흰색 50% 표시로 복귀. 히트 영역은 유지되나 눌러도 swapPressed 가드가 차단. 0.3초 태그 쿨다운은 짧아 별도 표시 없음.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 다운/부활 시 버튼 명암 전환, 어두운 스테이지에서 꺼진 버튼 가시성.
+
+## v4.241 — 태그 효과음 (MMX8 TagTeam 모드 빔 소리)
+
+- 사용자 요청: 태그 효과음도 가져올 수 있는지.
+- 모드 소스 확인: 태그 소리는 두 층. (1) 빔 효과음 — CharacterSwitchWarpIn의 audioStreamPlayer가 _Setup에서 재생. PlayerX.tscn CharSwitchWarpIn/CharSwitchWarpOut 노드 모두 stream=ExtResource(7)="src/Sounds/18 - MMX - X Fade Out.wav", volume_db=-6.555, pitch_scale=1.19. 보이스가 있는 캐릭터는 WarpIn _ready에서 +3dB 부스트. WarpOut 스크립트는 빔 소리를 재생하지 않고 보이스만 재생. (2) 캐릭터 보이스 — TagTeam_Mod/Voices/의 x_tag/zero_tag/axl_tag wav 6개, 빠지는 캐릭터가 랜덤 재생(TAG_VOICE_ON_WARP_OUT=true, -9dB). 메가맨 캐릭터 음성이라 CPU/FAN에는 맞지 않아 가져오지 않음. 부활(CharSwitchRevive) 전용 소리는 모드에 없음.
+- 추출: 분할 압축(z01~z18+zip)에서 Fade Out wav를 선별 추출, CRC 검증 완료. 원본 44.1kHz 스테레오 1.656초.
+- 변환: pitch 1.19 적용(asetrate+aresample), 음량 -3.5dB(-6.555+3 부스트 근사) 베이크, FLAC으로 `EPopple_project/ios/Resources/Audio/TAGSWAP.flac`(216KB, 1.39초) loose 파일 추가. Library.audioURL이 loose Audio/를 먼저 찾으므로 팩 재빌드 불필요(BGM loose와 같은 경로).
+- 재생: performSwap(수동 태그+사망 강제 태그 공통)에서 기존 ITEMCHAN 대신 Sfx.play("TAGSWAP"). SFX 볼륨 설정/뮤트 그대로 적용. 부활 시점은 모드에 소리가 없어 무음 유지.
+- 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 태그 소리 음량 체감(다른 효과음 대비), 연출 0.45초보다 긴 1.39초 소리의 꼬리 체감.
