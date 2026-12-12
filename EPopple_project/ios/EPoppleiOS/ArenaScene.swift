@@ -782,6 +782,7 @@ final class ArenaScene: SKScene {
     private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
     private var pitDeadT = -1   // v4.232: A_DeadFall 30-tick wait after falling below the screen (see startDeadFall)
     private var lastGood = CGPoint(x: 120, y: 110)
+    private var lastFootClear = CGPoint(x: 120, y: 110)   // v4.250: last grounded spot whose whole foot box was off the pit
     private var dropT = -1, dropZ: CGFloat = 0    // revive drop-in (state 0x41): z starts above the screen top, falls 1,2,3.. (cap 35) per tick until grounded
     private var dropHalf = false                 // v4.147: stage-entry drop (state 0x42): half-speed fall table[counter/2] + entrance frames, vs revive (0x41) full-speed + frame 0
     // v4.151: EffectQuake (ctor file 0x58C70, process file 0x58CD0). The exe's blit (bltViewPagePTR, file
@@ -1026,7 +1027,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.249 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.250 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1425,6 +1426,52 @@ final class ArenaScene: SKScene {
         let my = Int(mapH - y)
         return [Int(x) - half, Int(x), Int(x) + half].filter { f.isReal(f.z($0, my)) }.count
     }
+    // v4.250: no feet over the void (user request — player and enemies
+    // alike). DOS support samples (half 8 player / 6-10 enemies) let the
+    // centre sit at/past the edge while the sprite feet (idle/walk alpha
+    // extent roughly x -20..+22 around the logical point, measured from
+    // the CPULV1X/FANLV1X part data) hang over the pit. The gate now
+    // tests a foot box (player 16x6 half-extents, enemies 12-16x6):
+    // no sample inside the box may be a pit cell (value 1). Wall markers
+    // (999 etc.) are NOT forbidden — eroding by walls too disconnects
+    // doorways/narrow passages in the offline BFS, while pit-only
+    // erosion at 16x6 keeps every gate reachable exactly as the old
+    // centre-walkable BFS did (MAP003EV glass puzzle exempt, as before).
+    // MAP004 bridgeGap cells count as floor (longBridgeCrossing route).
+    private static let playerFootHalfX = 16
+    private static let footHalfY = 6
+    private func footPitCount(_ x: CGFloat, _ y: CGFloat, halfX: Int) -> Int {
+        guard let f = floorMap else { return 0 }
+        var n = 0
+        for dx in stride(from: -halfX, through: halfX, by: 4) {
+            for dy in [-Self.footHalfY, 0, Self.footHalfY] {
+                let sx = Int(x) + dx, sy = Int(mapH - y) - dy
+                if f.z(sx, sy) == 1 && !(f.bridgeGap > 48 && f.walkable(sx, sy)) { n += 1 }
+            }
+        }
+        return n
+    }
+    private func footClear(_ x: CGFloat, _ y: CGFloat, halfX: Int) -> Bool {
+        footPitCount(x, y, halfX: halfX) == 0
+    }
+    /// v4.250: after an edge landing (1 support sample still lands, DOS
+    /// canStandGround) pull the player to the nearest foot-clear spot so
+    /// they do not stand with feet over the pit. Search radius 20x12,
+    /// nearest first; no clear spot (narrow ledge) keeps the landing.
+    private func snapFootClearAfterLanding() {
+        guard inStage, stage != "MAP003EV", stage != "MAPSPCL", floorMap != nil else { return }
+        if footClear(px, py, halfX: Self.playerFootHalfX) { lastFootClear = CGPoint(x: px, y: py); return }
+        var best: (x: CGFloat, y: CGFloat, d: CGFloat)? = nil
+        for dx in stride(from: -20, through: 20, by: 2) {
+            for dy in stride(from: -12, through: 12, by: 2) {
+                let nx = px + CGFloat(dx), ny = py + CGFloat(dy)
+                guard supportCount(nx, ny, half: 8) > 0, footClear(nx, ny, halfX: Self.playerFootHalfX) else { continue }
+                let d = CGFloat(dx * dx + dy * dy)
+                if best == nil || d < best!.d { best = (nx, ny, d) }
+            }
+        }
+        if let b = best { px = b.x; py = b.y; lastFootClear = CGPoint(x: px, y: py) }
+    }
     /// v4.236: the one intentional flat-mode bridge crossing. MAP004 is
     /// the only stage configured with bridgeGap 100 (its start room is
     /// ringed by a 96px pit the DOS height/elevator routes cross); a pit
@@ -1459,11 +1506,29 @@ final class ArenaScene: SKScene {
         guard let f = floorMap else { return true }
         let cz = f.z(Int(nx), Int(mapH - ny))
         if !f.isReal(cz) && cz != 1 { return false }   // wall/empty marker blocks
-        if supportCount(nx, ny, half: 8) > 0 { return true }
+        if stage == "MAP003EV" || stage == "MAPSPCL" {
+            // Glass puzzle / special room keep the v4.236 gate exactly.
+            if supportCount(nx, ny, half: 8) > 0 { return true }
+            return longBridgeCrossing(nx, ny)
+        }
+        // v4.250: standing/walking/attack-lunge positions must keep the
+        // whole foot box off the pit. Escape clause: from an already
+        // protruding spot (spawn/landing/knockback) a step that does not
+        // increase the pit-sample count and keeps DOS support passes, so
+        // the player can always walk back onto solid floor.
+        let cand = footPitCount(nx, ny, halfX: Self.playerFootHalfX)
+        if cand == 0 { return true }
         if longBridgeCrossing(nx, ny) { return true }
-        guard allowPitEntry, stage != "MAP003EV", stage != "MAPSPCL" else { return false }
+        let cur = footPitCount(px, py, halfX: Self.playerFootHalfX)
+        if cur > 0 && cand <= cur && supportCount(nx, ny, half: 8) > 0 { return true }
+        // Deliberate pit entry (idle walk/run, knockback/slide, conveyor):
+        // the step may cross the foot-clear line toward the pit; the fall
+        // starts when DOS support is lost (playerOverPit), as in v4.236.
+        // Releasing the stick mid-crossing snaps back (stepPlayer idle).
+        guard allowPitEntry else { return false }
         let my = Int(mapH - ny)
         return [Int(nx) - 8, Int(nx), Int(nx) + 8].contains { f.z($0, my) == 1 }
+            || cand > cur || supportCount(nx, ny, half: 8) == 0
     }
     /// Jump landing (flat mode): any support sample on real floor lands
     /// (DOS canStandGround), even with the centre over the pit near the
@@ -1591,8 +1656,53 @@ final class ArenaScene: SKScene {
               !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler"].contains(enemies[i].kind)
         else { return walkable(nx, ny) }
         let cand = supportCount(nx, ny, half: enemies[i].half)
-        if cand == 3 { return true }
-        return cand > supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half)
+        // v4.250: foot box (12-16x6 by kind) must also stay off the pit,
+        // so enemy feet do not hang over the edge; escape clause mirrors
+        // the player gate (never increase pit samples from a bad spot,
+        // and a step back toward clear floor always passes).
+        let fh = min(16, max(12, enemies[i].half + 6))
+        let candPit = footPitCount(nx, ny, halfX: fh)
+        if cand == 3 && candPit == 0 { return true }
+        let curPit = footPitCount(enemies[i].x, enemies[i].y, halfX: fh)
+        if candPit < curPit { return true }
+        return cand > supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half) && candPit <= curPit
+    }
+
+    // v4.250: pit-separated aggro gate (user request — at MAP000 start
+    // the Disc1 pair across the 48px chasm immediately swarmed to the
+    // cliff edge; they should come only after the player crosses).
+    // DOS activation is view/player-y-band based (Trans1 patrol band
+    // v4.170, range selector v4.228) with no floor-connectivity test,
+    // so this is a deliberate deviation. Ground chasers only: if the
+    // straight segment enemy->player crosses pit cells (value 1,
+    // MAP004 bridge cells excepted) and the player is not already
+    // close (<=56px, same-platform fights unchanged), the enemy waits
+    // on its side facing the player. Once the player lands on the
+    // enemy's side the segment is pit-free and normal chase resumes;
+    // retreating back across the pit re-arms the wait, and the foot
+    // gate (above) keeps them from falling in after the player.
+    // Bosses, ranged/scripted kinds (Piano/HighQuality/Monitor/Diod/
+    // Bolt1/Banana/WalkBomb) and attacks already in progress are
+    // untouched. Offline check, MAP000: player spawn (1180,1132),
+    // Disc1 (1411,1124)/(1516,1156), pit x1280..1327 — segment crosses
+    // pit, distance >56, so both wait; player landing x>=1328 makes
+    // the segment pit-free and they chase.
+    private static let pitAggroKinds: Set<String> = ["Stander1", "Tracer1", "Trans1", "Chip1", "Chip2",
+        "Disc1", "Condens", "Nut1", "SummonBolt", "Roach", "Mouse", "Enter", "Key2", "Motor"]
+    private func pitBetweenPlayer(_ i: Int) -> Bool {
+        guard inStage, let f = floorMap, Self.pitAggroKinds.contains(enemies[i].kind),
+              enemies[i].lift == 0, enemies[i].fallT < 0 else { return false }
+        let dx = px - enemies[i].x, dy = py - enemies[i].y
+        let dist = hypot(dx, dy)
+        guard dist > 56 else { return false }
+        let steps = Int(dist / 8)
+        guard steps > 4 else { return false }
+        for k in 2..<(steps - 1) {
+            let t = CGFloat(k) / CGFloat(steps)
+            let sx = Int(enemies[i].x + dx * t), sy = Int(mapH - (enemies[i].y + dy * t))
+            if f.z(sx, sy) == 1 && !(f.bridgeGap > 48 && f.walkable(sx, sy)) { return true }
+        }
+        return false
     }
 
     // v4.180: enemy z foundation. Exe model (file offsets): Enemy::getHeight (0x3E440)
@@ -1692,7 +1802,11 @@ final class ArenaScene: SKScene {
         let sl = f.z(Int(nx) - h, my), sc = f.z(Int(nx), my), sr = f.z(Int(nx) + h, my)
         guard CGFloat(sl) <= z + 6, CGFloat(sc) <= z + 6, CGFloat(sr) <= z + 6 else { return false }
         let support = nx < enemies[i].x ? sl : (nx > enemies[i].x ? sr : sc)
-        return CGFloat(support) >= z - 6
+        guard CGFloat(support) >= z - 6 else { return false }
+        // v4.250: Motor feet off the pit too (Boss1 arena floor has no
+        // pit cells in normal play, so its walk is unchanged).
+        let fh = min(16, max(12, h + 6))
+        return footPitCount(nx, ny, halfX: fh) <= footPitCount(enemies[i].x, enemies[i].y, halfX: fh)
     }
     private func startEnemyFall(_ i: Int, ret: Int, vx: CGFloat, counter: Int = 0) {
         enemies[i].fallT = 0; enemies[i].fallRet = ret; enemies[i].fallVX = vx; enemies[i].fallSpeed = counter
@@ -9318,8 +9432,8 @@ final class ArenaScene: SKScene {
                         if playerOverPit() { startPitFall() }   // v4.232: short jump falls into the chasm
                         else { px = lastGood.x; py = lastGood.y }
                     }
-                    else if jumpKind != 0 { startLandingEnd() }
-                    else { enterStand() }
+                    else if jumpKind != 0 { snapFootClearAfterLanding(); startLandingEnd() }   // v4.250: edge landing pulls feet onto floor
+                    else { snapFootClearAfterLanding(); enterStand() }   // v4.250
                     break
                 }
                 let (vx, vy) = airVelocity()   // v4.226: run-jump fixed / normal-jump steer
@@ -9334,6 +9448,17 @@ final class ArenaScene: SKScene {
                 stepAirAttack()
             } else {
                 let (vx, vy) = updateMoveState()   // v4.226: Stand/Walk/Run (+fast) speeds, 8-way
+                // v4.250: remember foot-clear ground; releasing the stick
+                // while crossing the edge line (feet over the pit but DOS
+                // support remains) steps back to it instead of standing
+                // protruding over the void.
+                if inStage, stage != "MAP003EV", stage != "MAPSPCL", !locked, !dialogActive {
+                    if footClear(px, py, halfX: Self.playerFootHalfX) { lastFootClear = CGPoint(x: px, y: py) }
+                    else if vx == 0 && vy == 0 && supportCount(px, py, half: 8) > 0
+                                && hypot(px - lastFootClear.x, py - lastFootClear.y) <= 24 {
+                        px = lastFootClear.x; py = lastFootClear.y
+                    }
+                }
                 if vx != 0 || vy != 0 {
                     let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
                     if inStage {
@@ -10317,6 +10442,8 @@ final class ArenaScene: SKScene {
             }
             if Self.multiAttack[enemies[i].kind] != nil && enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); continue }
             if Self.simpleAttack[enemies[i].kind] != nil && enemies[i].bs == 1 { stepSimpleAttack(i, dx: dx, dy: dy); continue }
+            // v4.250: pit-separated ground chasers wait on their side.
+            if pitBetweenPlayer(i) { enemies[i].node.facingLeft = dx < 0; continue }
             if enemies[i].kind == "Piano" { stepPiano(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "HighQuality" { stepHighQuality(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Monitor" && enemies[i].bs == 2 {   // v4.228: 50-tick pre-attack wait
