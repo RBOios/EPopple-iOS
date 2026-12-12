@@ -384,14 +384,25 @@ final class ArenaScene: SKScene {
     // 0x7E240, row 192, border y 190), lives digits at x 20/28 y 180
     // (CharNumProcessShow file 0x84DC0, PlayerNumber), gem count +
     // level at top-left (4,4) (Gemstatus::initPosition file 0x7DB60).
-    private let hudBG = SKSpriteNode(color: SKColor(white: 0, alpha: 0.45), size: CGSize(width: 256, height: 58))
-    private let hudIcon = SKSpriteNode(color: .clear, size: CGSize(width: 26, height: 26))
+    // v4.223: exact DOS proportions (user: PC HUD close-up). No backing
+    // band, no big text row. Bar fill width is the DOS 108px segment;
+    // the metallic rounded frame is recreated with shape nodes because
+    // DOS draws it from STATUS.PAT gradient rows (da5[29], 108x15:
+    // putEnergyBar file 0x7E1E0 copies 4 rows, putHeatGauge 0x7E240
+    // copies 3) plus end-cap sprites, not a frame sprite. Lives digits
+    // ARE original sprites: CharNumProcessShow (file 0x84DC0) draws
+    // ITEM17 PSP sprite 0x121+digit at x 20/28, y 180.
+    private let hudIcon = SKSpriteNode(color: .clear, size: CGSize(width: 20, height: 20))
     private var hudIconSig = ""
-    private let hudLives = SKLabelNode(fontNamed: "Menlo-Bold")
-    private let hpBarBG = SKSpriteNode(color: SKColor(white: 0.1, alpha: 0.9), size: CGSize(width: 124, height: 10))
-    private let hpBarFill = SKSpriteNode(color: .systemBlue, size: CGSize(width: 120, height: 6))
-    private let heatBarBG = SKSpriteNode(color: SKColor(white: 0.1, alpha: 0.9), size: CGSize(width: 124, height: 8))
-    private let heatBarFill = SKSpriteNode(color: .systemRed, size: CGSize(width: 120, height: 4))
+    private let hudLives1 = SKSpriteNode(color: .clear, size: CGSize(width: 12, height: 11))
+    private let hudLives2 = SKSpriteNode(color: .clear, size: CGSize(width: 12, height: 11))
+    private var hudLivesShown = -1
+    private let hpFrame = SKShapeNode()
+    private let hpBarFill = SKSpriteNode(color: SKColor(red: 0.1, green: 0.45, blue: 1, alpha: 1), size: CGSize(width: 108, height: 4))
+    private let hpShine = SKSpriteNode(color: SKColor(red: 0.65, green: 0.85, blue: 1, alpha: 0.9), size: CGSize(width: 108, height: 1))
+    private let heatFrame = SKShapeNode()
+    private let heatBarFill = SKSpriteNode(color: SKColor(red: 0.95, green: 0.15, blue: 0.1, alpha: 1), size: CGSize(width: 108, height: 3))
+    private let heatShine = SKSpriteNode(color: SKColor(red: 1, green: 0.6, blue: 0.45, alpha: 0.9), size: CGSize(width: 108, height: 1))
     private var readyT = -1   // v4.221: Effect_READY counter, -1 = off
     private var readyNodes: [SKSpriteNode] = []
     private var enemies: [Enemy] = []
@@ -484,6 +495,8 @@ final class ArenaScene: SKScene {
     // stage mode
     private let cam = SKCameraNode()
     private var bg: SKSpriteNode?
+    private var backdropNodes: [SKSpriteNode] = []   // v4.223: DOS back-scroll PCX layer (ST*BACK) behind the tile image
+    private var backdropH: CGFloat = 435
     private var ockBackNodes: [(n: SKSpriteNode, dx: CGFloat, dy: CGFloat)] = []   // v4.200: MAPOCK parallax back layer (OCKBACK.PCX) behind bg; v4.214: 3x3 tiling so the expanded viewport never runs off the 656x400 layer
     private var floorMap: FloorMap?
     private var mapW: CGFloat = 480, mapH: CGFloat = 270
@@ -649,7 +662,7 @@ final class ArenaScene: SKScene {
         rebuildPlayer()
         Breadcrumb.log("ArenaScene player built")
         addChild(debugLayer); debugLayer.zPosition = 5000; debugLayer.isHidden = true
-        hud.fontSize = 11; hud.horizontalAlignmentMode = .left; hud.zPosition = 6000
+        hud.fontSize = 9; hud.fontColor = .white; hud.horizontalAlignmentMode = .left; hud.zPosition = 6000
         addChild(hud)
         let floor = SKShapeNode(rect: CGRect(x: 0, y: floorMin - 8, width: size.width, height: floorMax - floorMin + 60))
         floor.fillColor = SKColor(white: 0.25, alpha: 1); floor.strokeColor = .clear; floor.zPosition = -10
@@ -658,14 +671,18 @@ final class ArenaScene: SKScene {
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)   // flat arena at launch used to render with the camera at (0,0)
         hud.removeFromParent(); cam.addChild(hud)
         // v4.222: DOS bottom-left cluster; positions set in layoutViewport.
-        hudBG.anchorPoint = CGPoint(x: 0, y: 0); hudBG.zPosition = 5998; cam.addChild(hudBG)
         hudIcon.zPosition = 6000; cam.addChild(hudIcon)
-        hudLives.fontSize = 15; hudLives.horizontalAlignmentMode = .left; hudLives.verticalAlignmentMode = .center
-        hudLives.zPosition = 6000; cam.addChild(hudLives)
-        hpBarBG.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarBG.zPosition = 5999; cam.addChild(hpBarBG)
-        hpBarFill.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarFill.zPosition = 6000; cam.addChild(hpBarFill)
-        heatBarBG.anchorPoint = CGPoint(x: 0, y: 0.5); heatBarBG.zPosition = 5999; cam.addChild(heatBarBG)
-        heatBarFill.anchorPoint = CGPoint(x: 0, y: 0.5); heatBarFill.zPosition = 6000; cam.addChild(heatBarFill)
+        for n in [hudLives1, hudLives2] { n.anchorPoint = CGPoint(x: 0, y: 0.5); n.zPosition = 6000; cam.addChild(n) }
+        // metallic rounded frames: silver border, dark track (DOS look)
+        for (f, h) in [(hpFrame, CGFloat(10)), (heatFrame, CGFloat(8))] {
+            f.path = CGPath(roundedRect: CGRect(x: 0, y: -h / 2, width: 116, height: h), cornerWidth: h / 2, cornerHeight: h / 2, transform: nil)
+            f.fillColor = SKColor(white: 0.08, alpha: 0.92)
+            f.strokeColor = SKColor(white: 0.82, alpha: 1); f.lineWidth = 1.6
+            f.zPosition = 5999; cam.addChild(f)
+        }
+        for n in [hpBarFill, hpShine, heatBarFill, heatShine] {
+            n.anchorPoint = CGPoint(x: 0, y: 0.5); n.zPosition = 6000; cam.addChild(n)
+        }
         layoutViewport()
         buildPool()
         Breadcrumb.log("ArenaScene pool built")
@@ -754,14 +771,19 @@ final class ArenaScene: SKScene {
         // (DOS order: energy y182 above heat y192 in top-down coords).
         let hudX = -size.width / 2 + safeInsetsScene.left + 124
         let hudY = -size.height / 2 + safeInsetsScene.bottom + 6
-        hudBG.position = CGPoint(x: hudX - 4, y: hudY)
-        hud.position = CGPoint(x: hudX, y: hudY + 42)
-        hudIcon.position = CGPoint(x: hudX + 14, y: hudY + 19)
-        hudLives.position = CGPoint(x: hudX + 29, y: hudY + 19)
-        hpBarBG.position = CGPoint(x: hudX + 52, y: hudY + 27)
-        hpBarFill.position = CGPoint(x: hudX + 54, y: hudY + 27)
-        heatBarBG.position = CGPoint(x: hudX + 52, y: hudY + 12)
-        heatBarFill.position = CGPoint(x: hudX + 54, y: hudY + 12)
+        // v4.223: DOS layout at native scale: gem/LV small top-left
+        // (Gemstatus at screen (4,4)); bottom-left icon + orange lives
+        // digits, 108px energy bar above 108px heat gauge.
+        hud.position = CGPoint(x: -size.width / 2 + safeInsetsScene.left + 6, y: size.height / 2 - safeInsetsScene.top - 14)
+        hudIcon.position = CGPoint(x: hudX + 10, y: hudY + 14)
+        hudLives2.position = CGPoint(x: hudX + 22, y: hudY + 14)   // tens (DOS x20)
+        hudLives1.position = CGPoint(x: hudX + 22, y: hudY + 14)   // ones; shifted right in update when tens shown
+        hpFrame.position = CGPoint(x: hudX + 44, y: hudY + 20)
+        hpBarFill.position = CGPoint(x: hudX + 48, y: hudY + 20)
+        hpShine.position = CGPoint(x: hudX + 48, y: hudY + 21.5)
+        heatFrame.position = CGPoint(x: hudX + 44, y: hudY + 8)
+        heatBarFill.position = CGPoint(x: hudX + 48, y: hudY + 8)
+        heatShine.position = CGPoint(x: hudX + 48, y: hudY + 9)
         if let floor = arenaFloor {
             floor.path = CGPath(rect: CGRect(x: 0, y: floorMin - 8, width: size.width, height: floorMax - floorMin + 60), transform: nil)
         }
@@ -770,6 +792,7 @@ final class ArenaScene: SKScene {
             cam.position = camBase
             px = min(max(px, 10), max(10, size.width - 10))
         }
+        updateBackdrop()
         layoutBossBar()
         layoutWarpScreen()
         spclOverlay?.size = size
@@ -1025,7 +1048,7 @@ final class ArenaScene: SKScene {
 
     private func buildStage() {
         interpSnapAll = true   // v4.215: stage load — reused nodes (player/camera) must not slide across maps
-        bg?.removeFromParent(); bg = nil; for t in ockBackNodes { t.n.removeFromParent() }; ockBackNodes = []; floorMap = nil; stageSpawns = []
+        bg?.removeFromParent(); bg = nil; for n in backdropNodes { n.removeFromParent() }; backdropNodes = []; for t in ockBackNodes { t.n.removeFromParent() }; ockBackNodes = []; floorMap = nil; stageSpawns = []
         for e in elevs { e.node?.removeFromParent(); e.actor?.removeFromParent() }; elevs = []
         for s in sunks { s.node?.removeFromParent() }; sunks = []
         for it in items { it.node?.removeFromParent() }; items = []
@@ -1086,6 +1109,7 @@ final class ArenaScene: SKScene {
         node.anchorPoint = .zero; node.size = CGSize(width: mapW, height: mapH)
         node.zPosition = -100; addChild(node); bg = node
         if stage == "MAPOCK" { buildOckBack() }   // v4.200: BadakControl parallax layer behind the tile border
+        buildBackdrop()   // v4.223: DOS ST*BACK back-scroll layer (red sky / city) behind transparent tiles
         arenaFloor?.isHidden = true
         let kinds = Set(cfg?.enemies.keys.map { $0 } ?? [])
         eventDone = Array(repeating: false, count: Self.eventGroups[stage]?.count ?? 0)
@@ -3233,6 +3257,51 @@ final class ArenaScene: SKScene {
     // 16-BackY). Deviation: SD texture also under the HD border (no HD
     // OCKBACK), and the port viewport's extra margin shows the layer
     // where DOS showed nothing (map x<64 / y<16).
+    // v4.223: stage backdrop. DOS loads ST*BACK.PCX into the back-scroll
+    // buffer and the tile renderer copies it under tile-0/masked pixels
+    // (makeBackScroll1/2/3/6/7, files 0x6DEC0/0x6E150/0x6E3F0/0x6E540/
+    // 0x6E670); the port stage PNG is only the tile layer, so its
+    // transparent upper area showed black. The PCX is 656 wide and
+    // exactly periodic at 320px in x (verified pixel-identical), so
+    // two tiles at pitch 640 cover the widest viewport seam-free.
+    // Parallax: half camera speed in x, quarter in y (DOS back scroll
+    // is slower than the tile layer; exact factors differ per stage).
+    private func buildBackdrop() {
+        let name: String?
+        switch stage {
+        case "MAP000", "MAP001", "MAP003EV": name = "ST1BACK"
+        case "MAP002": name = "ST2BACK"
+        case "MAP003": name = "ST3BACK"
+        case "MAP004": name = "ST4BACK"
+        case "MAP006": name = "ST6BACK"
+        case "MAP007": name = "ST7BACK"
+        case "MAPBOSS4": name = "STB4BACK"
+        default: name = nil
+        }
+        guard let name, let d = Library.data("Stages/backdrop/\(name).png"), let ui = UIImage(data: d) else { return }
+        let tex = SKTexture(image: ui); tex.filteringMode = .nearest
+        backdropH = ui.size.height
+        for dx in [CGFloat(-640), 0, 640] {
+            let n = SKSpriteNode(texture: tex)
+            n.anchorPoint = CGPoint(x: 0, y: 1); n.size = CGSize(width: 656, height: backdropH)
+            n.zPosition = -101; cam.addChild(n)
+            n.userData = ["dx": dx]
+            backdropNodes.append(n)
+        }
+        updateBackdrop()
+    }
+    private func updateBackdrop() {
+        guard !backdropNodes.isEmpty else { return }
+        let ox = -((camBase.x * 0.5).truncatingRemainder(dividingBy: 320))
+        // Anchor the horizon band near the top of the view: the PCX top
+        // ~70 rows are black sky, then the red horizon/city. Shift a
+        // little with camera y for parallax, clamped so no edge shows.
+        let oy = size.height / 2 + 56 + max(-28, min(28, (camBase.y - mapH / 2) * 0.06))
+        for n in backdropNodes {
+            let dx = (n.userData?["dx"] as? CGFloat) ?? 0
+            n.position = CGPoint(x: -size.width / 2 + ox + dx, y: oy)
+        }
+    }
     private var badakX = 204 << 8, badakY = 180 << 8   // BadakControl +0x28/+0x2c fixed point
     private var badakCX = 15, badakCY = 15             // +0x10/+0x14 counters, 0..34
     private var ockBackX = 220, ockBackY = 180         // DS:0x5d7a/0x5d7e
@@ -6985,7 +7054,9 @@ final class ArenaScene: SKScene {
         let clearTag = bossClearTimer > 0 ? "  STAGE CLEAR" : ""
         // v4.206: HUD order aligned to the Android reference (gems, LV, HP, score).
         let need = Self.gemNeed[level] ?? 0
-        var t = clearTag + "  GEM \(need < 100000 ? String(format: "%03d/%03d", gems, need) : "---")  LV\(level)  HP \(pHP)/\(maxHP)  KO \(String(format: "%04d", score))"
+        // v4.223: DOS shows gem count + level only (no HP number, no
+        // score/KO in the DOS HUD); status flags stay as small suffixes.
+        var t = clearTag + "GEM \(need < 100000 ? String(format: "%03d/%03d", gems, need) : "---") LV\(level)"
         if glove { t += " glove" }
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
@@ -6995,9 +7066,22 @@ final class ArenaScene: SKScene {
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         if t != hudText { hudText = t; hud.text = t }   // v4.201: was assigned every tick
-        hpBarFill.xScale = maxHP > 0 ? max(0, min(1, CGFloat(pHP) / CGFloat(maxHP))) : 0
-        heatBarFill.xScale = max(0, min(1, CGFloat(heat) / 108))
-        if hudLives.text != "\(lives)" { hudLives.text = "\(lives)" }
+        let hpFrac = maxHP > 0 ? max(0, min(1, CGFloat(pHP) / CGFloat(maxHP))) : 0
+        hpBarFill.xScale = hpFrac; hpShine.xScale = hpFrac
+        let heatFrac = max(0, min(1, CGFloat(heat) / 108))
+        heatBarFill.xScale = heatFrac; heatShine.xScale = heatFrac
+        if lives != hudLivesShown {
+            hudLivesShown = lives
+            let v = max(0, min(99, lives))
+            // DOS orange digit sprites ITEM17 0x121+digit (file 0x84DC0)
+            if let d = Library.partTexture(set: "ITEM17", index: 0x121 + v % 10) {
+                hudLives1.texture = d.0; hudLives1.size = d.1; hudLives1.color = .white
+            }
+            if v >= 10, let d = Library.partTexture(set: "ITEM17", index: 0x121 + v / 10) {
+                hudLives2.texture = d.0; hudLives2.size = d.1; hudLives2.color = .white; hudLives2.isHidden = false
+            } else { hudLives2.isHidden = true }
+            hudLives1.position.x = hudLives2.position.x + (v >= 10 ? 8 : 0)
+        }
         let iconSig = character + level
         if iconSig != hudIconSig {
             hudIconSig = iconSig
@@ -7005,7 +7089,7 @@ final class ArenaScene: SKScene {
             if let img = Library.frameImage(set: set, frame: character == "FAN" ? 30 : 62)
                 ?? Library.frameImage(set: character + "LV1X", frame: character == "FAN" ? 30 : 62) {
                 hudIcon.texture = SKTexture(image: img); hudIcon.color = .white
-                let k = min(26 / img.size.width, 26 / img.size.height)
+                let k = min(20 / img.size.width, 20 / img.size.height)
                 hudIcon.size = CGSize(width: img.size.width * k, height: img.size.height * k)
             }
         }
@@ -7024,6 +7108,7 @@ final class ArenaScene: SKScene {
             pstate = t >= dur ? .idle : .tired(dur, t + 1)
         case .dead: return
         case .hurt(let t):
+            if hurtVX != 0 { let nx = px + hurtVX; if !inStage || walkable(nx, py) { px = nx }; hurtVX *= 0.85; if abs(hurtVX) < 0.1 { hurtVX = 0 } }
             pstate = t >= 19 ? .idle : .hurt(t + 1)
         case .thunder(let t):   // v4.199
             stepThunder(t)
@@ -7441,7 +7526,21 @@ final class ArenaScene: SKScene {
             // (PlayerCPU.scanCatch, file 0x4FF60) requires hitpoint.y in (tgt.y - tgt.h - tgt.z, tgt.y - tgt.z),
             // so a flying Ocking (exe z up to 410, +0x35 = 4 while airborne) cannot be hit from the ground.
             // lift == eZ - groundZ (v4.180 sync invariant), so this is the exe z test.
-            guard abs(e.x - hx) <= b.hw + 12, abs(e.y - py) <= b.depth + 8, hy >= e.y + e.lift - 24, hy <= e.y + e.lift + b.h + 24 else { continue }
+            // v4.223: DOS scanAttack (PlayerCPU file 0x85210) tests the
+            // segment [hitX, hitX+18] facing right ([hitX-18, hitX] left)
+            // against the target body x+-halfW, where hitX = px+partX-4.
+            // The port's old point test |e.x-hx| <= hw+12 whiffed at exact
+            // overlap (CPU Attack1 part x=28 -> hx=px+28, enemy centred on
+            // the player is 28px from the point but only hw=12 wide).
+            // Segment test + body-overlap fallback (DOS scanBodyAttack
+            // file 0x86700 damages on body overlap during JumpFall; the
+            // port generic chase lets enemies sit inside the player, so
+            // a swing must connect point-blank or it can never hit).
+            let segLo = player.facingLeft ? hx - 18 : hx
+            let segHi = player.facingLeft ? hx : hx + 18
+            let segHit = segHi >= e.x - b.hw && segLo <= e.x + b.hw
+            let bodyHit = abs(e.x - px) <= b.hw + 12
+            guard segHit || bodyHit, abs(e.y - py) <= b.depth + 8, hy >= e.y + e.lift - 24, hy <= e.y + e.lift + b.h + 24 else { continue }
             hitThisAttack.insert(e.id)
             heatPending += 1                                     // a connecting step adds 1 (A_Attack1/2/3)
             var st = enemies[i].state
@@ -7895,7 +7994,7 @@ final class ArenaScene: SKScene {
                 } else {
                     let k = cfg?.enemies[enemies[i].kind]
                     let dmg = k.map { enemies[i].strong ? $0.contact[max(0, min(1, $0.contact.count - 1))] : ($0.contact.first ?? 3) } ?? 3
-                    hurtPlayer(dmg)
+                    hurtPlayer(dmg, fromX: enemies[i].x)
                 }
             }
             enemies[i].node.facingLeft = dx < 0
@@ -9672,11 +9771,19 @@ final class ArenaScene: SKScene {
         if abs(px - enemies[i].x) < 44 && abs(py - enemies[i].y) < 30 { hurtPlayer(13) }
     }
 
-    private func hurtPlayer(_ dmg: Int) {
+    /// v4.223: optional knockback source x. DOS player setAttacked
+    /// separates the player from the attacker (hurt state + slide);
+    /// the port had no separation, so a generic-contact enemy stayed
+    /// overlapped, re-damaging after the 40-tick invulnerability while
+    /// point-blank swings whiffed. Slide ~18px away over the hurt
+    /// state (hurtVX applied in stepPlayer .hurt).
+    private var hurtVX: CGFloat = 0
+    private func hurtPlayer(_ dmg: Int, fromX: CGFloat? = nil) {
         if heights, inStage, let f = floorMap { if jumpT >= 0 || fallT >= 0 { jumpT = -1; fallT = -1; let h = f.z(Int(px), Int(mapH - py)); if f.isReal(h) { zAbs = CGFloat(h) } else { px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ }; pz = 0 } }
         else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !walkable(px, py) { px = lastGood.x; py = lastGood.y } }
         if godTimer > 0 { return }
         pHP -= dmg; invuln = 40
+        hurtVX = fromX.map { px >= $0 ? 1.2 : -1.2 } ?? 0
         player.flash()
         if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=hit dmg=\(dmg) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage.isEmpty ? "flat" : stage)") } else { pstate = .hurt(0); Sfx.play("HITH") }
     }
@@ -9732,6 +9839,7 @@ final class ArenaScene: SKScene {
                 camBase = clampedCamera(CGPoint(x: px, y: py + 40))
             }
             cam.position = CGPoint(x: camBase.x, y: camBase.y - quakeShift)   // v4.151: the quake shifts the view up (see stepQuake)
+            updateBackdrop()   // v4.223: parallax back layer follows the camera
         }
         player.zPosition = 2000 - py
         player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1
