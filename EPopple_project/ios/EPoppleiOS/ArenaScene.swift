@@ -715,6 +715,7 @@ final class ArenaScene: SKScene {
     private var jumpKind = 0
     private var jumpPeakZ: CGFloat = 0   // v4.273: highest pz this jump (terrace landing guard)
     private var jumpFromH = 0   // v4.277: floor height at jump take-off (terrace return exemption)
+    private var fallFromH = 300   // v4.278: floor height the pit fall started from (descent landing on lower floor)
     private var jumpHigh = false   // v4.226: JumpShoes A_JumpHigh table (peak 83) instead of A_Jump (peak 48)
     private var runT = 0           // v4.226: ticks in the Run/RunFast state (exe state counter; >= 17 = long run jump)
     private var jumpDirX: CGFloat = 1
@@ -1054,7 +1055,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.277 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.278 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1516,6 +1517,30 @@ final class ArenaScene: SKScene {
         let my = Int(mapH - y)
         return [Int(x) - half, Int(x), Int(x) + half].filter { f.isReal(f.z($0, my)) }.count
     }
+    /// v4.278: heights of the real-floor support samples (descent landing).
+    private func supportHeights(_ x: CGFloat, _ y: CGFloat) -> [Int] {
+        guard let f = floorMap else { return [] }
+        let my = Int(mapH - y)
+        return [Int(x) - 8, Int(x), Int(x) + 8].map { f.z($0, my) }.filter { f.isReal($0) }
+    }
+    /// v4.278: MAP000 east terrace front face. East of the terrace is a
+    /// pit strip (y1048..1079) then a 999 wall strip (y1080..1095)
+    /// before the 300 black floor south (y1096+). airOK refuses wall
+    /// cells, so jumping/falling east off the terrace and steering
+    /// south stuck on the front face and was judged a pit death with
+    /// the black floor visible below (user video). Descending from
+    /// terrace height, crossing the front face toward a lower real
+    /// floor within 48px in the steering direction is allowed; the
+    /// fall then lands on that floor (stepPitFall clamps the sink at
+    /// its level while crossing). Scoped to this authored step.
+    private func frontFaceFloor(_ x: CGFloat, _ y: CGFloat, dx: CGFloat, dy: CGFloat, fromH: Int) -> Int? {
+        guard stage == "MAP000", x > 2550, fromH >= 360, dx != 0 || dy != 0 else { return nil }
+        for d in [8, 16, 24, 32, 40, 48] {
+            let hs = supportHeights(x + dx * CGFloat(d), y + dy * CGFloat(d)).filter { $0 < fromH }
+            if let h = hs.min() { return h }
+        }
+        return nil
+    }
     // v4.250: no feet over the void (user request — player and enemies
     // alike). DOS support samples (half 8 player / 6-10 enemies) let the
     // centre sit at/past the edge while the sprite feet (idle/walk alpha
@@ -1638,7 +1663,7 @@ final class ArenaScene: SKScene {
         // Step zone = structure x range with a small margin; both
         // the candidate and the current position must be inside it
         // (current may still be on the south ground strip).
-        func inStepZone(_ x: CGFloat) -> Bool { x >= 2752 && x < 2844 }
+        func inStepZone(_ x: CGFloat) -> Bool { x >= 2767 && x < 2831 }   // v4.278: structure sprites x2767..2830 exactly — the v4.277 margin (2752..2844) let the player climb beside the pedestal without stepping on it (user video)
         if onHQPedestal(nx, ny), inStepZone(nx), inStepZone(px),
            onHQPedestal(px, py) || (mapH - py) >= 1092 { return false }
         // v4.277: jump height alone must clear the step. The old
@@ -1714,7 +1739,7 @@ final class ArenaScene: SKScene {
         // terrace top (364) cannot land on it from the 300 ground —
         // steering is already gated, this covers fixed-velocity
         // entries (run jump / air-attack lunge). Pedestal step exempt.
-        if stage == "MAP000", px > 2550, !(onHQPedestal(px, py) && px >= 2752 && px < 2844) {   // v4.277: pedestal landing exempt only over the structure
+        if stage == "MAP000", px > 2550, !(onHQPedestal(px, py) && px >= 2767 && px < 2831) {   // v4.277: pedestal landing exempt only over the structure
             let cand = f.z(Int(px), Int(mapH - py))
             let from = f.z(Int(lastGood.x), Int(mapH - lastGood.y))
             if f.isReal(cand), cand >= 360, f.isReal(from), from <= 308,
@@ -1756,6 +1781,12 @@ final class ArenaScene: SKScene {
     }
     private func startPitFall() {
         fallT = 0; airAttackMove = -1; enterStand(); lastReleaseDirX = 0
+        // v4.278: remember the height fallen from (highest real support
+        // sample, else the jump take-off height) so a descent from the
+        // 364 terrace can land on the 300 floor below instead of being
+        // judged a pit death mid-air (user video).
+        let sampleH = supportHeights(px, py)
+        fallFromH = sampleH.max() ?? (jumpFromH > 0 ? jumpFromH : 300)
         bufferedJumpUntil = .distantPast   // v4.234: no buffered jump out of a pit fall
         GameLog.log("FALL start player pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
     }
@@ -1798,17 +1829,45 @@ final class ArenaScene: SKScene {
     private func stepPitFall() {
         fallT += 1
         pz -= CGFloat(min(fallT, 35))
+        // v4.278: current z relative to the floor heights. The old
+        // pz >= -6 landing/steering tolerance assumed every fall starts
+        // at the landing floor's level, so dropping from the 364
+        // terrace toward the 300 black floor below was refused landing
+        // once pz < -6 and judged DeadFall without ever touching the
+        // floor (user video). DOS canGo/canStandGround compare samples
+        // against the actor z: a sample at or below z+6 is passable /
+        // landable once z reaches it, a sample above z+6 is a wall.
+        // Same-level falls keep the v4.234 behaviour exactly (floor 300,
+        // z 290: sample 300 > 296, wall; landing only within pz -6).
+        var zNow = CGFloat(fallFromH) + pz
+        func steerOK(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            if overrideSupport(x, y) { return true }   // moving platform may catch (v4.234)
+            return supportHeights(x, y).allSatisfy { CGFloat($0) <= zNow + 6 }
+        }
         let (vx, vy) = airVelocity()   // fall branch: walk-speed steering
         let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
-        if airOK(nx, py), !terraceWallBlocks(nx, py), pz >= -6 || supportCount(nx, py, half: 8) == 0 || overrideSupport(nx, py) { px = nx }   // v4.273
-        if airOK(px, ny), !terraceWallBlocks(px, ny), pz >= -6 || supportCount(px, ny, half: 8) == 0 || overrideSupport(px, ny) { py = ny }
+        // v4.278: front-face crossing toward the lower black floor.
+        let crossH = frontFaceFloor(px, py, dx: vx == 0 ? 0 : (vx > 0 ? 1 : -1),
+                                    dy: vy == 0 ? 0 : (vy > 0 ? 1 : -1), fromH: fallFromH)
+        if crossH != nil, zNow < CGFloat(crossH!) { pz = CGFloat(crossH! - fallFromH); zNow = CGFloat(crossH!) }   // sink no deeper than the floor being crossed to
+        if (airOK(nx, py) || crossH != nil), !terraceWallBlocks(nx, py), steerOK(nx, py) { px = nx }   // v4.273/v4.278
+        if (airOK(px, ny) || crossH != nil), !terraceWallBlocks(px, ny), steerOK(px, ny) { py = ny }
         stepAirAttack()
-        if supportCount(px, py, half: 8) > 0, pz >= -6 || overrideSupport(px, py) {
-            fallT = -1; pz = 0; airAttackMove = -1; enterStand()
+        // Land when z reaches a real sample (within the fall step's
+        // overshoot), or a moving platform catches the player.
+        let landed = overrideSupport(px, py)
+            || supportHeights(px, py).contains { CGFloat($0) <= zNow + 6 && CGFloat($0) >= zNow - 40 }
+        if landed {
+            fallT = -1; pz = 0; airAttackMove = -1; enterStand(); snapFootClearAfterLanding()
             GameLog.log("FALL land player pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
             return
         }
-        if py + pz < cam.position.y - size.height / 2 - 60 { startDeadFall() }
+        // v4.278: do not judge DeadFall while a lower real floor is
+        // still below within reach of the descent — the player lands
+        // on it first. True pit (no real sample below) is unchanged.
+        let floorBelow = crossH != nil
+            || supportHeights(px, py).contains { $0 < fallFromH && pz > -CGFloat(fallFromH - $0) - 90 }
+        if !floorBelow, py + pz < cam.position.y - size.height / 2 - 60 { startDeadFall() }
     }
     private func startDeadFall() {
         guard pitDeadT < 0 else { return }
@@ -9505,7 +9564,7 @@ final class ArenaScene: SKScene {
         default:   // page 5: quake + explosion + raised row + Backobjs (file 0xB3F1E), then step 5
             startQuake(1)   // EffectQuake(1), file 0xB3F4C
             Sfx.playSound(0x11)   // EXPLODE (file 0xB3F70; the stereo repeat at 0xB4224 is the same id)
-            hqFloorOverrides.append((x0: 2656, y0: 1040, x1: 2896, y1: 1100, h: 364, mask: false))   // v4.271: whole pedestal footprint solid (was only the y1092 raised row; fighting on the Backobj structure floated over pit cells east of it and fell)
+            hqFloorOverrides.append((x0: 2767, y0: 1040, x1: 2831, y1: 1100, h: 364, mask: false))   // v4.278: structure footprint only (sprites x2767..2830). The v4.271 240px-wide override made the whole south strip (y1088..1099) height 364, so the player could climb the terrace beside the pedestal without stepping on it and visual-z popped +64 on the ground (user video). Terrace proper is already 364 in FLOOR0; the south strip is 300 ground
             applyOverrides()
             for (x, y, s) in [(2767, 1049, 39), (2788, 1048, 41), (2809, 1048, 43), (2768, 1077, 40), (2788, 1077, 42), (2809, 1077, 44)] {
                 guard let (tex, size) = Library.partTexture(set: "BACKST1", index: s) else {
@@ -10393,8 +10452,12 @@ final class ArenaScene: SKScene {
                 let (vx, vy) = airVelocity()   // v4.226: run-jump fixed / normal-jump steer
                 let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
                 if inStage {
-                    if airOK(nx, py), !terraceWallBlocks(nx, py) { px = nx }   // v4.273: no climbing the terrace front wall mid-jump
-                    if airOK(px, ny), !terraceWallBlocks(px, ny) { py = ny }
+                    // v4.278: descending jump from the terrace may cross
+                    // the front face toward the lower black floor.
+                    let cross = frontFaceFloor(px, py, dx: vx == 0 ? 0 : (vx > 0 ? 1 : -1),
+                                               dy: vy == 0 ? 0 : (vy > 0 ? 1 : -1), fromH: jumpFromH) != nil
+                    if (airOK(nx, py) || cross), !terraceWallBlocks(nx, py) { px = nx }   // v4.273: no climbing the terrace front wall mid-jump
+                    if (airOK(px, ny) || cross), !terraceWallBlocks(px, ny) { py = ny }
                 } else {
                     px = nx
                     py = max(floorMin, min(floorMax, ny))
