@@ -685,6 +685,7 @@ final class ArenaScene: SKScene {
     /// Height model (exe: actor z +0x2d vs FLOOR heights; move needs z+6 >= floor, fall table DS 0x44b8). Off = old flat stage mode.
     var heights = false { didSet { jumpT = -1; fallT = -1; pz = 0; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 } } }
     private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
+    private var pitDeadT = -1   // v4.232: A_DeadFall 30-tick wait after falling below the screen (see startDeadFall)
     private var lastGood = CGPoint(x: 120, y: 110)
     private var dropT = -1, dropZ: CGFloat = 0    // revive drop-in (state 0x41): z starts above the screen top, falls 1,2,3.. (cap 35) per tick until grounded
     private var dropHalf = false                 // v4.147: stage-entry drop (state 0x42): half-speed fall table[counter/2] + entrance frames, vs revive (0x41) full-speed + frame 0
@@ -1316,6 +1317,83 @@ final class ArenaScene: SKScene {
         if supportCount(px, py, half: 8) > 0 { return true }
         return f.pitRun(Int(px), Int(mapH - py), dx: 1, dy: 0, limit: 160) > 72
             || f.pitRun(Int(px), Int(mapH - py), dx: 0, dy: 1, limit: 160) > 56
+    }
+    // v4.232: pit falling in flat mode. DOS A_Fall (CPU file 0x8FB20 / FAN
+    // 0x99BD0) drops z by the ActCPUFALLZ table (DS 0x44b8: -1,-2,-3,...)
+    // with directional steering; canStandGround (file 0x3DDD0: any of the
+    // three samples >= z, z snaps to the median) lands on floor, otherwise
+    // once the screen row passes ViewY + SCRHeight + 60 the state becomes
+    // 0x3d A_DeadFall (CPU file 0x94C50 / FAN 0x9F010): sound 31/32, pending
+    // HP delta -= maxHP (+0x103) * pct (+0x107: Lv1 30, Lv2 25, Lv3 20,
+    // Lv4 15, Lv5 10, Sp 5) / 100 — or HP zeroed outright while DS:0x7ad9
+    // == 1 (the MAP000 ExpCondenser event still pending, map000CondenserDone
+    // false). After 30 ticks: HP <= 0 -> lives-- (game over below 0) and
+    // state 0x3e A_DecideDead (respawn at the stage-entry spawnPoint, entry
+    // drop); HP > 0 -> state 0x51 A_Lift (file 0x94D60, rises off-screen)
+    // then A_DecideDead, no life lost. The port previously teleported a
+    // short jump back to take-off (v4.224 playerLandingOK), so the player
+    // hovered/bounced over the chasm and could re-jump from the void
+    // (user video, MAP000 start gap).
+    /// True when the player is over a real pit with no support: centre or a
+    /// support sample on a pit cell (value 1), no sample on real floor, and
+    /// not a long bridgeGap crossing (those stay walkable/landable flat-mode
+    /// substitutes, e.g. MAP004). MAP003EV (glass puzzle) and MAPSPCL keep
+    /// the old return-to-take-off landing.
+    private func playerOverPit() -> Bool {
+        guard inStage, stage != "MAP003EV", stage != "MAPSPCL", let f = floorMap else { return false }
+        if supportCount(px, py, half: 8) > 0 { return false }
+        let my = Int(mapH - py)
+        let samples = [Int(px) - 8, Int(px), Int(px) + 8].map { f.z($0, my) }
+        guard samples.contains(1) else { return false }
+        return f.pitRun(Int(px), my, dx: 1, dy: 0, limit: 160) <= 72
+            && f.pitRun(Int(px), my, dx: 0, dy: 1, limit: 160) <= 56
+    }
+    private func startPitFall() {
+        fallT = 0; airAttackMove = -1; enterStand(); lastReleaseDirX = 0
+        GameLog.log("FALL start player pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
+    }
+    /// Flat-mode A_Fall: accelerating drop (pz goes negative), walk-speed
+    /// steering, land the tick a support sample reaches real floor
+    /// (canStandGround snap), DeadFall once below the screen.
+    private func stepPitFall() {
+        fallT += 1
+        pz -= CGFloat(min(fallT, 35))
+        let (vx, vy) = airVelocity()   // fall branch: walk-speed steering
+        let nx = max(10, min(worldW - 10, px + vx)), ny = py + vy
+        if airOK(nx, py) { px = nx }
+        if airOK(px, ny) { py = ny }
+        stepAirAttack()
+        if supportCount(px, py, half: 8) > 0 {
+            fallT = -1; pz = 0; airAttackMove = -1; enterStand()
+            GameLog.log("FALL land player pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
+            return
+        }
+        if py + pz < cam.position.y - size.height / 2 - 60 { startDeadFall() }
+    }
+    private func startDeadFall() {
+        guard pitDeadT < 0 else { return }
+        pitDeadT = 30; airAttackMove = -1; enterStand(); lastReleaseDirX = 0
+        let pct = ["1": 30, "2": 25, "3": 20, "4": 15, "5": 10, "Sp": 5][level] ?? 30
+        let dmg = map000CondenserDone ? maxHP * pct / 100 : pHP   // DS:0x7ad9 pending: HP zeroed
+        pHP -= dmg
+        Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell")
+        GameLog.log("DEADFALL dmg=\(dmg) pct=\(pct) hp=\(pHP)/\(maxHP) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
+    }
+    private func stepDeadFall() {
+        pitDeadT -= 1; pz -= 8   // keep sinking off-screen during the 30-tick wait
+        guard pitDeadT <= 0 else { return }
+        pitDeadT = -1; fallT = -1
+        if pHP <= 0 {
+            pHP = 0; pz = 0; pstate = .dead; invuln = 0
+            GameLog.log("DEAD cause=fall lives=\(lives) stage=\(stage)")
+        } else {
+            // A_Lift -> A_DecideDead: back to the stage-entry spawn, entry
+            // drop-in, HP/lives kept (advanceDeath without the life loss).
+            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; pz = 0
+            dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0
+            if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
+            GameLog.log("FALL respawn hp=\(pHP) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage)")
+        }
     }
     /// Enemy grounded move: DOS canMoveNotFall equivalent — all three support
     /// samples on real floor (no bridgeGap), centre stops `half` px inside the
@@ -6421,7 +6499,7 @@ final class ArenaScene: SKScene {
         cutscenePanTarget = nil
         rainActive = stage == "MAP003" && map003EventStage >= 4   // v4.230 (P6): rain persists on MAP003 re-entry
         for n in rainNodes { n.removeFromParent() }; rainNodes = []
-        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; pitDeadT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false; bossTalkNode?.removeFromParent(); bossTalkNode = nil; bossTalkT = -1   // v4.167: cancel a Boss1 transform TalkBox
         readyT = -1; for n in readyNodes { n.removeFromParent() }; readyNodes = []
         // v4.221: Effect_READY (ctor file 0x588D0, process 0x588F0, show
@@ -6769,7 +6847,7 @@ final class ArenaScene: SKScene {
         if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
             lives -= 1; pHP = maxHP; heatPending = -108; invuln = 60; pstate = .idle
             // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
-            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pz = 0
+            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pitDeadT = -1; pz = 0
             dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
             if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             GameLog.log("REVIVE lives=\(lives) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage.isEmpty ? "flat" : stage)")
@@ -8482,6 +8560,7 @@ final class ArenaScene: SKScene {
         if jumpShoesTimer > 0 { jumpShoesTimer -= 1 }
         // processHeatGauge: one unit per tick from the pending delta into the gauge, clamped 0..108
         if heatPending > 0 { heat = min(108, heat + 1); heatPending -= 1 } else if heatPending < 0 { heat -= 1; heatPending += 1; if heat < 0 { heat = 0; heatPending = 0 } }
+        if pitDeadT >= 0 { stepDeadFall(); return }   // v4.232: A_DeadFall wait, input ignored
         switch pstate {
         case .tired(let dur, let t):                              // A_Tired: 22-frame loop for 0x13a ticks, then back to stand
             pstate = t >= dur ? .idle : .tired(dur, t + 1)
@@ -8601,12 +8680,17 @@ final class ArenaScene: SKScene {
             }
             if heights, inStage, floorMap != nil { stepPlayerHeights(); stepAirAttack(); maybeCatch(); break }
             if landingEndT > 0 { stepLandingEnd(); break }   // v4.226: run-jump End, input ignored
+            if fallT >= 0 { stepPitFall(); break }            // v4.232: A_Fall over a pit
+            if jumpT < 0, !locked, !dialogActive, playerOverPit() { startPitFall(); break }   // v4.232: knocked/slid/conveyed past the edge
             if jumpT >= 0 {                                   // airborne: z follows the exe table; pit cells (floor value 1) may be crossed
                 pz += jumpDz()
                 jumpT += 1
                 if jumpT >= jumpLen {
                     jumpT = -1; pz = 0; airAttackMove = -1
-                    if inStage, !playerLandingOK() { px = lastGood.x; py = lastGood.y }
+                    if inStage, !playerLandingOK() {
+                        if playerOverPit() { startPitFall() }   // v4.232: short jump falls into the chasm
+                        else { px = lastGood.x; py = lastGood.y }
+                    }
                     else if jumpKind != 0 { startLandingEnd() }
                     else { enterStand() }
                     break
@@ -8860,9 +8944,8 @@ final class ArenaScene: SKScene {
                     zAbs = CGFloat(h); jumpT = -1; fallT = -1
                     airAttackMove = -1; if jumpKind != 0 { startLandingEnd(); jumpKind = 0 } else { enterStand() }   // v4.227 air attack ends on landing
                 }
-            } else if fallT > 40 {                                         // fell far below the map: A_Fall (0x69520) -> state 0x3d CPU_DeadFall = death (see ARENA.md v4.117)
-                jumpT = -1; fallT = -1; enterStand()
-                pHP = 0; pstate = .dead; invuln = 0; Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell"); GameLog.log("DEAD cause=fall pos=(\(Int(px)),\(Int(py))) lives=\(lives) stage=\(stage)")
+            } else if fallT > 40 {                                         // fell far below the map: A_Fall -> state 0x3d A_DeadFall (v4.232: level-% HP damage, respawn or death; see startDeadFall)
+                jumpT = -1; startDeadFall()
             }
         } else if h == 1 { fallT = 0; enterStand(); lastReleaseDirX = 0 }                                       // walked into a pit: start falling
         else if f.isReal(h) { if zAbs < CGFloat(h) { zAbs = CGFloat(h) }; lastGood = CGPoint(x: px, y: py); lastGoodZ = zAbs }   // stepped up (<= 6); remember the last solid spot
@@ -11718,6 +11801,14 @@ final class ArenaScene: SKScene {
     private func hurtPlayer(_ dmg: Int, fromX: CGFloat? = nil) {
         if case .thunder = pstate { return }
         if case .slip = pstate { return }
+        if pitDeadT >= 0 { return }   // v4.232: already in A_DeadFall
+        if fallT >= 0 {               // v4.232: hit while falling into a pit — damage only, the fall continues (no teleport rescue)
+            if godTimer > 0 { return }
+            pHP -= dmg; invuln = max(invuln, 20); player.flash()
+            if pHP <= 0 { pHP = 0; fallT = -1; pz = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=hit-fall dmg=\(dmg) lives=\(lives) stage=\(stage)") }
+            else { GameLog.log("HURT fall dmg=\(dmg) hp=\(pHP)", key: "hurt") }
+            return
+        }
         let airborne = jumpT >= 0 || fallT >= 0
         if heights, inStage, let f = floorMap { if jumpT >= 0 || fallT >= 0 { jumpT = -1; fallT = -1; let h = f.z(Int(px), Int(mapH - py)); if f.isReal(h) { zAbs = CGFloat(h) } else { px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ }; pz = 0 } }
         else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !playerLandingOK() { px = lastGood.x; py = lastGood.y } }
