@@ -1102,7 +1102,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.287 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.288 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -2445,7 +2445,7 @@ final class ArenaScene: SKScene {
                 if s.ev == true { return false }
                 return !(s.cls == "Diod" && !arenaDone)
             }
-            .map { (cls: $0.cls == "ControlSummonBoltCommander" ? "Bolt1" : $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: stage == "MAP004" && !map004Statue10Done && $0.cls == "Stander1" && $0.x == 708 && $0.y == 2305 ? 16 : (stage == "MAPBOSS3" && $0.cls == "Roach" && $0.ev == true ? 37 : ($0.ev == true ? 3 : 0)))   // v4.283: tag 37 = Control1Boss3 corridor Roaches (GO-arrow gate) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain); v4.198: ControlSummonBoltCommander (ctor file 0xBDDB0) builds its Bolt1 at the spawn point; v4.200: tag 16 = Control10Stage4's Stander1 (EnemyInfo 20), its death activates the statue
+            .map { (cls: $0.cls == "ControlSummonBoltCommander" ? "Bolt1" : $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: stage == "MAP004" && !map004Statue10Done && $0.cls == "Stander1" && $0.x == 708 && $0.y == 2305 ? 16 : (stage == "MAPBOSS3" && $0.cls == "Roach" && $0.ev == true ? 37 : ($0.ev == true ? 3 : 0))) }   // v4.283: tag 37 = Control1Boss3 corridor Roaches (GO-arrow gate); v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain); v4.198: ControlSummonBoltCommander (ctor file 0xBDDB0) builds its Bolt1 at the spawn point; v4.200: tag 16 = Control10Stage4's Stander1 (EnemyInfo 20), its death activates the statue
         // v4.169: Stage6Control3 guard Snow x7 (ctor file 0x11F990) — created with SnowBomb1
         // while DS:0x7baa is pending, so absent on a MAP006 entry after completion. Snow ctor
         // (file 0x113190): HP 86, gems 3, speeds (+0x60/+0x64) and facing (+0x14) per guard,
