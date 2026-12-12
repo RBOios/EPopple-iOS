@@ -419,6 +419,9 @@ final class ArenaScene: SKScene {
         var throwDmg = 0       // v4.251: damage dealt to other enemies mid-flight
         var throwHitIds: Set<Int> = [] // v4.251: enemies already hit by this throw
         var downT = 0          // v4.251: landed get-up/down ticks (no AI/contact/catch)
+        var beltVX: CGFloat = 0, beltVY: CGFloat = 0   // v4.269: last conveyor velocity while down-carried (scene coords)
+        var beltMomentumT = 0  // v4.269: ticks of belt momentum left after the belt attr ends
+        var beltMomentumAge = 0 // v4.269: momentum ticks spent on a pit lip (support < 3), capped
         var catchGraceT = 0    // v4.251: post-get-up ticks where re-catch is blocked
         var gem = 0            // gem-value override (exe ctor +0x53); 0 = use the gemValue table
         var tag = 0            // v4.156: scripted-ambush marker (1 = ControlKey1Stage2 pair, MAP002); v4.169: 2 = guard Snow
@@ -1045,7 +1048,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.268 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.269 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1851,6 +1854,7 @@ final class ArenaScene: SKScene {
     private func startEnemyFall(_ i: Int, ret: Int, vx: CGFloat, counter: Int = 0) {
         enemies[i].fallT = 0; enemies[i].fallRet = ret; enemies[i].fallVX = vx; enemies[i].fallSpeed = counter
         enemies[i].kbVX = 0; enemies[i].stun = 0
+        enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0   // v4.269
         GameLog.log("FALL start \(enemies[i].kind) ret=\(ret) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y)))) z=\(Int(enemies[i].eZ))")
     }
     private static let fallKinds: Set<String> = ["Stander1", "Tracer1", "Trans1", "Chip1", "Chip2", "Disc1", "Condens", "Nut1", "Bolt1", "SummonBolt", "Roach", "Monitor", "Snow", "WalkBomb", "Mouse", "Enter", "Key2"]
@@ -3468,18 +3472,63 @@ final class ArenaScene: SKScene {
             // the body off the edge, where maybeStartGenericFall drops
             // it like any other enemy fall; belt attr reads 0 over the
             // pit, so it cannot be carried across a gap.
+            // v4.269: belt momentum past the belt end. The diagonal belt
+            // attr ends exactly at the pit boundary row (MAP000 belt
+            // y1088..1167, pit from y1168), so the push stopped with the
+            // centre already over the pit but one support sample still
+            // on the diagonal floor edge — canFall (all three samples
+            // below z-6) never fired and the body hung on the lip until
+            // downT expired and the AI foot gate held it there (user:
+            // thrown onto the rail, carried down, stuck at the end, no
+            // cliff fall). Offline sweep of every belt-attr start cell
+            // (4px grid, FLOOR0): 656 fell, 144 hung centre-over-pit,
+            // 616 stopped on floor where the belt ends on solid ground.
+            // Fix: remember the belt velocity while down-carried and
+            // keep applying it after the attr ends — full speed while
+            // support is incomplete (pit lip, so the body clears the
+            // edge and maybeStartGenericFall drops it, no gems), decaying
+            // x0.9/tick on full support so a belt ending on solid floor
+            // only slides ~10x belt speed and stops. Momentum is capped
+            // (30 ticks on floor, 120 on a lip) and cleared on fall /
+            // throw / both-axes-blocked, so it cannot carry the body
+            // across a pit: canFall fires as soon as all samples are
+            // pit, before any far side is reached. Sweep with this rule:
+            // FLOOR0 hanging 144 -> 0 (820 fall), FLOOR3 +x belts
+            // unchanged (669 fall, 0 hanging before and after).
             let downCarry = freezeTimer == 0 && enemies[i].throwT < 0 && enemies[i].lift == 0
-                && (enemies[i].downT > 0 || enemies[i].stun > 0)
-            guard enemies[i].kind == "Chip1" || enemies[i].kind == "Chip2" || downCarry,
-                  let (vx, vy) = belt(enemies[i].x, enemies[i].y) else { continue }
+                && (enemies[i].downT > 0 || enemies[i].stun > 0 || enemies[i].beltMomentumT > 0)
             if downCarry {
-                if airOK(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx }
-                if airOK(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy }
+                var vx: CGFloat, vy: CGFloat
+                if let b = belt(enemies[i].x, enemies[i].y) {
+                    vx = b.0; vy = b.1
+                    enemies[i].beltVX = vx; enemies[i].beltVY = vy
+                    enemies[i].beltMomentumT = 30; enemies[i].beltMomentumAge = 0
+                } else if enemies[i].beltMomentumT > 0 {
+                    if supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half) >= 3 {
+                        enemies[i].beltVX *= 0.9; enemies[i].beltVY *= 0.9
+                        enemies[i].beltMomentumT -= 1
+                    } else {
+                        enemies[i].beltMomentumAge += 1
+                        if enemies[i].beltMomentumAge > 120 {
+                            enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0
+                            continue
+                        }
+                    }
+                    vx = enemies[i].beltVX; vy = enemies[i].beltVY
+                    if abs(vx) < 0.03 && abs(vy) < 0.03 { enemies[i].beltMomentumT = 0; continue }
+                } else { continue }
+                var moved = false
+                if airOK(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx; moved = true }
+                if airOK(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy; moved = true }
+                if !moved { enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0; continue }
                 maybeStartGenericFall(i)
-            } else {
-                if walkable(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx }
-                if walkable(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy }
+                if enemies[i].fallT >= 0 { enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0 }
+                continue
             }
+            guard enemies[i].kind == "Chip1" || enemies[i].kind == "Chip2",
+                  let (vx, vy) = belt(enemies[i].x, enemies[i].y) else { continue }
+            if walkable(enemies[i].x + vx, enemies[i].y) { enemies[i].x += vx }
+            if walkable(enemies[i].x, enemies[i].y + vy) { enemies[i].y += vy }
         }
     }
 
@@ -8475,6 +8524,7 @@ final class ArenaScene: SKScene {
         enemies[i].throwHitIds = []
         enemies[i].downT = 0
         enemies[i].stun = 0; enemies[i].kbVX = 0
+        enemies[i].beltMomentumT = 0; enemies[i].beltVX = 0; enemies[i].beltVY = 0   // v4.269
         if enemies[i].react == 0 { enemies[i].fr = cfg?.enemies[enemies[i].kind]?.walkBase }   // static down pose for kinds without a reaction spec
         enemies[i].node.facingLeft = dir > 0   // tumble facing away from travel
         GameLog.log("THROW \(enemies[i].kind) move=\(m) dmg=\(dmg) from=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
@@ -10959,14 +11009,23 @@ final class ArenaScene: SKScene {
             if enemies[i].catchGraceT > 0, enemies[i].downT == 0, enemies[i].throwT < 0 { enemies[i].catchGraceT -= 1 }
             if enemies[i].throwT >= 0 { stepThrown(i); continue }
             if enemies[i].downT > 0 {
-                enemies[i].downT -= 1
-                if enemies[i].downT == 0 {
-                    enemies[i].fr = nil
-                    enemies[i].cooldown = max(enemies[i].cooldown, 30)   // no instant attack on get-up
-                    enemies[i].catchGraceT = 30                          // no instant re-grab either
+                // v4.269: get-up timer pauses while belt-carried (momentum
+                // active), so a long ride cannot expire mid-belt and hand
+                // the body back to the AI foot gate at the lip.
+                if enemies[i].beltMomentumT == 0 {
+                    enemies[i].downT -= 1
+                    if enemies[i].downT == 0 {
+                        enemies[i].fr = nil
+                        enemies[i].cooldown = max(enemies[i].cooldown, 30)   // no instant attack on get-up
+                        enemies[i].catchGraceT = 30                          // no instant re-grab either
+                    }
                 }
                 continue
             }
+            // v4.269: belt momentum on a pit lip (stun expired, down never
+            // applied) — AI stays out until the fall starts or momentum
+            // ends, so the foot gate cannot pull the body back.
+            if enemies[i].beltMomentumT > 0, supportCount(enemies[i].x, enemies[i].y, half: enemies[i].half) < 3 { continue }
             // v4.169: Stage6Control3 guard Snow (tag 2) sits in state 0x67 (frame 1571, process
             // file 0x115DF3) until SnowBomb1 completes; Stage6Control3::process (file 0x11FB50)
             // then queues state 0x66 on all seven — wake frames 1573 + (t/2) % 11 for 20 ticks
