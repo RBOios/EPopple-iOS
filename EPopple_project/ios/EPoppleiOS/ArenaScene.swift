@@ -1057,7 +1057,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.281 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.282 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -7757,6 +7757,7 @@ final class ArenaScene: SKScene {
         // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
         // cutscene replays on stage re-entry; a reset cancels any run in progress and removes its Backobjs.
         hqEventStep = stage == "MAP000" ? 1 : 0; hqEventPage = 0; hqEventT = 0; hqEventSub = 0; hqEventWait = 0
+        hqWavePhase = 0; hqWaveSub = 0; hqWavePage = 0; hqWaveT = 0; hqWaveRemaining = [2, 2, 2, 2]; hqWaveSlotActive = [false, false, false, false]   // v4.282: ControlEvent1 -> Control5Stage1 wave re-arms per MAP000 load (no save flag in the exe)
         hqDlgNode?.removeFromParent(); hqDlgNode = nil
         for n in hqBackNodes { n.removeFromParent() }; hqBackNodes = []; hqFloorOverrides = []; camOverride = nil
         stage7ExitState = 0; stage7ExitT = 0   // v4.160: Control2Stage7 is recreated on every MAP007 load; a reset cancels any run (camOverride cleared above, fade overlay removed below)
@@ -9474,7 +9475,22 @@ final class ArenaScene: SKScene {
 
     // ---- MAP000 HighQuality cutscene (ControlEvent1_2, ctor file 0xB3780 / process file 0xB37F0 / show file 0xB4550) ----
     // Created by Control5Stage1 (file 0xB2D31) once its wave is cleared; recreated on every stage load, so it
-    // replays on re-entry. Step machine (+0x1e), 1P path (the exe's 2P branches walk both players):
+    // replays on re-entry. Full DOS sequence (v4.282, file = VA + 0x26600): createObjects0 (VA 0x2aeb0)
+    // creates ControlEvent1 (ctor file 0xB2E20, call VA 0x2b275) — rect x 2750..3100, y 1090..1200, grounded
+    // player; step 2 auto-walks to (2980,1132) and seals x 2564 (file 0xB3310 loop), step 4 pans to view
+    // (2878,1000) and plays dialog pages TALK1X 170..187 / 190..197 / 200..215 / 220..225 (bubble 120,135) /
+    // 230..239 / 240..253 (show file 0xB36E0; other pages bubble 190,105); step 5 restores control and creates
+    // Control5Stage1(50,51,52,53) (file 0xB30C3). Its ctor (file 0xB27B0) queues, behind the player (west),
+    // ControlTrans1 (2780,1108) / ControlDisc1 (2818,1164) / ControlTracer1 (2715,1124) / ControlStander1
+    // (2840,1116), all counter 14975 (pang at once, enemy ~26 ticks later), EnemyInfo indices 50..53, and a
+    // per-slot count of 2: process (file 0xB2970) respawns each kind once after its first death (dropping
+    // ItemEnergy2 / ItemDrink / ItemDrink / ItemEnergy1 at the spawn spot), sets a bit (+0x3c += 1/2/4/8)
+    // when a slot is exhausted, clamps the view x >= 2607 while alive, and only when all four slots are
+    // empty and its counter (+0x41) passes 50 creates ControlEvent1_2 and deletes itself — so the second
+    // HQ dialog (this cutscene) cannot start until all 8 wave enemies are defeated. Port: the v4.280 manual
+    // walk is kept for both dialogs (trigger x2900 instead of the DOS rect west edges 2750/2607); the first
+    // dialog, the 4x2 wave with its item drops, and the 51-tick clear delay run as hqWavePhase 1/2/3 below.
+    // Step machine (+0x1e), 1P path (the exe's 2P branches walk both players):
     //   1: wait for a grounded player (+0x40 == 0) inside rect x 2607..3200, y 1090..1200 (ctor fields
     //      +0x23/+0x27/+0x2b/+0x2f). On trigger the player's Stand/Walk pointers are swapped for
     //      CPU_StandEvent/CPU_WalkEvent, +0x42 = 1, CPUItemFlag cleared (file 0xB38BE).
@@ -9514,25 +9530,53 @@ final class ArenaScene: SKScene {
     private var hqBackNodes: [SKSpriteNode] = []
     private var hqFloorOverrides: [(x0: Int, y0: Int, x1: Int, y1: Int, h: Int, mask: Bool)] = []
     private var camOverride: CGPoint?
-    private var hqEventActive: Bool { hqEventStep >= 2 }
+    private var hqWavePhase = 0   // v4.282: 0 = waiting for the manual-walk trigger, 1 = ControlEvent1 first dialog, 2 = Control5Stage1 wave fighting, 3 = wave cleared (51-tick delay, then walk east), 4 = ControlEvent1_2 owns the sequence
+    private var hqWaveSub = 0     // phase 1: 0 = auto-walk, 1 = camera pan, 2 = dialog pages
+    private var hqWavePage = 0
+    private var hqWaveT = 0       // phase 3 clear-delay counter (exe Control5Stage1 +0x41 > 50)
+    private var hqWaveRemaining = [2, 2, 2, 2]        // exe Control5Stage1 +0x1c/+0x20/+0x24/+0x28 (each kind twice)
+    private var hqWaveSlotActive = [false, false, false, false]
+    /// v4.282: Control5Stage1 wave slots (ctor file 0xB27B0) — kind, spawn spot (map coords, all west of /
+    /// behind the 2980 dialog spot), ctor speeds, Trans1 variant HP/gems + patrol band, first-death item.
+    private static let hqWaveSlots: [(cls: String, x: CGFloat, y: CGFloat, sp: [Int], hp: Int?, gem: Int, patrolLo: CGFloat, patrolHi: CGFloat, item: String)] = [
+        ("Trans1", 2780, 1108, [128, 64], 40, 2, 1100, 1175, "ItemEnergy2"),
+        ("Disc1", 2818, 1164, [128, 32], nil, 0, 0, 0, "ItemDrink"),
+        ("Tracer1", 2715, 1124, [192, 128], nil, 0, 0, 0, "ItemDrink"),
+        ("Stander1", 2840, 1116, [160, 100], nil, 0, 0, 0, "ItemEnergy1"),
+    ]
+    /// v4.282: ControlEvent1 dialog pages (process file 0xB2EC0 step 4, show file 0xB36E0): TALK1X frame
+    /// range + DOS bubble position (page 3 is the player's line at 120,135; the rest sit HQ-side 190,105).
+    private static let hqFirstPages: [(base: Int, end: Int, x: CGFloat, y: CGFloat)] = [
+        (170, 187, 190, 105), (190, 197, 190, 105), (200, 215, 190, 105),
+        (220, 225, 120, 135), (230, 239, 190, 105), (240, 253, 190, 105),
+    ]
+    private var hqEventActive: Bool { hqEventStep >= 2 || hqWavePhase == 1 }   // v4.282: the first dialog also locks input / takes the advance key
 
     /// One tick of ControlEvent1_2. Returns true while the cutscene owns the tick (world frozen).
     private func stepHQEvent() -> Bool {
-        if hqEventStep >= 2 { invuln = max(invuln, 2) }   // event actions clear the hittable flag (+0x35 = 0, A_WalkEvent file 0x94958)
+        if hqEventStep >= 2 || hqWavePhase == 1 { invuln = max(invuln, 2) }   // event actions clear the hittable flag (+0x35 = 0, A_WalkEvent file 0x94958)
         switch hqEventStep {
         case 1:
+            // v4.282: the DOS order is ControlEvent1 first dialog -> Control5Stage1 wave behind the
+            // player -> ControlEvent1_2 second dialog (header comment). The wave phases run here while
+            // hqEventStep stays 1: phase 1 freezes the world (dialog), phase 2/3 let it run (fighting /
+            // clear delay) and only then may the trigger below start the second dialog.
+            if hqWavePhase == 1 { let r = stepHQFirstDialog(); refreshPlayer(); return r }
+            if hqWavePhase == 2 { stepHQWave(); return false }
+            if hqWavePhase == 3, hqWaveT > 0 { hqWaveT -= 1; return false }   // exe +0x41 counter passes 50 before ControlEvent1_2 exists
             // Trigger rect (file 0xB3806): grounded player inside x 2607..3200, y 1090..1200 (map coords).
             // v4.280 deviation (user: "착지하고 걸어서 저기까지 가야해"): the DOS rect starts west of
             // the gap landing spot (x~2664), so the cutscene fired right after the run-jump landing
             // and auto-walked the whole ~316 px to (2980,1132). The west edge moves to x2900 so the
-            // player lands, walks east manually (fighting the terrace wave on the way), and only the
-            // last <=80 px is scripted positioning. HQ's 300 px proximity spawn (x~3180) already
-            // brings it in around x2880, so it is present before the trigger.
+            // player lands, walks east manually, and only the last <=80 px is scripted positioning;
+            // v4.282 keeps the same manual walk for both dialogs (DOS ControlEvent1 rect starts x2750).
+            // HQ's 300 px proximity spawn (x~3180) already brings it in around x2880, so it is present
+            // before the trigger.
             guard stage == "MAP000", !playerDead, !dialogActive, jumpT < 0, fallT < 0, landingEndT == 0, pz == 0,   // v4.279: not mid landing-End
                   px > 2900, px < 3200, py > sceneY(1200), py < sceneY(1090) else { return false }
             if Library.frameSet("TALK1X") == nil {
                 // No dialog set in the packs: keep the v4.145 behaviour (plain flee, no cutscene).
-                hqEventStep = 0
+                hqEventStep = 0; hqWavePhase = 4
                 if let i = enemies.firstIndex(where: { $0.kind == "HighQuality" && !$0.dead }) {
                     enemies[i].bs = 0x22; enemies[i].bt = 0
                     GameLog.log("HQ runaway stage=MAP000 pos=(\(Int(px)),\(Int(py))) cutscene skipped (TALK1X missing)")
@@ -9540,6 +9584,16 @@ final class ArenaScene: SKScene {
                 return false
             }
             forceSpawnHQ()
+            if hqWavePhase == 0 {
+                // ControlEvent1 trigger: seal the entrance like its step 2 (x 2564 wall, file 0xB3310;
+                // the port override shape is the v4.153 one) and start the first dialog.
+                hqFloorOverrides = [(x0: 2564, y0: 1088, x1: 2572, y1: 1192, h: 1, mask: false)]
+                applyOverrides()
+                hqWavePhase = 1; hqWaveSub = 0; hqWavePage = 0; hqEventT = 0; hqEventWait = 0
+                GameLog.log("HQWAVE first dialog trigger stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
+                return true
+            }
+            hqWavePhase = 4
             hqEventStep = 2
             GameLog.log("HQEVENT trigger stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
             return true
@@ -9592,6 +9646,83 @@ final class ArenaScene: SKScene {
         }
         refreshPlayer()
         return true
+    }
+
+    /// v4.282: ControlEvent1 first dialog (process file 0xB2EC0): auto-walk to (2980,1132), wait 6
+    /// ticks, pan to the (2878,1000) view, then the six TALK1X pages. On the last advance the wave
+    /// spawns behind the player and control returns (exe step 5 creates Control5Stage1). The world is
+    /// frozen like the second dialog (port convention); HQ idles/flees via stepHQEnemy.
+    private func stepHQFirstDialog() -> Bool {
+        if tagT >= 0 { return true }   // a tag warp in flight pauses the dialog (input is locked anyway)
+        switch hqWaveSub {
+        case 0:
+            if autoWalk(to: 2980, sceneY(1132)) {
+                hqEventWait += 1
+                if hqEventWait > 5 { hqWaveSub = 1; camOverride = camBase; GameLog.log("HQWAVE arrived pos=(2980,1132)") }
+            }
+            stepHQEnemy()
+        case 1:
+            if panCamera(to: CGPoint(x: 3038, y: sceneY(1100)), speedX: 2, speedY: 2) {
+                hqWaveSub = 2; hqWavePage = 0; hqEventT = 0
+                player.facingLeft = false   // face HQ (east); the wave will swarm in from behind (west)
+                let pg = Self.hqFirstPages[0]
+                showHQBubble(x: pg.x, y: pg.y, frame: pg.base)
+                GameLog.log("HQWAVE dialog page=0")
+            }
+            stepHQEnemy()
+        default:
+            let pg = Self.hqFirstPages[hqWavePage]
+            typeHQBubble(base: pg.base, end: pg.end)
+            stepHQEnemy()
+        }
+        return true
+    }
+
+    /// v4.282: queue one Control5Stage1 wave enemy (counter 14975: pang warning now, enemy ~26 ticks
+    /// later via the pending spawner, tag 21+slot so stepHQWave can track the slot).
+    private func spawnHQWaveSlot(_ slot: Int) {
+        let d = Self.hqWaveSlots[slot]
+        pending.append((26, d.cls, d.x, sceneY(d.y), d.sp, d.hp, d.gem, 21 + slot, d.patrolLo, d.patrolHi, false))
+        let n = ActorNode(set: "ITEM17"); n.show(556)
+        n.position = CGPoint(x: d.x, y: sceneY(d.y)); n.zPosition = 2000 - sceneY(d.y)
+        addChild(n); pangs.append((n, 0))
+        GameLog.log("HQWAVE spawn \(d.cls) slot=\(slot) pos=(\(Int(d.x)),\(Int(d.y))) remaining=\(hqWaveRemaining[slot])")
+    }
+
+    /// v4.282: Control5Stage1 process (file 0xB2970) while the wave fights: each slot respawns once
+    /// after its first death (item drop at the spawn spot), and the second dialog stays locked until
+    /// all 8 are defeated. No softlock: if the player dies or ends up west of the sealed entrance
+    /// (pit-lift/death respawn at the stage entry, or a retreat over the pit), the wave resets and
+    /// replays on re-approach, matching the exe recreating the controls on stage load. Tagging does
+    /// not move the player, so the wave simply continues. An enemy that despawns without dying
+    /// (pit fall) counts as defeated, so a slot can never wedge.
+    private func stepHQWave() {
+        if playerDead || px < 2564 {
+            for e in enemies where e.tag >= 21 && e.tag <= 24 { e.node.removeFromParent() }
+            enemies.removeAll { $0.tag >= 21 && $0.tag <= 24 }
+            pending.removeAll { $0.tag >= 21 && $0.tag <= 24 }
+            hqFloorOverrides = []; applyOverrides()
+            hqWavePhase = 0; hqWaveRemaining = [2, 2, 2, 2]; hqWaveSlotActive = [false, false, false, false]
+            GameLog.log("HQWAVE reset stage=MAP000 pos=(\(Int(px)),\(Int(py))) dead=\(playerDead)")
+            return
+        }
+        for slot in 0..<4 where hqWaveRemaining[slot] > 0 && hqWaveSlotActive[slot] {
+            let alive = enemies.contains { $0.tag == 21 + slot && !$0.dead } || pending.contains { $0.tag == 21 + slot }
+            guard !alive else { continue }
+            hqWaveSlotActive[slot] = false
+            hqWaveRemaining[slot] -= 1
+            let d = Self.hqWaveSlots[slot]
+            GameLog.log("HQWAVE slot=\(slot) \(d.cls) defeated remaining=\(hqWaveRemaining[slot]) total=\(hqWaveRemaining.reduce(0, +))")
+            if hqWaveRemaining[slot] == 1 {
+                dropItem(d.item, n: 1, x: d.x, y: sceneY(d.y))   // exe first-death item at the spawn spot
+                spawnHQWaveSlot(slot)
+                hqWaveSlotActive[slot] = true
+            }
+        }
+        if hqWaveRemaining.allSatisfy({ $0 == 0 }) {
+            hqWavePhase = 3; hqWaveT = 51
+            GameLog.log("HQWAVE cleared stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
+        }
     }
 
     /// Step-4 dialog pages (file 0xB3D66). Pages 2/3 are the flee; page 5 is the ground event.
@@ -9657,6 +9788,26 @@ final class ArenaScene: SKScene {
     /// (counter += 100), advance once the counter is past 100. Pages 2/3 ignore the key; step 5 advances
     /// on any press (file 0xB42A7).
     private func advanceHQEvent() {
+        if hqWavePhase == 1 {
+            // ControlEvent1 pages advance like ControlEvent1_2 step 4 (checkKey file 0xB2FD9).
+            guard hqWaveSub == 2 else { return }
+            if hqEventT > 100 {
+                hqWavePage += 1; hqEventT = 0
+                if hqWavePage < Self.hqFirstPages.count {
+                    let pg = Self.hqFirstPages[hqWavePage]
+                    showHQBubble(x: pg.x, y: pg.y, frame: pg.base)
+                    GameLog.log("HQWAVE dialog page=\(hqWavePage)")
+                } else {
+                    // Exe step 5: restore control, create Control5Stage1 — the wave swarms from behind.
+                    hqDlgNode?.isHidden = true
+                    camOverride = nil; enterStand(); idleTick = 0
+                    hqWavePhase = 2; hqWaveRemaining = [2, 2, 2, 2]
+                    for slot in 0..<4 { spawnHQWaveSlot(slot); hqWaveSlotActive[slot] = true }
+                    GameLog.log("HQWAVE wave start stage=MAP000 pos=(\(Int(px)),\(Int(py)))")
+                }
+            } else { hqEventT += 100 }
+            return
+        }
         switch hqEventStep {
         case 4 where hqEventSub == 1 && hqEventPage != 2 && hqEventPage != 3:
             if hqEventT > 100 {
