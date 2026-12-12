@@ -203,6 +203,25 @@ final class ArenaPadModel: ObservableObject {
     }
 }
 
+/// v4.238: cheat letter pad state. DOS cheats are typed on the keyboard
+/// during a stage (processCheatKey in every playStage* loop); the port
+/// shows a letter pad in-game instead. A class so the gamepad menu
+/// handler can toggle it too.
+final class ArenaCheatModel: ObservableObject {
+    @Published var showPad = false
+    @Published var typed = ""
+    @Published var toast: String?
+    private var toastWork: DispatchWorkItem?
+
+    func showToast(_ text: String) {
+        toast = text
+        toastWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.toast = nil }
+        toastWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+    }
+}
+
 struct ArenaView: View {
     @Binding var startRequest: ArenaStartRequest
     var onEnding: (() -> Void)?
@@ -215,6 +234,7 @@ struct ArenaView: View {
     @ObservedObject private var gamepad = GamepadManager.shared
     @State private var gamepadHandlerID: UUID?
     @StateObject private var touch = ArenaTouchController()   // v4.233: RBOFF-style UIKit multitouch layer state
+    @StateObject private var cheat = ArenaCheatModel()   // v4.238: DOS cheat letter pad
     @State private var loadingImage: UIImage?   // v4.222: DOS NOW LOADING screen, shown on every stage load
     @State private var loadingWork: DispatchWorkItem?
     init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil, onGameOver: (() -> Void)? = nil) {
@@ -279,6 +299,7 @@ struct ArenaView: View {
         guard gamepadHandlerID == nil else { return }
         let scene = scene
         let pad = pad
+        let cheat = cheat
         gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
             move: { scene.controllerMove = $0 },
             buttonDown: { button in
@@ -289,7 +310,7 @@ struct ArenaView: View {
                 case .y: scene.swapPressed()
                 case .leftShoulder: scene.cycleItemPressed(backward: true)
                 case .rightShoulder: scene.cycleItemPressed()
-                case .menu: break
+                case .menu: cheat.showPad.toggle()   // v4.238: open/close the cheat letter pad
                 }
             },
             buttonUp: { button in
@@ -319,6 +340,7 @@ struct ArenaView: View {
             .ignoresSafeArea()
             SpriteView(scene: scene).ignoresSafeArea()
             controlsOverlay
+            cheatOverlay
             if let img = loadingImage {
                 ZStack {
                     Color.black
@@ -378,6 +400,97 @@ struct ArenaView: View {
         }
         .onChange(of: startRequest.token) { _ in
             if startRequest.token != appliedToken { applyStartRequest(startRequest) }
+        }
+        // v4.238: pause while the cheat pad is open (typing on DOS did not
+        // pause, but tapping letters with the game running would get the
+        // player killed); the NOW LOADING pause wins if both are up.
+        .onChange(of: cheat.showPad) { open in
+            if open {
+                touch.releaseAll()
+                scene.isPaused = true
+            } else if loadingImage == nil {
+                scene.isPaused = false
+            }
+        }
+    }
+
+    /// v4.238: DOS cheat entry, adapted to touch. The original is typed
+    /// on the keyboard during a stage; here a small 치트 button (or the
+    /// gamepad menu button) opens a letter pad and the same codes are
+    /// tapped in. A completed code applies at once, closes the pad and
+    /// toasts the effect (DOS itself gives no feedback).
+    private var cheatOverlay: some View {
+        ZStack {
+            VStack {
+                HStack {
+                    Spacer()
+                    Button("치트") { cheat.showPad = true }
+                        .font(.caption.bold())
+                        .foregroundColor(.white.opacity(0.75))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.black.opacity(0.35))
+                        .cornerRadius(10)
+                }
+                Spacer()
+            }
+            .padding(.top, 6).padding(.trailing, 12)
+            if let toast = cheat.toast {
+                VStack {
+                    Text(toast)
+                        .font(.headline.bold())
+                        .foregroundColor(.yellow)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Color.black.opacity(0.55))
+                        .cornerRadius(12)
+                    Spacer()
+                }
+                .padding(.top, 44)
+                .allowsHitTesting(false)
+            }
+            if cheat.showPad {
+                Color.black.opacity(0.55).ignoresSafeArea()
+                VStack(spacing: 8) {
+                    Text("치트 입력").font(.headline.bold()).foregroundColor(.white)
+                    Text(cheat.typed.isEmpty ? "—" : cheat.typed)
+                        .font(.title3.bold().monospacedDigit())
+                        .foregroundColor(.yellow)
+                        .frame(minHeight: 26)
+                    ForEach(["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ"], id: \.self) { row in
+                        HStack(spacing: 5) {
+                            ForEach(Array(row), id: \.self) { ch in
+                                Button(String(ch)) { cheatTap(ch) }
+                                    .font(.body.bold())
+                                    .foregroundColor(.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(Color.white.opacity(0.18))
+                                    .cornerRadius(8)
+                            }
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        Button("지우기") { cheat.typed = "" }
+                        Button("닫기") { cheat.showPad = false }
+                    }
+                    .font(.body.bold()).foregroundColor(.white)
+                    Text("EPQKQ 체력회복 · EPEK 글러브/로켓/롤러 · EPWHAEJ 폭탄/지뢰\nEPANWJR 무적 · EPRHDWK 잔기+1 · EPAHWHFL 전부")
+                        .font(.caption2)
+                        .foregroundColor(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                }
+                .padding(14)
+                .background(Color.black.opacity(0.75))
+                .cornerRadius(16)
+            }
+        }
+    }
+
+    private func cheatTap(_ ch: Character) {
+        cheat.typed.append(ch)
+        if cheat.typed.count > 10 { cheat.typed.removeFirst(cheat.typed.count - 10) }
+        if let label = scene.cheatLetter(ch) {
+            cheat.typed = ""
+            cheat.showPad = false
+            cheat.showToast(label)
         }
     }
 

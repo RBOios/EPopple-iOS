@@ -281,6 +281,51 @@ final class ArenaScene: SKScene {
     var stageMix = "" { didSet { if oldValue != stageMix { buildPool(); reset() } } }
     var onStatus: ((String) -> Void)?
     var onStageChange: ((String) -> Void)?
+
+    /// v4.238: feed one cheat letter (DOS processCheatKey appends the
+    /// typed letter to the 10-byte CheatBuffer and checkCheat compares
+    /// the suffix against each CheatCode row). Returns the effect label
+    /// when a code completes, nil otherwise. DOS has no feedback at all;
+    /// the port returns a label so ArenaView can toast it.
+    func cheatLetter(_ ch: Character) -> String? {
+        cheatBuffer.append(ch)
+        if cheatBuffer.count > 10 { cheatBuffer.removeFirst(cheatBuffer.count - 10) }
+        let codes = ["EPQKQ", "EPEK", "EPWHAEJ", "EPANWJR", "EPRHDWK", "EPAHWHFL"]
+        guard let idx = codes.firstIndex(where: { cheatBuffer.hasSuffix($0) }) else { return nil }
+        cheatBuffer = ""
+        let label = applyCheat(idx)
+        GameLog.log("CHEAT \(codes[idx]) applied stage=\(stage) hp=\(pHP)/\(maxHP) lives=\(lives) bombs=\(bombs) mines=\(mines) rockets=\(rockets) power=\(powerGloves) speed=\(speedGloves) roller=\(rollers) god=\(godTimer)")
+        onStatus?("CHEAT \(codes[idx])")
+        publishControlState(force: true)
+        return label
+    }
+
+    private func applyCheat(_ idx: Int) -> String {
+        func heal() {   // exe: pending energy delta +0x3a += 300, heat pending +0x9a -= 200
+            pHP = min(maxHP, pHP + 300)
+            heatPending -= 200
+        }
+        func gloves() {   // exe: addItem 0x23/0x22/0x24/0x25 x10 (cap 99 in addItem)
+            speedGloves = min(99, speedGloves + 10)
+            powerGloves = min(99, powerGloves + 10)
+            rockets = min(99, rockets + 10)
+            rollers = min(99, rollers + 10)
+        }
+        func bombsMines() {   // exe: addItem 0x20/0x21 x10
+            bombs = min(99, bombs + 10)
+            mines = min(99, mines + 10)
+        }
+        func god() { godTimer = 8400 }   // exe 4200 ticks at DOS 30 Hz; x2 for the port's 60 tickRate = same ~140 s
+        func life() { lives = min(99, lives + 1) }   // exe: PlayerNumber (DS:0x7F9C)++
+        switch idx {
+        case 0: heal(); return "체력 회복 + 히트 초기화"
+        case 1: gloves(); autoSave(); return "글러브/로켓/롤러 10개씩"
+        case 2: bombsMines(); autoSave(); return "폭탄/지뢰 10개씩"
+        case 3: god(); return "무적 (약 140초)"
+        case 4: life(); autoSave(); return "잔기 +1"
+        default: heal(); gloves(); bombsMines(); god(); life(); autoSave(); return "전부 적용!"
+        }
+    }
     /// v4.131: fired once when the final boss (Ock, MAPOCK) is cleared, after the
     /// MAPOCK_END dialog has finished (finishBoss is only reached when
     /// bossClearTimer > 240 && !dialogActive). The app shows the ending, then the title.
@@ -795,6 +840,17 @@ final class ArenaScene: SKScene {
     // ItemPowerGlove1 -> inventory type 0x22 (power glove), ItemGod -> status object, +0x13e = 0x4b0 (1200 ticks) on the player
     private static let godTicks = 1200
     private var godTimer = 0
+    // v4.238: DOS cheat codes (CheatCode DS:0x4394, CheatLength
+    // DS:0x43d0, processCheatKey file 0x83030). In the original they are
+    // typed on the keyboard DURING a stage (every playStage* loop calls
+    // processCheatKey; initCheatBuffer file 0x82F90 clears the buffer on
+    // stage entry) — no title/option entry. The port feeds the same
+    // letters from ArenaView's cheat pad. Effects (jump table
+    // CS:0x4CA0C): EPQKQ energy delta +300 / heat pending -200,
+    // EPEK SpeedGlove+PowerGlove+RocketPunch+Roller x10,
+    // EPWHAEJ Bomb+Mine x10, EPANWJR God 4200 ticks,
+    // EPRHDWK lives +1, EPAHWHFL all of the above.
+    private var cheatBuffer = ""
     // heat gauge (exe: player +0x96 gauge 0..108, +0x9a pending delta, see docs/HEAT.md)
     private var heat = 0, heatPending = 0, heatCool = 0
     private(set) var lives = 2           // spare lives (exe ds 0x7f9c, init 2 in addPlayerCPU, cap 99); ItemBonus = +1UP, A_Dead decrements
@@ -6568,6 +6624,7 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
+        cheatBuffer = ""   // v4.238: initCheatBuffer on stage entry (exe playStage* loops)
         interpSnapAll = true   // v4.215: reset/stage entry — no interpolation slide
         hpDisplay = -1   // v4.230: HP bar re-seeds on entry, no drain across stages
         if inStage { entryFadeT = 0; Sfx.stopAll() }   // v4.230 (P4/A7): fade-in + SBSTOP on stage load
