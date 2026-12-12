@@ -1069,7 +1069,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.283 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.284 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1285,7 +1285,7 @@ final class ArenaScene: SKScene {
         }
         updateBackdrop()
         layoutBossBar()
-        layoutWarpScreen()
+        layoutWarpTransit()
         spclOverlay?.size = size
         entryFadeNode?.size = size   // v4.230 (P4)
         updateQuakeBand()
@@ -3145,7 +3145,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || (oldPhase >= 1 && oldPhase <= 7) || caveWait >= 0 || victoryLock }   // v4.229: boss victory pose   // v4.196: MAP001 old-man cutscene   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpTransitActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || (oldPhase >= 1 && oldPhase <= 7) || caveWait >= 0 || victoryLock }   // v4.229: boss victory pose   // v4.196: MAP001 old-man cutscene   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -3159,8 +3159,8 @@ final class ArenaScene: SKScene {
     }
     /// Megatron warp pad (exe ControlWarp_Megatron 0xFA130 + A_Warp 0x6E190): standing on floor height 1311 inside x 590..635, map y 1145..1165 starts the
     /// warp state; A_Warp runs the dematerialise frames (0x7bd + 2t/3) until 2t/3 > 0x39 (~88 ticks) and sets next-stage code 0xd (= Boss 4, MAPBOSS4) since player +0xa6 = 100.
-    /// v4.139: the destination is no longer hardcoded — stepGates (pad) and the warp select
-    /// screen both set warpTarget/warpTargetCode before starting warpT.
+    /// v4.139: the destination is no longer hardcoded — stepGates (pad) sets
+    /// warpTarget/warpTargetCode before starting warpT (booth transit: v4.284).
     private func stepWarp() {
         warpT += 1
         invuln = max(invuln, 2)
@@ -3168,33 +3168,25 @@ final class ArenaScene: SKScene {
         if warpT > 58 { overlay(.black, CGFloat(warpT - 58) / 30) }   // fade length is a guess; the exe's frame animation is not drawn
         if warpT >= 88 {
             warpT = 0; arrivedFromCode = warpTargetCode; arrivedStartPoint = warpStartPoint; carry = true
-            closeWarpScreen()   // v4.139: the select screen stays up under the fade, then closes here (black by now)
+            closeWarpTransit()   // safety: no transit overlay survives a pad warp
             stage = warpTarget; onStageChange?(warpTarget)
             Sfx.playSound(25)   // v4.230 (A5): WARPEND at arrival (warp screen and Megatron pad alike)
             GameLog.log("WARP -> \(warpTarget) fromCode=\(warpTargetCode)")
         }
     }
-    // MARK: warp select screen (v4.139) — TelephoneCard on a warp cell -> loadWarp/playWarp.
-    // Exe evidence (file = VA + 0x36600): loadWarp 0x382e0 (file 0x6E8E0) loads WARPMAP1.PCX
-    // (da1[73]) + WARPSPR set 0x72 + WARP.NFS (da3[110]) / WARPK.NFS (da3[111], default when
-    // DS:0x6ba4 == 0); playWarp 0x384f0 (file 0x6EAF0) shows the 640x400 map with the cursor
-    // as the viewport origin; putWarpSprite 0x38430 (file 0x6EA30) draws marker 2n-2 (colour)
-    // when selected, 2n-1 (grey) when active-but-unselected, and skips inactive destinations;
-    // confirm (Enter 0x1c / Space 0x39) sets the next loader per WarpPosition: 1 MAP001,
-    // 2 MAP002, 3 MAP003, 4 MAP004, 5 MAP006, 6 MAP007 (MAP000 is not selectable).
-    // Active = visited: each stage loader's epilogue sets WarpStage[N].active = 1 (DOS save +0x2c).
-    // Marker pixel coords are NOT recoverable statically (runtime BSS, no static writer found;
-    // the save stores only the flags) — the port places them (warpDests) following the DOS
-    // navigation graph's geometry. Labels are the WARPK frames (default Korean set), one label
-    // per destination at frame (n-1)*9, bobbing through its 8 animation frames.
-    // Port adaptations (not DOS): the whole 640x400 map is shown at once (DOS scrolls a 320x200
-    // viewport), markers are drawn at 0.5 scale, tapping a marker selects/confirms, and the
-    // screen refuses to open (card kept) when no destination is active yet.
+    // MARK: warp transit (v4.284) — TelephoneCard on a warp cell -> star-sky pan -> linked booth.
+    // User decision 2026-12-12 ("전화부스 워프 원작대로 바꿔줘") after the clear-video audit
+    // (51:53): no destination select screen — the WARPMAP1 star-sky art (da1[73], loadWarp
+    // file 0x6E8E0) pans across with the destination's WARPK label (da3[111]) and travel to
+    // the linked booth is immediate. The v4.139 select screen (DOS playWarp neighbour graph,
+    // file 0x6EAF0) is removed; its graph survives as the link table below (3 = MAP003 hub:
+    // 1/2/4/5 link back to the hub, 3 links on to 4, 6 links to 5; MAP000 links to 1).
+    // Active = visited still applies (WarpStage flags, DOS save +0x2c): an unvisited linked
+    // destination refuses the card (kept). Arrival StartPoint 2 (playWarp), WARPEND at arrival.
+    // ATTACK / tap skips the pan. The Megatron pad still bypasses straight to Boss 4.
 
-    /// Warp destinations: warp number, stage, marker centre on the 640x400 map (y down from
-    /// top), WARPK label width (for centring), marker sprite height (the label sits below it).
-    /// Layout follows the DOS navigation graph (playWarp direction handlers, file 0x6EC56..0x6F13F):
-    /// 3 is the hub (neighbours 1/2/4/5); 1-3-5 and 4-6 are vertical chains; 2 sits left, 4/5/6 right.
+    /// Warp destinations: warp number, stage, marker centre on the 640x400 star-sky map
+    /// (y down from top), WARPK label width (for centring), marker sprite height.
     private static let warpDests: [(num: Int, stage: String, mx: CGFloat, my: CGFloat, labelW: CGFloat, sprH: CGFloat)] = [
         (1, "MAP001", 250, 300, 76, 127),
         (2, "MAP002", 480, 190, 76, 227),
@@ -3203,42 +3195,25 @@ final class ArenaScene: SKScene {
         (5, "MAP006", 250, 60, 95, 185),
         (6, "MAP007", 130, 70, 94, 215),
     ]
-    /// DOS neighbour graph (playWarp direction handlers): the destination each arrow key
-    /// moves to from each selection (nil = no move; the handler leaves the selection alone).
-    /// Key-pair -> direction (A=Up, B=Down, C=Right, D=Left) is inferred from the key-config
-    /// order in keycontrol (VA 0x2110); if a direction feels swapped on device, flip it here.
-    /// From 2, Up and Left both go to 3 (the handler lumps the two key pairs in one branch).
-    private static let warpNeighbours: [Int: (up: Int?, down: Int?, left: Int?, right: Int?)] = [
-        1: (up: 3, down: nil, left: nil, right: 2),
-        2: (up: 3, down: 1, left: 3, right: nil),
-        3: (up: 5, down: 1, left: 4, right: 2),
-        4: (up: 6, down: nil, left: nil, right: 3),
-        5: (up: nil, down: 3, left: 6, right: nil),
-        6: (up: nil, down: 4, left: 5, right: nil),
-    ]
+    /// Linked booth per warp number (from the DOS neighbour graph, hub = 3).
+    private static let warpLink: [Int: Int] = [1: 3, 2: 3, 3: 4, 4: 3, 5: 3, 6: 5]
     /// Stage -> warp number (nil for boss stages, MAP000, MAPSPCL, the flat arena).
     private static func warpNumber(for stage: String) -> Int? {
         switch stage { case "MAP001": return 1; case "MAP002": return 2; case "MAP003": return 3; case "MAP004": return 4; case "MAP006": return 5; case "MAP007": return 6; default: return nil }
     }
-    /// The 640x400 warp map is scaled to fit the viewport (v4.214: was the
-    /// fixed 0.675 of the 480x270 scene; now min(w/640, h/400), centred);
-    /// markers are drawn at 0.5 scale on the map; labels are counter-scaled
-    /// to render at their natural size.
-    private var warpScale: CGFloat = 0.675
-    private var warpDimNode: SKSpriteNode?
-    private static let warpMarkerScale: CGFloat = 0.5
     /// Warp destinations the player has visited (persisted in SaveData.warpActive).
     private var warpActive: [Int] = []
-    private var warpSelectActive = false
-    private var warpSel = 1
+    private var warpTransitActive = false
+    private var warpDestNum = 3
+    private var warpFromNum = 3
     private var warpNode: SKNode?
     private var warpMapNode: SKNode?
-    private var warpMarkerNodes: [Int: SKSpriteNode] = [:]
-    private var warpLabelNodes: [Int: ActorNode] = [:]
-    private var warpT2 = 0
-    private var warpMoveLatched = false
+    private var warpDimNode: SKSpriteNode?
+    private var warpLabelNode: ActorNode?
+    private var warpTransitT = 0
+    private static let warpTransitTicks = 170   // ~2.8 s at 60 ticks: fade in, pan, hold, fade out
     /// The warp fade's destination (stepWarp generalised from the hardcoded MAPBOSS4):
-    /// set by the Megatron pad (MAPBOSS4, code 10) or by the select screen's confirm.
+    /// set by the Megatron pad (MAPBOSS4, code 10) or the telephone-booth transit.
     private var warpTarget = "MAPBOSS4"
     private var warpTargetCode = 10
 
@@ -3258,148 +3233,124 @@ final class ArenaScene: SKScene {
         return (f.attr(Int(px), Int(mapH - py)) >> 2) == 1
     }
 
-    /// Use a TelephoneCard (item 0x34): only on a warp cell, where the exe opens the warp
-    /// select screen (ItemSelectScreen::process2, next-stage code 1 -> loadWarp). Anywhere
-    /// else nothing happens and the card is NOT consumed. With no destination visited yet
-    /// (MAP000, first run) the screen is not opened and the card is kept.
+    /// Use a TelephoneCard (item 0x34): only on a warp cell, and only when the linked
+    /// destination has been visited; anywhere else nothing happens and the card is NOT
+    /// consumed. On success the star-sky transit starts at once (no select screen).
     func cardPressed() {
-        if warpSelectActive || dialogActive || bossWalk || locked || landingEndT > 0 { return }
+        if warpTransitActive || dialogActive || bossWalk || locked || landingEndT > 0 { return }
         guard inStage else { onStatus?("No warp here"); return }
         guard cards > 0 else { onStatus?("No TelephoneCard"); return }
         guard onWarpCell else { onStatus?("No warp signal here"); return }
         markWarpVisited()
-        guard !warpActive.isEmpty else { onStatus?("No warp destination yet"); return }
+        let from = Self.warpNumber(for: stage)
+        let destNum = from.flatMap { Self.warpLink[$0] } ?? 1   // MAP000 booth links to MAP001
+        guard warpActive.contains(destNum),
+              let d = Self.warpDests.first(where: { $0.num == destNum }) else {
+            onStatus?("No warp destination yet"); return
+        }
         cards -= 1
-        Sfx.playSound(38)   // v4.230 (A5): card use ITEMCARD; warp screen itself opens silent
-        openWarpScreen()
+        Sfx.playSound(38)   // card use ITEMCARD; the transit itself opens silent
+        warpFromNum = from ?? destNum
+        warpDestNum = destNum
+        warpTarget = d.stage
+        warpStartPoint = 2   // playWarp writes StartPoint 2 for every destination
+        warpTargetCode = Self.codeToMap.first(where: { $0.value == stage })?.key ?? 1
+        openWarpTransit()
+        onStatus?("WARP -> \(d.stage)")
+        GameLog.log("WARP transit from=\(stage) dest=\(destNum) stage=\(d.stage) active=\(warpActive)")
     }
 
-    /// Build the warp select overlay: WARPMAP1.png + one marker per active destination
-    /// (WARP preview sprite 2n-2 colour when selected, 2n-1 grey when not) + the WARPK
-    /// destination label below it. Inactive destinations are not drawn (exe putWarpSprite).
-    /// Initial selection = the stage the player came from (DOS WarpPosition), else the
-    /// lowest active destination.
-    private func openWarpScreen() {
-        closeWarpScreen()
-        guard !warpActive.isEmpty else { return }
-        warpSel = Self.warpNumber(for: stage).flatMap { warpActive.contains($0) ? $0 : nil } ?? warpActive.min() ?? 1
-        warpT2 = 0; warpMoveLatched = false
+    /// Build the star-sky transit overlay: WARPMAP1.png filling the viewport height,
+    /// the destination marker, and its WARPK label centred near the bottom.
+    private func openWarpTransit() {
+        closeWarpTransit()
+        warpTransitT = 0
         let root = SKNode(); root.zPosition = 8000; cam.addChild(root); warpNode = root
-        let dim = SKSpriteNode(color: .black, size: size)
-        dim.alpha = 0.55; dim.zPosition = -1; root.addChild(dim); warpDimNode = dim
         let map = SKNode(); root.addChild(map); warpMapNode = map
         if let (tex, size) = Library.textureWithSize("Stages/WARPMAP1.png") {
             let bg = SKSpriteNode(texture: tex); bg.size = size; bg.position = .zero; map.addChild(bg)
         }
-        for d in Self.warpDests where warpActive.contains(d.num) {
-            let pos = CGPoint(x: d.mx - 320, y: 200 - d.my)   // map coords (y down) -> map-node coords (y up)
-            if let (tex, size) = Library.partTexture(set: "WARP", index: d.num * 2 - 2) {
-                let m = SKSpriteNode(texture: tex)
-                m.size = CGSize(width: size.width * Self.warpMarkerScale, height: size.height * Self.warpMarkerScale)
-                m.position = pos; m.zPosition = 1
-                map.addChild(m); warpMarkerNodes[d.num] = m
-            }
-            let lab = ActorNode(set: "WARPK"); lab.show((d.num - 1) * 9)
-            lab.zPosition = 2
-            map.addChild(lab); warpLabelNodes[d.num] = lab
+        if let d = Self.warpDests.first(where: { $0.num == warpDestNum }),
+           let (tex, size) = Library.partTexture(set: "WARP", index: d.num * 2 - 2) {
+            let m = SKSpriteNode(texture: tex)
+            m.size = CGSize(width: size.width * 0.5, height: size.height * 0.5)
+            m.position = CGPoint(x: d.mx - 320, y: 200 - d.my); m.zPosition = 1
+            map.addChild(m)
         }
-        layoutWarpScreen()   // v4.214: fit scale + label counter-scale/positions for this viewport
-        refreshWarpMarkers()
-        warpSelectActive = true
-        // v4.230 (A5): warp screen opens silent (was inferred WARPST)
-        onStatus?("WARP — choose a destination")
-        GameLog.log("WARP open from=\(stage) sel=\(warpSel) active=\(warpActive)")
+        let lab = ActorNode(set: "WARPK"); lab.show((warpDestNum - 1) * 9); lab.zPosition = 2
+        root.addChild(lab); warpLabelNode = lab
+        let dim = SKSpriteNode(color: .black, size: size); dim.zPosition = 10
+        root.addChild(dim); warpDimNode = dim
+        layoutWarpTransit()
+        warpTransitActive = true
     }
 
-    /// v4.214: fit the 640x400 warp map into the current viewport (centred,
-    /// dim covers the whole viewport) and re-counter-scale the labels.
-    /// Label origin: centred under the marker. The WARPK glyphs extend ~19 px
-    /// above the frame origin (counter-scaled), so the origin sits ~32 map px
-    /// below the marker's bottom edge.
-    private func layoutWarpScreen() {
+    /// Map-node x for a marker centre: centre it, clamped so the 640-wide art
+    /// (scaled to fill the viewport height) never exposes an edge.
+    private func warpMapX(markerX: CGFloat, scale: CGFloat) -> CGFloat {
+        let want = -(markerX - 320) * scale
+        let slack = max(0, 320 * scale - size.width / 2)
+        return min(max(want, -slack), slack)
+    }
+
+    /// Fit the star-sky art to the viewport height and place the label; the pan
+    /// position follows the transit clock (also on rotation mid-transit).
+    private func layoutWarpTransit() {
+        guard warpMapNode != nil else { return }
+        let scale = size.height / 400
+        warpMapNode?.xScale = scale; warpMapNode?.yScale = scale
         warpDimNode?.size = size
-        warpScale = min(size.width / 640, size.height / 400)
-        warpMapNode?.xScale = warpScale; warpMapNode?.yScale = warpScale
-        for d in Self.warpDests {
-            guard let lab = warpLabelNodes[d.num] else { continue }
-            lab.xScale = 1.0 / warpScale; lab.yScale = 1.0 / warpScale
-            let lx = d.mx - d.labelW * (1.0 / warpScale) / 2
-            let ly = d.my + d.sprH * Self.warpMarkerScale / 2 + 32
-            lab.position = CGPoint(x: lx - 320, y: 200 - ly)
+        if let d = Self.warpDests.first(where: { $0.num == warpDestNum }) {
+            warpLabelNode?.position = CGPoint(x: -d.labelW / 2, y: -size.height / 2 + 56)
         }
+        positionWarpPan(scale: scale)
     }
 
-    private func closeWarpScreen() {
+    private func positionWarpPan(scale: CGFloat) {
+        guard let from = Self.warpDests.first(where: { $0.num == warpFromNum }),
+              let dest = Self.warpDests.first(where: { $0.num == warpDestNum }) else { return }
+        let t = min(max(CGFloat(warpTransitT - 20) / 110, 0), 1)   // pan ticks 20..130
+        let e = t * t * (3 - 2 * t)                                 // smoothstep
+        let x0 = warpMapX(markerX: from.mx, scale: scale)
+        let x1 = warpMapX(markerX: dest.mx, scale: scale)
+        warpMapNode?.position = CGPoint(x: x0 + (x1 - x0) * e, y: 0)
+    }
+
+    private func closeWarpTransit() {
         warpNode?.removeFromParent(); warpNode = nil
-        warpMapNode = nil; warpDimNode = nil; warpMarkerNodes = [:]; warpLabelNodes = [:]
-        warpSelectActive = false
+        warpMapNode = nil; warpDimNode = nil; warpLabelNode = nil
+        warpTransitActive = false
     }
 
-    /// Selected marker = colour preview (2n-2), other active markers = grey (2n-1).
-    private func refreshWarpMarkers() {
-        for (n, node) in warpMarkerNodes {
-            let idx = n == warpSel ? n * 2 - 2 : n * 2 - 1
-            if let (tex, size) = Library.partTexture(set: "WARP", index: idx) {
-                node.texture = tex
-                node.size = CGSize(width: size.width * Self.warpMarkerScale, height: size.height * Self.warpMarkerScale)
-            }
+    /// Transit tick: fade in (0..20), pan (20..130), hold, fade out (140..170),
+    /// label bobbing through its 8 frames. The world is paused throughout.
+    private func stepWarpTransit() {
+        warpTransitT += 1
+        invuln = max(invuln, 2)
+        positionWarpPan(scale: size.height / 400)
+        if warpTransitT % 6 == 0 {
+            warpLabelNode?.show((warpDestNum - 1) * 9 + (warpTransitT / 6) % 8)
         }
+        let t = warpTransitT
+        warpDimNode?.alpha = t < 20 ? 1 - CGFloat(t) / 20
+            : t > 140 ? min(1, CGFloat(t - 140) / 30) : 0
+        if t >= Self.warpTransitTicks { finishWarpTransit() }
     }
 
-    /// Warp select tick: the joystick moves the selection (latched, one step per push)
-    /// through the DOS neighbour graph; labels bob through their 8 animation frames.
-    /// The world is paused (like a dialog) while the screen is up.
-    private func stepWarpSelect() {
-        warpT2 += 1
-        let dx = move.dx, dy = move.dy
-        if !warpMoveLatched, hypot(dx, dy) > 0.5, let nb = Self.warpNeighbours[warpSel] {
-            var next: Int?
-            if dy > 0.5 { next = nb.up }
-            else if dy < -0.5 { next = nb.down }
-            else if dx < -0.5 { next = nb.left }
-            else if dx > 0.5 { next = nb.right }
-            if let n = next, warpActive.contains(n), n != warpSel {
-                warpSel = n; refreshWarpMarkers()
-                GameLog.log("WARP select dest=\(n) stage=\(Self.warpDests.first(where: { $0.num == n })?.stage ?? "?")")
-            }
-            warpMoveLatched = true
-        }
-        if hypot(dx, dy) < 0.3 { warpMoveLatched = false }
-        if warpT2 % 6 == 0 {
-            let f = (warpT2 / 6) % 8
-            for (n, lab) in warpLabelNodes { lab.show((n - 1) * 9 + f) }
-        }
+    /// Arrive at the linked booth (also the ATTACK / tap skip path).
+    private func finishWarpTransit() {
+        guard warpTransitActive else { return }
+        closeWarpTransit()
+        arrivedFromCode = warpTargetCode; arrivedStartPoint = warpStartPoint; carry = true
+        stage = warpTarget; onStageChange?(warpTarget)
+        Sfx.playSound(25)   // WARPEND at arrival
+        GameLog.log("WARP arrived -> \(warpTarget) fromCode=\(warpTargetCode)")
     }
 
-    /// Confirm (ATTACK / tap the selected marker): silent (v4.230 A5;
-    /// WARPEND plays at arrival in stepWarp), then the existing warp fade
-    /// (stepWarp) to the chosen stage. DOS playWarp sets the next loader directly; the
-    /// port reuses stepWarp with warpTarget set to the chosen stage, and arrivedFromCode
-    /// = the code of the stage the player came from (like the Megatron pad's 10/MAP006).
-    private func confirmWarpSelection() {
-        guard warpSelectActive, warpT == 0,
-              let d = Self.warpDests.first(where: { $0.num == warpSel }) else { return }
-        warpTarget = d.stage
-        warpStartPoint = 2   // v4.222: playWarp writes StartPoint 2 for every destination
-        warpTargetCode = Self.codeToMap.first(where: { $0.value == stage })?.key ?? 1
-        warpT = 1
-        onStatus?("WARP -> \(d.stage)")
-        GameLog.log("WARP confirm dest=\(warpSel) stage=\(d.stage) from=\(stage) fromCode=\(warpTargetCode)")
-    }
-
-    /// Tap a marker to select it; tap the selected marker again to confirm (iOS addition —
-    /// DOS has no pointer; the joystick + ATTACK path is the faithful one).
+    /// Tap skips the pan (DOS has no pointer; ATTACK does the same).
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard warpSelectActive, warpT == 0, Date() >= warpTapSuppressedUntil,
-              let map = warpMapNode, let t = touches.first, let view = self.view else { return }
-        let p = map.convert(convertPoint(fromView: t.location(in: view)), from: self)
-        var best: (num: Int, d: CGFloat)?
-        for d in Self.warpDests where warpActive.contains(d.num) {
-            let dist = hypot(p.x - (d.mx - 320), p.y - (200 - d.my))
-            if dist < 70, best == nil || dist < best!.d { best = (d.num, dist) }
-        }
-        guard let b = best else { return }
-        if b.num == warpSel { confirmWarpSelection() } else { warpSel = b.num; refreshWarpMarkers() }
+        guard warpTransitActive, Date() >= warpTapSuppressedUntil else { return }
+        finishWarpTransit()
     }
 
     private func overlay(_ color: SKColor, _ alpha: CGFloat) {
@@ -4585,7 +4536,7 @@ final class ArenaScene: SKScene {
     /// playBoss4Stage file 0x121971), playStage3Event 3 (file
     /// 0xF3A81), playStageSpecial_Event 3 (file 0x13D3BC).
     private var arrivedStartPoint = 0
-    private var warpStartPoint = 0   // v4.222: 2 from the warp select screen, 0 from the Megatron pad
+    private var warpStartPoint = 0   // v4.222: 2 from the telephone booth, 0 from the Megatron pad
     private var dosViewCentre: CGPoint?   // v4.222: DOS initial view centre, held until the player nears an edge
     private var gateGrace = 0
     private var carry = false
@@ -7806,7 +7757,7 @@ final class ArenaScene: SKScene {
         for s in sparkFx { s.node.removeFromParent() }; sparkFx = []   // v4.265: stage-scoped spark effects
         for m in missiles { m.node.removeFromParent() }; missiles = []; for m in poppleShots { m.node.removeFromParent() }; poppleShots = []   // v4.229
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
-        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
+        doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpTransit()   // v4.284: a reset cancels any star-sky transit
         if stage == "MAPSPCL" { specialRoomDone = false; spclDlg1Done = false; spclDlg2Done = false; dlgSeen.remove("MAPSPCL"); dlgSeen.remove("MAPSPCL2"); GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs; dialog replays on re-entry
         if !inStage { for it in items { it.node?.removeFromParent() }; items = [] }
         if inStage {
@@ -8063,7 +8014,7 @@ final class ArenaScene: SKScene {
         if !buffered { attackHeld = true }   // v4.227: hold state drives Powering + tired gate (touch + gamepad both call this)
         if gameOverPhase == 2 && gameOverT >= 77 { finishGameOver(); return }
         if gameOverPhase > 0 { return }
-        if warpSelectActive { confirmWarpSelection(); return }
+        if warpTransitActive { finishWarpTransit(); return }   // v4.284: ATTACK skips the star-sky pan
         if hqEventActive { advanceHQEvent(); return }
         if dialogActive { advanceDialog(); return }
         if landingEndT > 0 { bufferedAttackUntil = Date().addingTimeInterval(0.15); return }   // v4.233
@@ -8311,11 +8262,11 @@ final class ArenaScene: SKScene {
     /// - active death with partner alive: forced tag, no life loss,
     ///   0.75 s invulnerability; the downed partner revives at 2 HP
     ///   after 36 enemy hits/kills (min 0.2 s apart, CharSwitchRevive)
-    /// Blocked during dialog, cutscenes (locked), warp select, game
+    /// Blocked during dialog, cutscenes (locked), warp transit, game
     /// over, pit fall/drop, non-idle player state, special room.
     func swapPressed() {
         guard tagT < 0, tagCooldown <= 0, !partnerDown, otherHP > 0 else { return }
-        guard !dialogActive, !locked, !bossWalk, !warpSelectActive, gameOverPhase == 0,
+        guard !dialogActive, !locked, !bossWalk, !warpTransitActive, gameOverPhase == 0,
               stage != "MAPSPCL", fallT < 0, dropT < 0, landingEndT == 0 else { return }
         guard case .idle = pstate else { return }
         performSwap(forced: false)
@@ -8510,7 +8461,7 @@ final class ArenaScene: SKScene {
     /// v4.217: `backward` is the gamepad LB shoulder (RB / touch
     /// long-press cycle forward as before).
     func cycleItemPressed(backward: Bool = false) {
-        guard !dialogActive, !warpSelectActive, gameOverPhase == 0 else { return }
+        guard !dialogActive, !warpTransitActive, gameOverPhase == 0 else { return }
         let counts = [bombs, mines, rockets, cards, powerGloves, speedGloves, rollers, jumpShoes]
         var next = selectedItem
         for _ in 0..<8 {
@@ -10208,7 +10159,7 @@ final class ArenaScene: SKScene {
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if stage == "MAP003", map003PendingEvent == 1 || map003PendingEvent == 2 { invuln = max(invuln, 2); stepEnemies() }   // v4.283 (D): Bolt commanders keep approaching through the dialog (exe ControlEvent3_1 states 4-6); player unhittable like other event actions
             if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
-        if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
+        if warpTransitActive { stepWarpTransit(); return }   // v4.284: star-sky transit pauses the world (like a dialog)
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
         if halfRate { stepBanner(); stepGemFX() }   // v4.233: half-rate presentation

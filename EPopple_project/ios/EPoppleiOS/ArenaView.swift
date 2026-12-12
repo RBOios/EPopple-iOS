@@ -299,7 +299,7 @@ struct ArenaView: View {
     /// dpad feed scene.controllerMove (OR-combined with the touch
     /// joystick in ArenaScene.move). Buttons call the exact same scene
     /// entry points as the touch buttons, so dialogue advance (B),
-    /// warp select (stick/dpad + B confirm), and thunder (B+A pressed
+    /// warp transit skip (B), and thunder (B+A pressed
     /// together, via the scene's 6-tick window) work unchanged.
     private func installGamepadHandler() {
         guard gamepadHandlerID == nil else { return }
