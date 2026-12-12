@@ -714,6 +714,7 @@ final class ArenaScene: SKScene {
     /// 0 = standing/walk jump, 1 = short run jump (exe state 0x21), 2 = long run jump (state 0x20). See ARENA.md v4.124/v4.125.
     private var jumpKind = 0
     private var jumpPeakZ: CGFloat = 0   // v4.273: highest pz this jump (terrace landing guard)
+    private var jumpFromH = 0   // v4.277: floor height at jump take-off (terrace return exemption)
     private var jumpHigh = false   // v4.226: JumpShoes A_JumpHigh table (peak 83) instead of A_Jump (peak 48)
     private var runT = 0           // v4.226: ticks in the Run/RunFast state (exe state counter; >= 17 = long run jump)
     private var jumpDirX: CGFloat = 1
@@ -1053,7 +1054,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.276 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.277 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1554,7 +1555,7 @@ final class ArenaScene: SKScene {
         for dx in stride(from: -20, through: 20, by: 2) {
             for dy in stride(from: -12, through: 12, by: 2) {
                 let nx = px + CGFloat(dx), ny = py + CGFloat(dy)
-                guard supportCount(nx, ny, half: 8) > 0, footClear(nx, ny, halfX: Self.playerFootHalfX) else { continue }
+                guard supportCount(nx, ny, half: 8) > 0, footClear(nx, ny, halfX: Self.playerFootHalfX), !terraceWallBlocks(nx, ny) else { continue }   // v4.277: foot-clear snap must not pull the player up the terrace wall
                 let d = CGFloat(dx * dx + dy * dy)
                 if best == nil || d < best!.d { best = (nx, ny, d) }
             }
@@ -1628,13 +1629,26 @@ final class ArenaScene: SKScene {
         guard f.isReal(cand), cand >= 360 else { return false }
         let cur = f.z(Int(px), Int(mapH - py))
         if f.isReal(cur), cur > 308, cand - cur <= 58 { return false }   // already high / authored ramp step
-        if onHQPedestal(nx, ny), onHQPedestal(px, py) || ((mapH - py) >= 1092 && px >= 2656 && px < 2896) { return false }
-        // Effective height over the low ground: jump z plus any
-        // visual-z still carried from taking off on the terrace.
-        // Over pit/wall cells the base is the 300 ground (v4.274).
+        // v4.277: the pedestal step is only the Backobj structure
+        // itself (sprites 39..44 at x2767..2830, y1048..1100), not
+        // the whole 240px-wide override footprint. The v4.273/274
+        // exception let any south approach at x2656..2896 walk or
+        // jump up the terrace front wall (user video: jump at the
+        // south edge west of the structure, climb onto the terrace).
+        // Step zone = structure x range with a small margin; both
+        // the candidate and the current position must be inside it
+        // (current may still be on the south ground strip).
+        func inStepZone(_ x: CGFloat) -> Bool { x >= 2752 && x < 2844 }
+        if onHQPedestal(nx, ny), inStepZone(nx), inStepZone(px),
+           onHQPedestal(px, py) || (mapH - py) >= 1092 { return false }
+        // v4.277: jump height alone must clear the step. The old
+        // eff added decaying playerVisualZ, so descending from the
+        // terrace and immediately jumping from the ground reached
+        // pz 48 + visualZ >= 58 and climbed back up the wall.
+        // A jump that took off from the terrace itself may still
+        // steer back over it (jumpFromH).
         let base = f.isReal(cur) ? cur : 300
-        let eff = pz + max(0, playerVisualZ - CGFloat(max(0, base - 300)))
-        if jumpT >= 0, eff >= CGFloat(cand - base - 6) { return false }
+        if jumpT >= 0, jumpFromH >= 360 || pz >= CGFloat(cand - base - 6) { return false }
         return true
     }
     private func playerGroundGate(_ nx: CGFloat, _ ny: CGFloat, axisX: Bool, allowPitEntry: Bool = false) -> Bool {
@@ -1700,7 +1714,7 @@ final class ArenaScene: SKScene {
         // terrace top (364) cannot land on it from the 300 ground —
         // steering is already gated, this covers fixed-velocity
         // entries (run jump / air-attack lunge). Pedestal step exempt.
-        if stage == "MAP000", px > 2550, !onHQPedestal(px, py) {
+        if stage == "MAP000", px > 2550, !(onHQPedestal(px, py) && px >= 2752 && px < 2844) {   // v4.277: pedestal landing exempt only over the structure
             let cand = f.z(Int(px), Int(mapH - py))
             let from = f.z(Int(lastGood.x), Int(mapH - lastGood.y))
             if f.isReal(cand), cand >= 360, f.isReal(from), from <= 308,
@@ -8037,7 +8051,7 @@ final class ArenaScene: SKScene {
         // table while JumpShoes is active). Takeoff sound by state as in
         // the exe: A_Stand/A_Walk -> 0 JUMPS1 (CPU) / 2 JUMPS2 (FAN),
         // A_Run/A_RunFast -> 1 JUMPR1 / 3 JUMPR2.
-        jumpT = 0; pz = 0; jumpPeakZ = 0   // v4.273
+        jumpT = 0; pz = 0; jumpPeakZ = 0; jumpFromH = floorH(px, py)   // v4.273/v4.277
         jumpRun = moveState == .run
         jumpKind = jumpRun ? (runT >= 17 ? 2 : 1) : 0
         jumpHigh = jumpKind == 0 && jumpShoesTimer > 0
