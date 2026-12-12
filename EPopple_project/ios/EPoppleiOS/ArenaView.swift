@@ -25,7 +25,17 @@ struct ArenaStartRequest: Equatable {
 /// (bomb/mine/rocket/card + timed power/speed/roller/shoes, v4.226),
 /// long-press cycles the selection, so every
 /// pre-v4.206 action stays reachable; ATTACK+JUMP simultaneous press
-/// (thunder) is unchanged (same SwiftUI Buttons).
+/// (thunder) is unchanged.
+/// v4.233: touch input rebuilt after the RBOFF (Ragnarok Battle
+/// Offline iOS) VirtualPad: ONE UIKit multitouch layer receives every
+/// finger and binds it to the nearest control (capture radius wider
+/// than the drawn circles), sliding a finger between buttons switches
+/// the press, touchesCancelled/releaseAll never leave a stuck press,
+/// and attack/jump get RBOFF's min-hold (0.10 s) + re-press gap
+/// (0.05 s) + owed re-press so rapid taps are never swallowed. The
+/// SwiftUI circles/joystick are visuals only (allowsHitTesting false).
+/// Swap now fires on touch-down (was Button release); item tap still
+/// uses on release and long-press (0.45 s) still cycles.
 /// v4.204: the finished build has no dev settings at all — the gear button,
 /// dev cover, tabs, and Arena pickers/toggles are removed. The scene runs
 /// with its normal defaults (Heights/Debug off, SFX/BGM on; title OPTION
@@ -203,9 +213,7 @@ struct ArenaView: View {
     @StateObject private var pad = ArenaPadModel()   // v4.217: virtual-pad auto-hide + gamepad item timing
     @ObservedObject private var gamepad = GamepadManager.shared
     @State private var gamepadHandlerID: UUID?
-    @State private var suppressItemUntil = Date.distantPast   // v4.206: long-press cycle must not also fire item use on release
-    @State private var attackTouchDown = false   // v4.227 hold tracking
-    @State private var jumpTouchDown = false
+    @StateObject private var touch = ArenaTouchController()   // v4.233: RBOFF-style UIKit multitouch layer state
     @State private var loadingImage: UIImage?   // v4.222: DOS NOW LOADING screen, shown on every stage load
     @State private var loadingWork: DispatchWorkItem?
     init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil, onGameOver: (() -> Void)? = nil) {
@@ -340,6 +348,7 @@ struct ArenaView: View {
             GamepadManager.shared.clearHandlers(gamepadHandlerID)
             gamepadHandlerID = nil
             pad.gamepadReset()
+            touch.releaseAll()   // v4.233: no stuck touch press across screens
             scene.controllerMove = .zero
             scene.touchMove = .zero
         }
@@ -351,6 +360,7 @@ struct ArenaView: View {
             scene.onStageChange = { stage in showNowLoading("stage \(stage)") }
             scene.onEnding = { onEnding?() }
             scene.onGameOver = { onGameOver?() }
+            touch.scene = scene   // v4.233
             installGamepadHandler()
             pad.setControllerConnected(gamepad.isConnected)
             if startRequest.token != appliedToken { applyStartRequest(startRequest) }
@@ -381,31 +391,52 @@ struct ArenaView: View {
         // the anchors are inset explicitly by geo.safeAreaInsets + the
         // idiom margin, so the joystick/diamond never touch the notch /
         // Dynamic Island side edge or the home-indicator edge, in either
-        // landscape orientation. (Before v4.214 this reader had no
-        // ignoresSafeArea, so SwiftUI already laid it out inside the safe
-        // area with a flat 16pt margin — clear of the notch, but implicit
-        // and identical on phone/pad. The map/HUD side is handled in
-        // ArenaScene.setViewport/layoutViewport.)
+        // landscape orientation.
+        // v4.233: geometry is computed as absolute centres (same anchors
+        // as the old HStack/VStack layout) and handed to the UIKit touch
+        // layer; the SwiftUI visuals are positioned on those centres and
+        // do not hit-test.
         GeometryReader { geo in
             let layout = EPoppleLayout.current
             let w = geo.size.width
             let h = geo.size.height
             let stick: CGFloat = min(layout.joystickCap, max(layout.joystickFloor, w * layout.joystickWidthCoeff))
-            // Uniform diamond diameter; the cluster is 2.5 diameters across
-            // (see diamondCluster). Phone: v4.213 values (cap 58.5pt);
-            // pad: larger cap/floor for the bigger screen.
             let btn: CGFloat = min(layout.buttonCap, max(layout.buttonFloor, min(w * layout.buttonWidthCoeff, h * layout.buttonHeightCoeff)))
-            VStack {
-                Spacer()
-                HStack(alignment: .bottom, spacing: 10) {
-                    JoystickView(size: stick) { scene.touchMove = $0 }   // v4.201: knob state lives in the child view; v4.217: touch vector is OR-combined with the gamepad's in ArenaScene.move
-                    Spacer()
-                    diamondCluster(diameter: btn)
-                }
-                .padding(.leading, geo.safeAreaInsets.leading + layout.margin)
-                .padding(.trailing, geo.safeAreaInsets.trailing + layout.margin)
-                .padding(.bottom, geo.safeAreaInsets.bottom + layout.bottomMargin)
+            let pitch = btn * 0.75
+            let stickCentre = CGPoint(x: geo.safeAreaInsets.leading + layout.margin + stick / 2,
+                                      y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - stick / 2)
+            let clusterCentre = CGPoint(x: w - geo.safeAreaInsets.trailing - layout.margin - btn * 1.25,
+                                        y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - btn * 1.25)
+            // Order: 0 swap (top), 1 item (left), 2 attack (right), 3 jump (bottom)
+            let centres = [CGPoint(x: clusterCentre.x, y: clusterCentre.y - pitch),
+                           CGPoint(x: clusterCentre.x - pitch, y: clusterCentre.y),
+                           CGPoint(x: clusterCentre.x + pitch, y: clusterCentre.y),
+                           CGPoint(x: clusterCentre.x, y: clusterCentre.y + pitch)]
+            let padLayout = ArenaPadLayout(joystickCentre: stickCentre, joystickSize: stick,
+                                           buttonCentres: centres,
+                                           buttonSpacing: pitch * CGFloat(2).squareRoot())
+            ZStack {
+                ArenaTouchLayer(layout: padLayout, controller: touch)
+                    .frame(width: w, height: h)
+                    .position(x: w / 2, y: h / 2)
+                joystickVisual(size: stick)
+                    .position(stickCentre)
+                    .allowsHitTesting(false)
+                swapButton(diameter: btn)
+                    .position(centres[0])
+                    .allowsHitTesting(false)
+                itemButton(diameter: btn)
+                    .position(centres[1])
+                    .allowsHitTesting(false)
+                actionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
+                             diameter: btn, lit: touch.litButtons[2])
+                    .position(centres[2])
+                    .allowsHitTesting(false)
+                actionButton("점프", frame: 158, diameter: btn, lit: touch.litButtons[3])
+                    .position(centres[3])
+                    .allowsHitTesting(false)
             }
+            .frame(width: w, height: h)
         }
         .ignoresSafeArea()
         // v4.217: fade out while a physical controller is connected and
@@ -415,6 +446,20 @@ struct ArenaView: View {
         .opacity(pad.padVisible ? 1 : 0)
         .animation(.easeInOut(duration: 0.3), value: pad.padVisible)
         .allowsHitTesting(pad.padVisible)
+        .onChange(of: pad.padVisible) { visible in
+            if !visible { touch.releaseAll() }   // v4.233: hiding mid-press releases everything (RBOFF releaseAll)
+        }
+    }
+
+    /// v4.233: joystick visual only; the knob offset comes from the
+    /// touch controller (centre-based analog vector, RBOFF-style).
+    private func joystickVisual(size: CGFloat) -> some View {
+        ZStack {
+            Circle().fill(Color.gray.opacity(0.25)).frame(width: size, height: size)
+            Circle().fill(Color.gray.opacity(0.6)).frame(width: size * 0.37, height: size * 0.37)
+                .offset(touch.stickOffset)
+        }
+        .frame(width: size, height: size)
     }
 
     /// v4.213: in-button label size scales with the button diameter
@@ -423,33 +468,6 @@ struct ArenaView: View {
     /// ~0.16 diameters, clamped to 9...12pt for readability.
     private func labelFont(diameter: CGFloat) -> Font {
         Font.system(size: min(12, max(9, diameter * 0.16)), weight: .bold)
-    }
-
-    /// Xbox-style diamond: four uniform buttons at top/left/right/bottom
-    /// around a centre, anchored by the enclosing HStack to the
-    /// bottom-right corner. Centre-to-button pitch is 0.75 diameters, so
-    /// adjacent centres are ~1.06 diameters apart — circles nearly
-    /// touching with a slight gap, like the reference, and never
-    /// overlapping (hit areas are the circles, see contentShape in each
-    /// button), so simultaneous attack+jump presses stay two touches.
-    /// Cluster bounding box is 2.5 diameters square.
-    private func diamondCluster(diameter: CGFloat) -> some View {
-        let pitch = diameter * 0.75
-        return ZStack {
-            swapButton(diameter: diameter)
-                .offset(x: 0, y: -pitch)
-            itemButton(diameter: diameter)
-                .offset(x: -pitch, y: 0)
-            holdActionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
-                             diameter: diameter, down: $attackTouchDown,
-                             onDown: { scene.attackPressed() }, onUp: { scene.attackReleased() })
-                .offset(x: pitch, y: 0)
-            holdActionButton("점프", frame: 158,
-                             diameter: diameter, down: $jumpTouchDown,
-                             onDown: { scene.jumpPressed() }, onUp: { scene.jumpReleased() })
-                .offset(x: 0, y: pitch)
-        }
-        .frame(width: diameter * 2.5, height: diameter * 2.5)
     }
 
     /// Character swap: shows the character you will become — their idle
@@ -461,8 +479,7 @@ struct ArenaView: View {
     /// internal layout; white 50% fill with a dark label.
     private func swapButton(diameter: CGFloat) -> some View {
         let other = controls.state.character == "FAN" ? "CPU" : "FAN"
-        return Button { scene.swapPressed() } label: {
-            VStack(spacing: 0) {
+        return VStack(spacing: 0) {
                 if let img = formImage(character: other, level: controls.state.otherLevel,
                                        frame: other == "FAN" ? 30 : 62) {
                     Image(uiImage: img)
@@ -477,11 +494,9 @@ struct ArenaView: View {
                     .foregroundColor(.black.opacity(0.85))
             }
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(Color.white.opacity(0.5)))
+            .background(Circle().fill(Color.white.opacity(touch.litButtons[0] ? 0.75 : 0.5)))
             .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
-            .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
-        }
-        .accessibilityLabel("캐릭터 교대")
+            .accessibilityLabel("캐릭터 교대")
     }
 
     /// Item button: selected item's pickup sprite (ITEM17 frames, the same
@@ -505,11 +520,7 @@ struct ArenaView: View {
                          controls.state.powerGloveTimerSec, controls.state.speedGloveTimerSec, controls.state.rollerTimerSec, controls.state.jumpShoesTimerSec]
         let sel = min(max(controls.state.selectedItem, 0), 7)
         let empty = counts[sel] <= 0 && timerSecs[sel] <= 0
-        return Button {
-            if Date() < suppressItemUntil { return }   // release after a cycle long-press
-            scene.itemPressed()
-        } label: {
-            VStack(spacing: 0) {
+        return VStack(spacing: 0) {
                 if !empty {
                     if let img = Library.frameImage(set: "ITEM17", frame: frames[sel]) {
                         Image(uiImage: img)
@@ -524,15 +535,9 @@ struct ArenaView: View {
                 }
             }
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(Color.white.opacity(0.5)))
+            .background(Circle().fill(Color.white.opacity(touch.litButtons[1] ? 0.75 : 0.5)))
             .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
-            .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
-        }
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-            suppressItemUntil = Date().addingTimeInterval(0.6)
-            scene.cycleItemPressed()
-        })
-        .accessibilityLabel("아이템 \(names[sel]) \(counts[sel])개\(timerSecs[sel] > 0 ? ", \(timerSecs[sel])초 남음" : ""), 길게 눌러 교체")
+            .accessibilityLabel("아이템 \(names[sel]) \(counts[sel])개\(timerSecs[sel] > 0 ? ", \(timerSecs[sel])초 남음" : ""), 길게 눌러 교체")
     }
 
     /// A character/form's sprite set, using the same naming/fallback rule
@@ -550,40 +555,10 @@ struct ArenaView: View {
         formImage(character: controls.state.character, level: controls.state.level, frame: frame)
     }
 
-    /// Attack/jump button with the current character's sprite over a small
-    /// Korean label. v4.211: white 50% fill (was red/green) with a dark
-    /// label for contrast on the light fill. Button geometry and the
-    /// SwiftUI Button action are unchanged from v4.206, preserving
-    /// simultaneous attack+jump input.
-    private func actionButton(_ label: String, frame: Int, diameter: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 0) {
-                if let img = actionButtonImage(frame: frame) {
-                    Image(uiImage: img)
-                        .resizable()
-                        .interpolation(.none)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: diameter * 0.78, height: diameter * 0.62)
-                }
-                Text(label)
-                    .font(labelFont(diameter: diameter))
-                    .foregroundColor(.black.opacity(0.85))
-            }
-            .frame(width: diameter, height: diameter)
-            .background(Circle().fill(Color.white.opacity(0.5)))
-            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
-            .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
-        }
-        .accessibilityLabel(label)
-    }
-
-    /// v4.227: attack/jump button with press AND release events (hold =
-    /// Powering / tired gate / thunder chord). Same circle geometry and
-    /// art as actionButton; a zero-distance drag reports down once and
-    /// up on release, preserving simultaneous attack+jump touches.
-    private func holdActionButton(_ label: String, frame: Int, diameter: CGFloat,
-                                  down: Binding<Bool>,
-                                  onDown: @escaping () -> Void, onUp: @escaping () -> Void) -> some View {
+    /// Attack/jump button visual (sprite over Korean label, white 50%
+    /// fill brightening while lit). v4.233: touch handling lives in
+    /// ArenaTouchController; this only draws.
+    private func actionButton(_ label: String, frame: Int, diameter: CGFloat, lit: Bool) -> some View {
         VStack(spacing: 0) {
             if let img = actionButtonImage(frame: frame) {
                 Image(uiImage: img)
@@ -597,41 +572,253 @@ struct ArenaView: View {
                 .foregroundColor(.black.opacity(0.85))
         }
         .frame(width: diameter, height: diameter)
-        .background(Circle().fill(Color.white.opacity(down.wrappedValue ? 0.75 : 0.5)))
+        .background(Circle().fill(Color.white.opacity(lit ? 0.75 : 0.5)))
         .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
-        .contentShape(Circle())
-        .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in
-                if !down.wrappedValue { down.wrappedValue = true; onDown() }
-            }
-            .onEnded { _ in
-                down.wrappedValue = false; onUp()
-            })
         .accessibilityLabel(label)
     }
 }
 
-/// v4.201: the stick knob offset is @State of this child view only. It used to be
-/// @State of ArenaView, so every drag event (60-120/s while moving) re-evaluated
-/// the whole ArenaView body — SpriteView, all pickers/toggles and buttons — on
-/// the main thread, competing with the SpriteKit frame. Gesture maths and the
-/// values sent to the scene are unchanged.
-private struct JoystickView: View {
-    var size: CGFloat = 120
-    var onMove: (CGVector) -> Void
-    @State private var stick = CGSize.zero
-    var body: some View {
-        ZStack {
-            Circle().fill(Color.gray.opacity(0.25)).frame(width: size, height: size)
-            Circle().fill(Color.gray.opacity(0.6)).frame(width: size * 0.37, height: size * 0.37).offset(stick)
+/// v4.233: RBOFF-style touch input (adapted from RBOFFios
+/// VirtualPad.swift PadTouchController/PadTouchView, user-supplied
+/// source). One UIKit multitouch layer receives every finger and binds
+/// it to the nearest control:
+/// - capture radius wider than the drawn circles (buttons: 0.78x the
+///   neighbour-centre spacing, joystick: 1.6x its radius — RBOFF's
+///   buttonCapture/dpadCapture), so gaps and circle edges still press;
+/// - sliding a finger between buttons switches the press;
+/// - attack/jump keep RBOFF's minHold 0.10 s + reGap 0.05 s + owed
+///   re-press, so a very fast re-tap is delivered as a separate press
+///   instead of being swallowed by the previous hold;
+/// - lit state has RBOFF's 0.18 s minimum so short taps visibly flash;
+/// - touchesCancelled and releaseAll() (pad hide / screen exit) never
+///   leave a stuck press.
+/// EPopple adaptations: the joystick stays analog (centre-based
+/// vector, 0.08 deadzone); swap fires on touch-down; item keeps its
+/// contract (tap = use on release, 0.45 s hold = cycle, no use after
+/// a cycle). Button indices: 0 swap, 1 item, 2 attack, 3 jump.
+struct ArenaPadLayout {
+    var joystickCentre = CGPoint.zero
+    var joystickSize: CGFloat = 0
+    var buttonCentres = [CGPoint](repeating: .zero, count: 4)
+    var buttonSpacing: CGFloat = 0   // neighbour centre distance
+
+    static let joystickCapture: CGFloat = 1.6   // RBOFF dpadCapture
+    static let buttonCapture: CGFloat = 0.78    // RBOFF buttonCapture
+
+    var joystickReach: CGFloat { joystickSize / 2 * Self.joystickCapture }
+    var buttonReach: CGFloat { buttonSpacing * Self.buttonCapture }
+
+    func inJoystick(_ p: CGPoint) -> Bool {
+        hypot(p.x - joystickCentre.x, p.y - joystickCentre.y) <= joystickReach
+    }
+    func nearestButton(_ p: CGPoint) -> Int? {
+        var best = -1
+        var bestD = CGFloat.greatestFiniteMagnitude
+        for (i, c) in buttonCentres.enumerated() {
+            let d = hypot(p.x - c.x, p.y - c.y)
+            if d < bestD { bestD = d; best = i }
         }
-        .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-            let r: CGFloat = size / 3
-            let dx = g.translation.width, dy = g.translation.height
-            let len = max(1, hypot(dx, dy))
-            let k = min(1, r / len)
-            stick = CGSize(width: dx * k, height: dy * k)
-            onMove(CGVector(dx: dx * k / r, dy: -dy * k / r))
-        }.onEnded { _ in stick = .zero; onMove(.zero) })
+        return (best >= 0 && bestD <= buttonReach) ? best : nil
     }
 }
+
+final class ArenaTouchController: ObservableObject {
+    static let deadzone: CGFloat = 0.08        // RBOFF PadTouchController.deadzone
+    static let minHold: TimeInterval = 0.10    // RBOFF: a quick tap still holds the key this long
+    static let reGap: TimeInterval = 0.05      // RBOFF: minimum released gap so a re-tap reads as a new press
+    static let minLit: TimeInterval = 0.18     // RBOFF: minimum lit time
+    static let itemLongPress: TimeInterval = 0.45
+
+    weak var scene: ArenaScene?
+    @Published private(set) var litButtons = [Bool](repeating: false, count: 4)
+    @Published private(set) var stickOffset = CGSize.zero
+
+    private var joystickTouch: ObjectIdentifier?
+    private var buttonTouch: [ObjectIdentifier: Int] = [:]   // finger -> button (-1 = none)
+    private var want = [Bool](repeating: false, count: 4)    // a finger is on the button now
+    private var owed = [Bool](repeating: false, count: 4)    // an undelivered re-press (attack/jump)
+    private var keyDown = [Bool](repeating: false, count: 4) // press delivered to the scene (attack/jump)
+    private var downAt = [Date](repeating: .distantPast, count: 4)
+    private var lastUp = [Date](repeating: .distantPast, count: 4)
+    private var litUntil = [Date](repeating: .distantPast, count: 4)
+    private var itemWork: DispatchWorkItem?
+    private var itemLongPressed = false
+
+    private func later(_ s: TimeInterval, _ f: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, s), execute: f)
+    }
+
+    // MARK: touch events (ArenaTouchView)
+    func touchBegan(_ id: ObjectIdentifier, at p: CGPoint, layout L: ArenaPadLayout) {
+        if joystickTouch == nil && L.inJoystick(p) {
+            joystickTouch = id
+            updateJoystick(p, L)
+            return
+        }
+        buttonTouch[id] = L.nearestButton(p) ?? -1
+        refreshButtons()
+    }
+    func touchMoved(_ id: ObjectIdentifier, at p: CGPoint, layout L: ArenaPadLayout) {
+        if id == joystickTouch {
+            updateJoystick(p, L)
+        } else if buttonTouch[id] != nil {
+            buttonTouch[id] = L.nearestButton(p) ?? -1   // slide to another button = that button presses
+            refreshButtons()
+        }
+    }
+    func touchEnded(_ id: ObjectIdentifier) {
+        if id == joystickTouch {
+            joystickTouch = nil
+            scene?.touchMove = .zero
+            if stickOffset != .zero { stickOffset = .zero }
+        } else if buttonTouch.removeValue(forKey: id) != nil {
+            refreshButtons()
+        }
+    }
+    /// Pad hidden / screen exit: release everything (RBOFF releaseAll).
+    func releaseAll() {
+        joystickTouch = nil
+        buttonTouch.removeAll()
+        scene?.touchMove = .zero
+        if stickOffset != .zero { stickOffset = .zero }
+        itemWork?.cancel(); itemWork = nil; itemLongPressed = false
+        for i in 0..<4 {
+            want[i] = false; owed[i] = false
+            if keyDown[i] { keyDown[i] = false; lastUp[i] = Date(); deliverUp(i) }
+            litUntil[i] = .distantPast
+            if litButtons[i] { litButtons[i] = false }
+        }
+    }
+
+    // MARK: joystick (analog, centre-based)
+    private func updateJoystick(_ p: CGPoint, _ L: ArenaPadLayout) {
+        let r = max(1, L.joystickSize / 3)   // full deflection at 1/3 diameter, as the old drag stick
+        var dx = (p.x - L.joystickCentre.x) / r
+        var dy = -(p.y - L.joystickCentre.y) / r   // scene y is up
+        let mag = hypot(dx, dy)
+        if mag < Self.deadzone { dx = 0; dy = 0 }
+        else if mag > 1 { dx /= mag; dy /= mag }
+        scene?.touchMove = CGVector(dx: dx, dy: dy)
+        let off = CGSize(width: dx * r, height: -dy * r)
+        if off != stickOffset { stickOffset = off }
+    }
+
+    // MARK: buttons
+    private func refreshButtons() {
+        var counts = [Int](repeating: 0, count: 4)
+        for b in buttonTouch.values where b >= 0 { counts[b] += 1 }
+        for i in 0..<4 { setWant(i, counts[i] > 0) }
+    }
+    private func setWant(_ i: Int, _ on: Bool) {
+        guard want[i] != on else { return }
+        want[i] = on
+        if on {
+            if keyDown[i] { owed[i] = true }   // re-pressed before the previous hold released: deliver again after the gap
+            litUntil[i] = Date().addingTimeInterval(Self.minLit)
+        }
+        switch i {
+        case 0:   // swap: fire on touch-down
+            if on { scene?.swapPressed() }
+        case 1:   // item: hold 0.45 s cycles, release uses (unless cycled)
+            if on {
+                itemLongPressed = false
+                itemWork?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self = self, self.want[1] else { return }
+                    self.itemLongPressed = true
+                    self.scene?.cycleItemPressed()
+                }
+                itemWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.itemLongPress, execute: work)
+            } else {
+                itemWork?.cancel(); itemWork = nil
+                if !itemLongPressed { scene?.itemPressed() }
+                itemLongPressed = false
+            }
+        default:  // attack / jump: RBOFF min-hold + owed re-press
+            syncKey(i)
+        }
+        syncLit(i)
+    }
+    /// Match the delivered press to want/owed (RBOFF syncKey). Safe to
+    /// call repeatedly; timers re-enter here.
+    private func syncKey(_ i: Int) {
+        let now = Date()
+        if keyDown[i] {
+            guard !want[i] || owed[i] else { return }
+            let wait = downAt[i].addingTimeInterval(Self.minHold).timeIntervalSince(now)
+            if wait > 0 { later(wait) { [weak self] in self?.syncKey(i) }; return }
+            keyDown[i] = false; lastUp[i] = now
+            deliverUp(i)
+        }
+        if want[i] || owed[i] {
+            let wait = lastUp[i].addingTimeInterval(Self.reGap).timeIntervalSince(now)
+            if wait > 0 { later(wait) { [weak self] in self?.syncKey(i) }; return }
+            owed[i] = false
+            keyDown[i] = true; downAt[i] = now
+            deliverDown(i)
+            if !want[i] { later(Self.minHold) { [weak self] in self?.syncKey(i) } }
+        }
+    }
+    private func deliverDown(_ i: Int) {
+        if i == 2 { scene?.attackPressed() } else if i == 3 { scene?.jumpPressed() }
+    }
+    private func deliverUp(_ i: Int) {
+        if i == 2 { scene?.attackReleased() } else if i == 3 { scene?.jumpReleased() }
+    }
+    private func syncLit(_ i: Int) {
+        let on = want[i] || Date() < litUntil[i]
+        if litButtons[i] != on { litButtons[i] = on }
+        if on && !want[i] {
+            later(litUntil[i].timeIntervalSinceNow + 0.01) { [weak self] in self?.syncLit(i) }
+        }
+    }
+}
+
+/// Full-screen transparent UIKit multitouch layer (RBOFF PadTouchView).
+/// Only touches starting inside a control's capture radius are taken;
+/// the rest pass through to the SpriteKit scene (warp-marker taps).
+final class ArenaTouchView: UIView {
+    var layout = ArenaPadLayout()
+    var controller: ArenaTouchController?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        isOpaque = false
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        layout.inJoystick(point) || layout.nearestButton(point) != nil
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { controller?.touchBegan(ObjectIdentifier(t), at: t.location(in: self), layout: layout) }
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { controller?.touchMoved(ObjectIdentifier(t), at: t.location(in: self), layout: layout) }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { controller?.touchEnded(ObjectIdentifier(t)) }
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { controller?.touchEnded(ObjectIdentifier(t)) }
+    }
+}
+
+struct ArenaTouchLayer: UIViewRepresentable {
+    let layout: ArenaPadLayout
+    let controller: ArenaTouchController
+    func makeUIView(context: Context) -> ArenaTouchView {
+        let v = ArenaTouchView()
+        v.controller = controller
+        v.layout = layout
+        return v
+    }
+    func updateUIView(_ v: ArenaTouchView, context: Context) {
+        v.controller = controller
+        v.layout = layout
+    }
+}
+

@@ -227,13 +227,19 @@ struct ArenaControlState: Equatable {
     var bombs = 0, mines = 0, rockets = 0, cards = 0
     // v4.226: timed consumables (inventory count + active timer seconds)
     var powerGloves = 0, speedGloves = 0, rollers = 0, jumpShoes = 0
-    var powerGloveTimerSec = 0, speedGloveTimerSec = 0, rollerTimerSec = 0, rocketTimerSec = 0, jumpShoesTimerSec = 0   // seconds left (ceil), so publish-on-change fires 1/s not 30/s
+    var powerGloveTimerSec = 0, speedGloveTimerSec = 0, rollerTimerSec = 0, rocketTimerSec = 0, jumpShoesTimerSec = 0   // seconds left (ceil), so publish-on-change fires 1/s not 60/s (v4.233)
     var selectedItem = 0   // 0 bomb, 1 mine, 2 rocket, 3 card, 4 power glove, 5 speed glove, 6 roller, 7 jump shoes
 }
 
 final class ArenaScene: SKScene {
     // ---- tuning ----
-    private let tickRate = 30.0
+    // v4.233: user-directed 60 ticks/sec (DOS logic was 30Hz). Per-tick
+    // constants are unchanged, so movement/animation/gameplay timers all
+    // run at twice the real-time speed — a deliberate deviation from the
+    // original timing at the user's request (the game felt slow). Input
+    // windows and presentation sequences below are scaled x2 / half-rate
+    // so their real-time feel is preserved; see ARENA.md v4.233.
+    private let tickRate = 60.0
     private let floorMin: CGFloat = 50, floorMax: CGFloat = 190
 
     // ---- public controls ----
@@ -268,7 +274,7 @@ final class ArenaScene: SKScene {
     var onControlState: ((ArenaControlState) -> Void)?
     private var lastControlState: ArenaControlState?
     func publishControlState(force: Bool = false) {
-        let st = ArenaControlState(character: character, level: level, otherLevel: otherLevel, bombs: bombs, mines: mines, rockets: rockets, cards: cards, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, powerGloveTimerSec: (powerGloveTimer + 29) / 30, speedGloveTimerSec: (speedGloveTimer + 29) / 30, rollerTimerSec: (rollerTimer + 29) / 30, rocketTimerSec: (rocketTimer + 29) / 30, jumpShoesTimerSec: (jumpShoesTimer + 29) / 30, selectedItem: selectedItem)
+        let st = ArenaControlState(character: character, level: level, otherLevel: otherLevel, bombs: bombs, mines: mines, rockets: rockets, cards: cards, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, powerGloveTimerSec: (powerGloveTimer + 59) / 60, speedGloveTimerSec: (speedGloveTimer + 59) / 60, rollerTimerSec: (rollerTimer + 59) / 60, rocketTimerSec: (rocketTimer + 59) / 60, jumpShoesTimerSec: (jumpShoesTimer + 59) / 60, selectedItem: selectedItem)
         if force || st != lastControlState { lastControlState = st; onControlState?(st) }
     }
     /// Stage name ("MAP001"...) whose spawn list weights the enemy mix; "" = all kinds equally.
@@ -603,7 +609,7 @@ final class ArenaScene: SKScene {
     // 0x8CA80 / A_Walk 0x8D000 / A_WalkFast 0x92930; file = addr + 0x36600).
     // Walk vx 1.0, vy 0.75 CPU / 0.625 FAN (ctor +0x60/+0x64); Run is entered
     // only by double-tapping a horizontal direction (press, release to
-    // Stand, press the same direction again within 10 ticks of Stand):
+    // Stand, press the same direction again within 20 ticks of Stand (v4.233: 10 ticks at 30Hz = 20 at 60Hz, same real-time window)):
     // vx 3.0 CPU / 2.5 FAN, diagonal vy = walk vy / 2. Pure vertical input
     // never runs. Running into the opposite direction drops to Stand for
     // one tick, then Walk (run counter reset). Under Roller (1000 ticks)
@@ -725,7 +731,12 @@ final class ArenaScene: SKScene {
     private var map004KeyDone = false   // v4.225: MAP004 BigRock SpecialKey already taken (persisted; no respawn/re-grant)
     private var spawnTimer = 30
     private var acc = 0.0, last = 0.0
-    // v4.215: render interpolation between the 30Hz logic ticks (user
+    // v4.233: presentation sequences (game-over letters, level-up
+    // animation/banner/gem) step every other tick so their real-time
+    // duration matches the 30Hz originals at 60 ticks/sec.
+    private var halfRateTick = 0
+    private var halfRate: Bool { halfRateTick % 2 == 0 }
+    // v4.215: render interpolation between logic ticks (30Hz then, 60Hz since v4.233; user
     // request: smooth 60fps). Logic/timing stays tick-based; only node
     // positions are lerped between the last two tick states. Tracking is
     // generic over scene children: every world-space mover (player,
@@ -1582,7 +1593,7 @@ final class ArenaScene: SKScene {
     private var lastSfxTick: [Int: Int] = [:]
     private func sfxAt(_ id: Int, x: CGFloat, throttle: Int = 0, volumeScale: Float = 1) {
         if throttle > 0 {
-            if tickNow - (lastSfxTick[id] ?? -10000) < throttle { return }
+            if tickNow - (lastSfxTick[id] ?? -10000) < throttle * 2 { return }   // v4.233: throttle is a real-time anti-stack window, scaled for 60Hz
             lastSfxTick[id] = tickNow
         }
         let dx = x - camBase.x
@@ -2670,7 +2681,7 @@ final class ArenaScene: SKScene {
         Sfx.stopAll()   // v4.230 (A7): SBSTOP at level-up start
         let tr = character == "FAN" ? 9 : 8
         if Bgm.enabled, Bgm.available(tr) { Bgm.play(tr, loop: false) } else { Sfx.play("LEVELUP") }
-        levelUpMusicResumeT = 210   // ~7 s jingle, not the 154-tick (5.1 s) animation end
+        levelUpMusicResumeT = 420   // v4.233: ~7 s jingle at 60Hz (was 210 ticks), not the animation end
     }
 
     private func stepLevelUp() {
@@ -6778,16 +6789,25 @@ final class ArenaScene: SKScene {
     }
 
     // MARK: input
-    func attackPressed() {
-        attackHeld = true   // v4.227: hold state drives Powering + tired gate (touch + gamepad both call this)
+    // v4.233: input buffering (RBOFF-style responsiveness): an attack
+    // pressed during run-jump landing End / hurt, or a jump pressed
+    // while airborne / landing, is remembered for 0.15 s and fired the
+    // tick the player can act, instead of being dropped. Dialog /
+    // cutscene locks never buffer (no surprise action afterwards).
+    private var bufferedAttackUntil = Date.distantPast
+    private var bufferedJumpUntil = Date.distantPast
+    func attackPressed(buffered: Bool = false) {
+        if !buffered { attackHeld = true }   // v4.227: hold state drives Powering + tired gate (touch + gamepad both call this)
         if gameOverPhase == 2 && gameOverT >= 77 { finishGameOver(); return }
         if gameOverPhase > 0 { return }
         if warpSelectActive { confirmWarpSelection(); return }
         if hqEventActive { advanceHQEvent(); return }
         if dialogActive { advanceDialog(); return }
-        if locked || landingEndT > 0 { return }
-        // Both buttons together = thunder (held state or the 6-tick press window).
-        if jumpHeld || tickNow - lastJumpTick <= 6, tryThunder() { lastAttackTick = tickNow; return }
+        if landingEndT > 0 { bufferedAttackUntil = Date().addingTimeInterval(0.15); return }   // v4.233
+        if locked { return }
+        if case .hurt = pstate { bufferedAttackUntil = Date().addingTimeInterval(0.15); return }   // v4.233
+        // Both buttons together = thunder (held state or the 12-tick press window, v4.233).
+        if jumpHeld || tickNow - lastJumpTick <= 12, tryThunder() { lastAttackTick = tickNow; return }   // v4.233: 6 ticks at 30Hz = 12 at 60Hz
         lastAttackTick = tickNow
         switch pstate {
         case .idle:
@@ -6857,11 +6877,15 @@ final class ArenaScene: SKScene {
         }
     }
 
-    func jumpPressed() {
-        jumpHeld = true   // v4.227 hold state (thunder chord)
-        if dialogActive || bossWalk || locked || landingEndT > 0 { return }
+    func jumpPressed(buffered: Bool = false) {
+        if !buffered { jumpHeld = true }   // v4.227 hold state (thunder chord)
+        if dialogActive || bossWalk || locked { return }
+        if landingEndT > 0 || jumpT >= 0 || fallT >= 0 {   // v4.233: buffer for the landing tick
+            if !buffered { bufferedJumpUntil = Date().addingTimeInterval(0.15) }
+            return
+        }
         // Both buttons together = thunder attack.
-        if attackHeld || tickNow - lastAttackTick <= 6, tryThunder() { lastJumpTick = tickNow; return }
+        if attackHeld || tickNow - lastAttackTick <= 12, tryThunder() { lastJumpTick = tickNow; return }   // v4.233: scaled x2
         lastJumpTick = tickNow
         guard case .idle = pstate, jumpT < 0, fallT < 0 else { return }
         // v4.226: jump type by ground state — Run/RunFast gives the short
@@ -6894,7 +6918,7 @@ final class ArenaScene: SKScene {
     /// pending state 0x4b, +0x35 = 0), player HP -= 5, sound 13/14
     /// (THUNDER1/THUNDER2), palette flash (not ported), 42 ticks, then tired by
     /// heat tier (+0x96: >102/96/80 -> 86/64/42, else 20; state 0x3b). Port input:
-    /// ATTACK and JUMP pressed within 6 ticks of each other while idle/attacking.
+    /// ATTACK and JUMP pressed within 12 ticks of each other while idle/attacking (v4.233: 6 at 30Hz).
     private var tickNow = 0
     private var lastAttackTick = -100, lastJumpTick = -100
     private func tryThunder() -> Bool {
@@ -7697,7 +7721,7 @@ final class ArenaScene: SKScene {
     // MARK: loop
     override func update(_ currentTime: TimeInterval) {
         if last == 0 { last = currentTime }
-        acc += min(currentTime - last, 0.25); last = currentTime
+        acc += min(currentTime - last, 0.125); last = currentTime   // v4.233: cap catch-up at ~7 ticks (was 0.25 s / ~7 ticks at 30Hz) — no spiral of death
         while acc >= 1.0 / tickRate {
             acc -= 1.0 / tickRate
             interpBeginTick()
@@ -7705,8 +7729,9 @@ final class ArenaScene: SKScene {
             interpEndTick()
         }
         // v4.215: render between the last two tick states. alpha is the
-        // fraction of the next tick already elapsed, so at 60Hz display /
-        // 30Hz logic the in-between frame shows the halfway position.
+        // fraction of the next tick already elapsed. v4.233: logic is
+        // 60Hz, so a 60Hz display shows alpha ~0 (tick states directly)
+        // and 120Hz ProMotion shows the halfway frame between ticks.
         // With several catch-up steps in one frame, prev/curr are the last
         // two ticks, as they should be.
         applyInterp(CGFloat(acc * tickRate))
@@ -8180,15 +8205,17 @@ final class ArenaScene: SKScene {
     /// Effect_READY::process/show (files 0x588F0/0x58910): counter
     /// increments each tick, deletes past 150; visible while
     /// (counter >> 3) & 1 (8 ticks on, 8 off, starting hidden).
+    /// v4.233: presentation timing scaled x2 (300 ticks, 16 on/16 off)
+    /// so the real-time duration/blink is unchanged at 60 ticks/sec.
     private func stepReady() {
         guard readyT >= 0 else { return }
         readyT += 1
-        if readyT > 150 {
+        if readyT > 300 {   // v4.233: was 150 at 30Hz
             readyT = -1
             for n in readyNodes { n.removeFromParent() }; readyNodes = []
             return
         }
-        let vis = (readyT >> 3) & 1 == 1
+        let vis = (readyT >> 4) & 1 == 1   // v4.233: 16 ticks on/off
         for n in readyNodes { n.isHidden = !vis }
     }
 
@@ -8222,7 +8249,7 @@ final class ArenaScene: SKScene {
     /// v4.230 (P4): DOS fadeInOutBlack on stage entry (playStage
     /// entry, file 0x6FFAB area) — after the NOW LOADING screen
     /// (ArenaView pauses the scene under it, so the fade starts
-    /// when loading lifts). ~30 ticks black -> clear.
+    /// when loading lifts). ~60 ticks black -> clear (v4.233: 30 at 30Hz, same ~1 s).
     private func stepEntryFade() {
         guard entryFadeT >= 0 else { return }
         entryFadeT += 1
@@ -8231,8 +8258,8 @@ final class ArenaScene: SKScene {
             n.zPosition = 8500; cam.addChild(n); entryFadeNode = n
         }
         entryFadeNode?.size = size
-        entryFadeNode?.alpha = max(0, 1 - CGFloat(entryFadeT) / 30)
-        if entryFadeT >= 30 {
+        entryFadeNode?.alpha = max(0, 1 - CGFloat(entryFadeT) / 60)   // v4.233
+        if entryFadeT >= 60 {   // v4.233
             entryFadeT = -1
             entryFadeNode?.removeFromParent(); entryFadeNode = nil
         }
@@ -8278,6 +8305,7 @@ final class ArenaScene: SKScene {
     }
 
     private func step() {
+        halfRateTick += 1   // v4.233: presentation half-rate gate
         stepEntryFade()   // v4.230 (P4): fade-in ticks through dialog/drop freezes
         stepCutscenePanRain()   // v4.230 (P6): pan + rain tick through dialog freezes
         if levelUpMusicResumeT > 0 {   // v4.230 (A8)
@@ -8289,7 +8317,7 @@ final class ArenaScene: SKScene {
         stepBadak()   // v4.165: Boss1 floor ripple
         stepOckBack()   // v4.200: BadakControl parallax drift (control-list actor, runs through the dialog)
         updateBossBar()   // v4.174: boss show draws the bar every tick, dialogs included
-        if gameOverPhase > 0 { stepGameOver(); return }   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
+        if gameOverPhase > 0 { if halfRate { stepGameOver() }; return }   // v4.233: half-rate presentation   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if stepMap000Events() { refreshPlayer(); return }   // v4.193: MAP000 ControlEvent3/4 cutscene phases freeze the world; armed/fight/condenser run alongside
         if bossWalk { stepBossWalk(); return }
@@ -8305,7 +8333,7 @@ final class ArenaScene: SKScene {
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
-        stepBanner(); stepGemFX()
+        if halfRate { stepBanner(); stepGemFX() }   // v4.233: half-rate presentation
         if dropT >= 0 && dropHalf { stepBoss1Pose() }   // v4.167: boss holds its 0x17 intro pose while the player drops in
         if dropT >= 0 {
             dropT += 1
@@ -8319,7 +8347,7 @@ final class ArenaScene: SKScene {
                 else { GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") }
             }
         }
-        if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey() }   // v4.183: conveyor displacement after the player's own move
+        if levelUpT > 0 { if halfRate { stepLevelUp() } } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey() }   // v4.183: conveyor displacement after the player's own move
         if !(dropT >= 0 && dropHalf) { stepEnemies() }   // v4.147: the boss holds its spawn pose until the entry drop lands (exe: Ocking sits in idle state 0x11 through the dialog; without this it could move/attack during the ~26-tick fall and the v4.140 dialog tail would point at the wrong place)
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepPoppleShots(); stepRockets()
@@ -8412,13 +8440,13 @@ final class ArenaScene: SKScene {
         var t = bossClearTimer > 0 ? "STAGE CLEAR" : ""
         if level == "Sp" { t += t.isEmpty ? "SP" : " SP" }
         // v4.226: active timed-item timers (seconds left)
-        if powerGloveTimer > 0 { t += " POW\(powerGloveTimer / 30)s" }
-        if speedGloveTimer > 0 { t += " SPD\(speedGloveTimer / 30)s" }
-        if rollerTimer > 0 { t += " ROL\(rollerTimer / 30)s" }
-        if rocketTimer > 0 { t += " RKT\(rocketTimer / 30)s" }
-        if jumpShoesTimer > 0 { t += " JMP\(jumpShoesTimer / 30)s" }
-        if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
-        if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
+        if powerGloveTimer > 0 { t += " POW\(powerGloveTimer / 60)s" }
+        if speedGloveTimer > 0 { t += " SPD\(speedGloveTimer / 60)s" }
+        if rollerTimer > 0 { t += " ROL\(rollerTimer / 60)s" }
+        if rocketTimer > 0 { t += " RKT\(rocketTimer / 60)s" }
+        if jumpShoesTimer > 0 { t += " JMP\(jumpShoesTimer / 60)s" }
+        if godTimer > 0 { t += " GOD \(godTimer / 60)s" }
+        if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 60)s" }
         if cards > 0 { t += " CARD\(cards)" }
         if specialKey > 0 { t += " KEY\(specialKey)" }
         if heatPending != 0 { t += " DRINK\(abs(heatPending))" }   // SDProcessShow drink/heat pending, minimal
@@ -8467,7 +8495,7 @@ final class ArenaScene: SKScene {
     /// Returns the velocity to apply this tick (gates are the caller's).
     /// Double-tap: Walk/Run released into Stand records the direction and
     /// tick; a fresh press edge of the same horizontal direction within
-    /// 10 ticks of that Stand enters Run. Analog flicks count as presses
+    /// 20 ticks of that Stand enters Run (v4.233: scaled x2 for 60Hz). Analog flicks count as presses
     /// via the quantiseAxis threshold (see moveState comment). Running
     /// into the opposite direction stands for one tick, then walks.
     /// Pure vertical input walks (never runs); releasing the horizontal
@@ -8495,7 +8523,7 @@ final class ArenaScene: SKScene {
         case .walk:
             if pressX, prevQX == -qx { walkTick = 0 }   // turn: restart the walk cycle
         case .stand:
-            if pressX, qx == lastReleaseDirX, tickNow - lastReleaseTick <= 10 {
+            if pressX, qx == lastReleaseDirX, tickNow - lastReleaseTick <= 20 {
                 moveState = .run; runT = 0; walkTick = 0; lastReleaseDirX = 0
                 GameLog.log("RUN start dir=\(qx) roller=\(rollerTimer > 0) stage=\(stage.isEmpty ? "flat" : stage)", key: "run")
             } else {
@@ -8548,6 +8576,12 @@ final class ArenaScene: SKScene {
 
     private func stepPlayer() {
         tickNow += 1   // v4.199: button-combo clock for thunder
+        // v4.233: fire buffered inputs the first tick they can act.
+        if Date() < bufferedJumpUntil, jumpT < 0, fallT < 0, landingEndT == 0, !locked, !dialogActive, case .idle = pstate {
+            bufferedJumpUntil = .distantPast; jumpPressed(buffered: true)
+        } else if Date() < bufferedAttackUntil, landingEndT == 0, !locked, !dialogActive, case .idle = pstate {
+            bufferedAttackUntil = .distantPast; attackPressed(buffered: true)
+        }
         sampleMoveInput()   // v4.226: quantised 8-way input + press edges
         defer { prevQX = moveQX; prevQY = moveQY }
         if invuln > 0 { invuln -= 1 }
