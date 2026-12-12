@@ -358,6 +358,9 @@ final class ArenaScene: SKScene {
         var bArea = 0, bPhase = 0   // v4.171: MotorBoss IsInArea result (+0x86) and state-105 phase (+0x87)
         var bTargetX: CGFloat = 246, bTargetY: CGFloat = 357   // v4.171: MotorBoss target (+0x98/+0x9c, map coords)
         var bZ: CGFloat = 0    // v4.171: MotorBoss absolute z (+0x2d); lift is derived against the floor
+        var ockVX: CGFloat = 0 // v4.229: Ock flight-patrol x velocity (accel 200/256 px/tick^2, cap +-16, turn at x=224; file 0x13A8A8)
+        var ockNext = 1        // v4.229: Ock preselected post-flight state (bs 1 volley / 3 taunt / 4 rest), chosen when flight starts (file 0x13A821)
+        var ockGround = 0      // v4.229: Ock ground-attack repeats in the current chain (max 4 phase 1 / 6 phase 2 via reposition state 9, file 0x13AB52)
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (128, 64), "Key2": (170, 80), "Chip1": (30, 40), "Nut1": (64, 40), "Snow": (64, 40), "Enter": (64, 40), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64), "Bolt1": (192, 90), "SummonBolt": (192, 90)]   // v4.198: commander/summon speeds (ctor +0x60/+0x64)
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -875,6 +878,11 @@ final class ArenaScene: SKScene {
     private var planted: [Planted] = []
     private struct Missile { var node: SKShapeNode; var x: CGFloat, y: CGFloat; var vx: CGFloat, vy: CGFloat; var ex: Int, ey: Int; var t = 0 }
     private var missiles: [Missile] = []
+    // v4.229: Ock ground-attack Popple projectile (scanAttack file
+    // 0x13C810): vx +-8, spawned at z +34, 11 damage. Drawn as a shape
+    // node like Miss (no sprite identified).
+    private struct PoppleShot { var node: SKShapeNode; var x: CGFloat, y: CGFloat; var vx: CGFloat; var t = 0 }
+    private var poppleShots: [PoppleShot] = []
     private var items: [(cls: String, x: CGFloat, y: CGFloat, node: ActorNode?, n: Int, key: String)] = []   // v4.228: key = one-time stage-item id ("" = drop, respawns freely)
     private var pickedItems: Set<String> = []   // v4.228: one-time stage items taken (persisted in SaveData.pickedItems)
     private var eventItems: [(cls: String, x: CGFloat, y: CGFloat, n: Int, key: String)] = []   // v4.228: ev:true items, dropped on proximity (see rebuildItems)
@@ -1969,8 +1977,8 @@ final class ArenaScene: SKScene {
             let g = gemDrops[i]
             let kind = max(0, min(4, g.v - 1)); g.node.show(319 + kind * 10 + g.age / 8 % 10)   // 10-frame gem cycle, 8 ticks/frame over the 80-tick rest
             // exe Gem::process: rests 80 ticks (state 0xb, timer +0x2c), then 22 ticks of the break animation (state 0xc, flicker) and is deleted
-            if g.age > 102 { g.node.removeFromParent(); gemDrops.remove(at: i); continue }
-            g.node.alpha = g.age > 80 && g.age / 2 % 2 == 0 ? 0.25 : 1
+            if g.v < 10, g.age > 102 { g.node.removeFromParent(); gemDrops.remove(at: i); continue }   // v4.229: scripted value-10 boss gems never expire (Boss1 pickup gates the fade; expiry would soft-lock)
+            g.node.alpha = g.v < 10 && g.age > 80 && g.age / 2 % 2 == 0 ? 0.25 : 1
             guard g.age > 8, !playerDead, abs(g.x - px) < 16, abs(g.y - py) < 12 else { continue }   // pickable after 8 ticks (Gem +0x2c > 7), also while breaking (guess)
             gems += g.v; heatPending -= 10                                                              // each pickup: gauge +0x9a -= 10
             pHP = min(maxHP, pHP + min(4, max(1, g.v)) + 2)   // v4.225: Gem::process (file 0x75D70) also grants HP +3/+4/+5/+6 by gem value 1/2/3/4 (exe pending delta; port applies at once like energy items)
@@ -1990,7 +1998,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || (oldPhase >= 1 && oldPhase <= 7) || caveWait >= 0 }   // v4.196: MAP001 old-man cutscene   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpSelectActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || (oldPhase >= 1 && oldPhase <= 7) || caveWait >= 0 || victoryLock }   // v4.229: boss victory pose   // v4.196: MAP001 old-man cutscene   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -2481,7 +2489,7 @@ final class ArenaScene: SKScene {
             r.node.position = CGPoint(x: r.x, y: r.y)
             r.node.facingLeft = r.vx < 0
             r.node.show(219)
-            if let i = enemies.indices.first(where: { !enemies[$0].dead && enemies[$0].fallT < 0 && !r.hitIds.contains(enemies[$0].id) && !Self.motorUnhittable(enemies[$0]) && !Self.reactUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) < box(enemies[$0].kind).depth + 8 && abs(enemies[$0].lift - pz) < 60 }) {
+            if let i = enemies.indices.first(where: { !enemies[$0].dead && enemies[$0].fallT < 0 && !r.hitIds.contains(enemies[$0].id) && !Self.motorUnhittable(enemies[$0]) && !Self.reactUnhittable(enemies[$0]) && !boss1Unhittable(enemies[$0]) && !motorBossUnhittable(enemies[$0]) && !megatronUnhittable(enemies[$0]) && !ockUnhittable(enemies[$0]) && abs(enemies[$0].x - r.x) <= box(enemies[$0].kind).hw + 5 && abs(enemies[$0].y - r.y) < box(enemies[$0].kind).depth + 8 && abs(enemies[$0].lift - pz) < 60 }) {
                 r.hitIds.insert(enemies[i].id)
                 let dmg = [2, 3, 4, 5, 6, 10][levelIdx] * (powerGloveTimer > 0 ? 2 : 1)
                 var st = enemies[i].state
@@ -2494,13 +2502,14 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: r.vx < 0) }
                 if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
                 if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: 0x49, dmg: dmg, attackerFacingLeft: r.vx < 0) }
+                if enemies[i].kind == "Ocking2" { bossSnd = ockHitReaction(i, attackType: 0x49, dmg: dmg) }   // v4.229
                 var reactSnd: Int? = nil
                 if motorSnd == nil && bossSnd == nil && st.hp > 0 { reactSnd = enemyHitReaction(i, attackType: 0x49, dmg: dmg, attackerFacingLeft: r.vx < 0) }
                 if motorSnd == nil && bossSnd == nil && reactSnd == nil { enemies[i].stun = 14 }
                 else if let bs = bossSnd { Sfx.playSound(bs) } else if let rs = reactSnd { Sfx.playSound(rs) } else if let ms = motorSnd { Sfx.play(ms) }
                 if st.hp > 0 { maybeStartGenericFall(i) }
                 enemies[i].node.flash()
-                if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
+                if !ockIntercept(i), st.hp <= 0 { killEnemy(i) }   // v4.229: Ock thresholds checked on every hit
                 if !r.returning { r.returning = true; r.hitIds = [] }   // fist turns back after a hit
             }
             if r.t > 240 { r.node.removeFromParent() } else { keep.append(r) }
@@ -5874,6 +5883,23 @@ final class ArenaScene: SKScene {
     private static let bossStages: [String: (kind: String, x: CGFloat, y: CGFloat, px: CGFloat, py: CGFloat)] = ["MAPBOSS2": ("MotorBoss", 246, 357, 31, 374), "MAPBOSS1": ("Boss1", 340, 306, 94, 284), "MAPBOSS4": ("Megatron", 378, 319, 241, 288), "MAPOCK": ("Ocking2", 323, 169, 165, 169)]   // v4.140: MAPOCK spawns were wrong (boss 350,220 / player 60,320) — exe initViewPlayerBossOck spawns the player at (165,169) and the OckStageControl ctor puts the boss at (323,169). The wrong spawns left every player-speaking line's tail pointing at empty space (tail-tip gap 165-167 vs 44-55 in DOS) and opened the fight 307 apart instead of 158.
     private static let entryDropZ: [String: Int] = ["MAPOCK": 180, "MAPBOSS1": 150, "MAPBOSS3": 180]   // v4.147: stage-entry drop heights = exe z (480/450/480) minus floor 300 at the spawn point (FLOOROCK/FLOORBS1/FLOORBS3 all read 300 there). MAPBOSS2 stands, MAPBOSS4 arrives by warp (state 0x50), regular stages spawn on the ground.
     private var bossClearTimer = 0
+    // v4.229: scripted boss-end sequences replace the generic 240-tick clear
+    // timer (Boss1 BossEndControl file 0xABBE0, Boss3 ControlEndBoss3 file
+    // 0xDD8C0, Megatron death chain, Ock defeat states). bossEndPhase/T are
+    // per-stage phase/counter; victoryLock poses+locks the player (exe
+    // pending state 0x54); bossFadeNode is the black fade overlay.
+    private var bossEndPhase = 0, bossEndT = 0
+    private var victoryLock = false
+    private var bossFadeNode: SKSpriteNode?
+    private func setBossFade(_ alpha: CGFloat) {
+        if bossFadeNode == nil {
+            let n = SKSpriteNode(color: .black, size: size); n.zPosition = 9000
+            cam.addChild(n); bossFadeNode = n
+        }
+        bossFadeNode?.size = size
+        bossFadeNode?.alpha = max(0, min(1, alpha))
+        bossFadeNode?.isHidden = alpha <= 0
+    }
     private var boss2EndPhase = 0   // v4.171: ControlMotorBoss end script (0 = fight, 1 = SpecialKey out, 2 = key taken, exit timer running)
     private var boss2EndT = 0
     private var boss3Active = false   // v4.172: Boss3 event started (DS:0x8c31 -> coolers + RedAlert on)
@@ -5923,7 +5949,7 @@ final class ArenaScene: SKScene {
               let e = enemies.first(where: { $0.kind == b.kind }) else {
             bossBarNode?.isHidden = true; return
         }
-        if b.kind == "Ocking2", dialogActive || dropT >= 0 || bossClearTimer > 0 {
+        if b.kind == "Ocking2", dialogActive || dropT >= 0 || bossClearTimer > 0 || (e.bs >= 9) {   // v4.229: bar clears for the defeat sequence
             bossBarNode?.isHidden = true; return   // +0x83 == 0 outside the fight
         }
         let hp = max(0, e.state.hp)
@@ -6120,7 +6146,7 @@ final class ArenaScene: SKScene {
         for f in footprints { f.node.removeFromParent() }; footprints = []   // v4.197: Snow_StepPrints are stage-scoped effects
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
-        for m in missiles { m.node.removeFromParent() }; missiles = []
+        for m in missiles { m.node.removeFromParent() }; missiles = []; for m in poppleShots { m.node.removeFromParent() }; poppleShots = []   // v4.229
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
         doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
         if stage == "MAPSPCL" { specialRoomDone = false; spclDlg1Done = false; spclDlg2Done = false; dlgSeen.remove("MAPSPCL"); dlgSeen.remove("MAPSPCL2"); GameLog.log("SPCL enter flag=0 stage=MAPSPCL") }   // exe ControlSpecialRoomEvent state 2 writes DS:0x7bb1 = 0 while the room runs; dialog replays on re-entry
@@ -6153,7 +6179,7 @@ final class ArenaScene: SKScene {
         // locked by dropT (see `locked`). The stage dialog starts on landing (below), because
         // step() returns early while a dialog is active and the drop would freeze behind it.
         if inStage, let h = Self.entryDropZ[stage] { dropZ = CGFloat(h); dropT = 0; dropHalf = true; GameLog.log("ENTRY drop stage=\(stage) dropZ=\(h)") }
-        enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0; bossBarT = 0
+        enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0; bossBarT = 0; bossEndPhase = 0; bossEndT = 0; victoryLock = false; bossFadeNode?.removeFromParent(); bossFadeNode = nil   // v4.229: cancel any scripted boss-end sequence
         if stage == "MAP004" {   // v4.191: ctor-time actors (Control8's posed HQ / Control9's statue)
             if map004HQStage == 0 { spawnMap004HQ() } else if map004HQStage == 1 { createStatue(pang: false) }
             if !map004Statue10Done { createStatue10() }   // v4.200: Control10 ctor-time statue
@@ -6481,7 +6507,7 @@ final class ArenaScene: SKScene {
             Sfx.playSound(character == "FAN" ? 14 : 13)
             pHP -= 5
             if pHP <= 0 { pHP = 0; pstate = .dead; Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead"); GameLog.log("DEAD cause=thunder"); return }
-            for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.reactUnhittable(enemies[i]) {
+            for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !ockUnhittable(enemies[i]) {   // v4.229: thunder scan respects +0x35
                 guard abs(enemies[i].x - px) < rangeX, abs(enemies[i].y - py) < rangeY, abs(enemies[i].lift - pz) < 60 else { continue }
                 var st = enemies[i].state
                 _ = Combat.hit(enemy: enemies[i].kind, state: &st, damage: dmg, attackType: 0x4f, rng: &rng)
@@ -6496,13 +6522,15 @@ final class ArenaScene: SKScene {
                         enemies[i].reactUnhitFrom = 0; enemies[i].reactAir = false; enemies[i].reactRoll = 0
                         enemies[i].stun = 0; enemies[i].mHold = 12; enemies[i].m7a = 2
                         if enemies[i].bs >= 10 || enemies[i].bs == 1 { enemies[i].bs = 0; enemies[i].bt = 0 }
+                    } else if enemies[i].kind == "Ocking2" {
+                        _ = ockHitReaction(i, attackType: 0x4f, dmg: dmg)   // v4.229
                     } else if enemies[i].kind == "Motor" {
                         _ = motorHitReaction(i, attackType: 0x4c, dmg: dmg)
                     } else {
                         enemies[i].stun = 10
                     }
                 }
-                if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
+                if !ockIntercept(i), st.hp <= 0 { killEnemy(i) }   // v4.229: Ock thresholds checked on every hit
             }
         }
         if t >= 41 {
@@ -6665,7 +6693,7 @@ final class ArenaScene: SKScene {
         // too (16); mine z test |dz|<20 (player trigger/damage in stepPlanted).
         let (dmg, rx, ry, type): (Int, CGFloat, CGFloat, Int) = kind == 0 ? (16, 40, 20, 0x4c) : (12, 20, 10, 0x4d)
         var any = false
-        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.motorUnhittable(enemies[i]) && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) {
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !Self.motorUnhittable(enemies[i]) && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !ockUnhittable(enemies[i]) {
             guard abs(enemies[i].x - x) < rx, abs(enemies[i].y - y) < ry, abs(enemies[i].lift - z) < 20 else { continue }
             any = true
             var st = enemies[i].state
@@ -6680,6 +6708,7 @@ final class ArenaScene: SKScene {
             if enemies[i].kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if enemies[i].kind == "Cooler" { bossSnd = coolerHitReaction(i) }
             if enemies[i].kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if enemies[i].kind == "Ocking2" { bossSnd = ockHitReaction(i, attackType: type, dmg: dmg) }   // v4.229
             // v4.199: general hit reaction (also removes a stray duplicated Megatron line shipped in v4.198 that referenced undefined `r` here)
             var reactSnd: Int? = nil
             if motorSnd == nil && bossSnd == nil && st.hp > 0 { reactSnd = enemyHitReaction(i, attackType: type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
@@ -6695,7 +6724,7 @@ final class ArenaScene: SKScene {
                 enemies[i].bs = 0x19; enemies[i].bt = 0; enemies[i].stun = 0; enemies[i].fr = 140
             }
             enemies[i].node.flash()
-            if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
+            if !ockIntercept(i), st.hp <= 0 { killEnemy(i) }   // v4.229: Ock thresholds checked on every hit
         }
         if kind == 0, abs(px - x) < 40, abs(py - y) < 20, abs(pz - z) < 20, invuln == 0, godTimer == 0, !playerDead {
             hurtPlayer(16, fromX: x)
@@ -7814,7 +7843,7 @@ final class ArenaScene: SKScene {
         if levelUpT > 0 { stepLevelUp() } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey() }   // v4.183: conveyor displacement after the player's own move
         if !(dropT >= 0 && dropHalf) { stepEnemies() }   // v4.147: the boss holds its spawn pose until the entry drop lands (exe: Ocking sits in idle state 0x11 through the dialog; without this it could move/attack during the ~26-tick fall and the v4.140 dialog tail would point at the wrong place)
         spawnTimer -= 1
-        stepPlanted(); stepMissiles(); stepRockets()
+        stepPlanted(); stepMissiles(); stepPoppleShots(); stepRockets()
         if inStage, stage == "MAPBOSS3" { stepCoolers(); if px > 1225, !bossWalkDone, !dialogActive { bossWalk = true; bossWalkDone = true } }
         if inStage, !dialogActive, !dlgSeen.contains(stage), Self.dialogs[stage] != nil, stage.hasPrefix("MAP00"), stage != "MAP007",
            let h = Library.spawns(stage).first(where: { $0.cls.hasPrefix("Hint") }),
@@ -7832,17 +7861,39 @@ final class ArenaScene: SKScene {
                     boss2EndT += 1
                     if boss2EndT > 150 { finishBoss() }
                 }
-            } else {
-                if !enemies.contains(where: { $0.kind == Self.bossStages[stage]!.kind && !$0.dead }) { bossClearTimer += 1 }
-                if bossClearTimer == 1 { GameLog.log("BOSS killed stage=\(stage) kind=\(Self.bossStages[stage]!.kind)") }
-                if bossClearTimer == 1 && stage == "MAPOCK" { startDialog("MAPOCK_END") }
-                if bossClearTimer == 1 && stage == "MAPBOSS4" {
-                    startDialog("MAPBOSS4_END")   // v4.176: ControlBoss4Event2
-                    dropItem("SpecialKey", n: 1, x: 340, y: sceneY(321))   // v4.228: Boss4 drops the fifth SpecialKey at (340,321) (ControlBoss4Event2 file 0x129A4F)
-                    GameLog.log("BOSS4 SpecialKey dropped pos=(340,321) keys=\(specialKey)")
+            } else if stage == "MAPBOSS1" {
+                // v4.229: BossEndControl (file 0xABBE0) — death state 0x51 in
+                // stepBoss1 spawns the value-10 gem at counter 70 and the
+                // ItemEnergy2 at counter 80; the victory pose unlocks when
+                // the gem appears (interpretation: the player must be able
+                // to walk to (208,320) to pick it up), pickup starts the
+                // 100-tick fade, then the next stage. No generic timer/drop.
+                if bossEndPhase == 2, !gemDrops.contains(where: { $0.v >= 10 }) {
+                    bossEndPhase = 3; bossEndT = 0; victoryLock = true
+                    GameLog.log("BOSS1 end gem taken, 100-tick fade")
+                } else if bossEndPhase == 3 {
+                    bossEndT += 1; setBossFade(CGFloat(bossEndT) / 100)
+                    if bossEndT >= 100 { finishBoss() }
                 }
-                // v4.228: Boss4 stage ends only after the key is taken (like Boss2).
-                if bossClearTimer > 240 && !dialogActive && !(stage == "MAPBOSS4" && items.contains(where: { $0.cls == "SpecialKey" })) { finishBoss() }
+            } else if stage == "MAPBOSS4" {
+                // v4.229: Megatron death chain 118 -> 119 (home) -> 116
+                // (event pose: end dialog + v4.228 SpecialKey at (340,321))
+                // -> 120 (counter > 224 spawns ItemEnergy2 at (370,319), no
+                // gem). The stage ends once the dialog is done, the key is
+                // taken and the energy has spawned. No generic timer.
+                if bossEndPhase == 2, !dialogActive, !items.contains(where: { $0.cls == "SpecialKey" }) {
+                    finishBoss()
+                }
+            } else if stage == "MAPOCK" {
+                // v4.229: Ock defeat states (spin/fall/pose/fade in stepOck)
+                // run first; only then the end dialog, and the ending fires
+                // as soon as it finishes. No generic 240-tick timer.
+                if !enemies.contains(where: { $0.kind == "Ocking2" && !$0.dead }) {
+                    if bossEndPhase == 0 {
+                        bossEndPhase = 1; setBossFade(0); startDialog("MAPOCK_END")   // fade lifts for the end dialog
+                        GameLog.log("BOSS Ock defeat sequence done, end dialog")
+                    } else if !dialogActive { finishBoss() }
+                }
             }
         } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepStage6Controls(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash(); stepLeftovers198() }   // v4.198: HintVideo/rolling/conveyor visuals   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
@@ -8390,7 +8441,7 @@ final class ArenaScene: SKScene {
     /// (+0x35 = 0x11/0x13) and in the light/medium reactions entered from those, clear in state
     /// 0x13 (#2/#5, +0x35 = 0x10), state 0x36 (#3, +0x35 = 0x14) and the slam fall.
     private func boss1Unhittable(_ e: Enemy) -> Bool {
-        e.kind == "Boss1" && (e.bs == 11 || e.bs == 12 || e.bs == 14 || e.bState == 0x12 || e.bState == 0x0c || e.bState == 0x14)   // v4.167: state 0x14 also refuses damage in setAttacked (file 0xA97AE)
+        e.kind == "Boss1" && (e.bs == 11 || e.bs == 12 || e.bs == 14 || e.bState == 0x12 || e.bState == 0x0c || e.bState == 0x14 || e.bState == 0x51)   // v4.229: death state 0x51 unhittable   // v4.167: state 0x14 also refuses damage in setAttacked (file 0xA97AE)
     }
 
     /// v4.171: MotorBoss hittability follows exe +0x35: 4 (unhittable) in the death/end
@@ -8443,7 +8494,46 @@ final class ArenaScene: SKScene {
     /// v4.173: MegatronBoss unhittable (+0x35 = 4) in transition state 9, the
     /// 104/105 attacks and death state 118.
     private func megatronUnhittable(_ e: Enemy) -> Bool {
-        e.kind == "Megatron" && [9, 54, 104, 105, 118].contains(e.bState)   // v4.176: 54 throw unhittable (file 0x124B31)
+        // v4.229: + teleport chain 10/11 (state 10 invulnerable, file
+        // 0x125CA6) and the death chain 119/116/120.
+        e.kind == "Megatron" && [9, 10, 11, 54, 104, 105, 116, 118, 119, 120].contains(e.bState)   // v4.176: 54 throw unhittable (file 0x124B31)
+    }
+
+    /// v4.229: Ocking at flight height is unhittable (exe +0x35 = 4 written
+    /// when z reaches 410 / y 190, file 0x13A8A8; restored on landing).
+    /// Port: lift >= 110 (z 410 over floor 300) covers the flight top,
+    /// volley, taunt, rest and land states; grounded states stay hittable.
+    private func ockUnhittable(_ e: Enemy) -> Bool {
+        e.kind == "Ocking2" && (e.lift >= 110 || e.bs >= 8)
+    }
+
+    /// v4.229: Ocking::setAttacked (file 0x13C3A0) reactions 0x32-0x35 by
+    /// attack type/damage, hold 5 (light) or 8 (heavy) ticks. The reaction
+    /// overlays the current bs state (stepOck freezes it while the hold /
+    /// reaction runs) instead of replacing it. Frame bases are not decoded
+    /// — known Ock bases (idle 203 / rest 508 / volley 802 / fall 1198) are
+    /// used per tier (interpretation, device visual check).
+    private func ockHitReaction(_ i: Int, attackType: Int, dmg: Int) -> Int {
+        guard enemies[i].bs < 8 else { return 6 }
+        let (state, base, hold, snd): (Int, Int, Int, Int)
+        switch attackType {
+        case 0x4c, 0x4d, 0x4f, 0x30, 0x46, 0x47:   // bomb/mine/thunder/catch
+            (state, base, hold, snd) = (0x35, 1198, 8, 6)
+        case 0x28...0x2b:   // jump/run family, damage tiers
+            if dmg < 10 { (state, base, hold, snd) = (0x32, 203, 5, 4) }
+            else if dmg < 15 { (state, base, hold, snd) = (0x34, 802, 8, 6) }
+            else { (state, base, hold, snd) = (0x35, 1198, 8, 6) }
+        default:   // melee 0x32 / rocket 0x49 / power
+            if dmg < 7 { (state, base, hold, snd) = (0x32, 203, 5, 4) }
+            else if dmg < 12 { (state, base, hold, snd) = (0x33, 508, 5, 4) }
+            else { (state, base, hold, snd) = (0x34, 802, 8, 6) }
+        }
+        enemies[i].react = state; enemies[i].reactT = 0; enemies[i].reactDur = 20
+        enemies[i].reactBase = base; enemies[i].reactDiv = 1; enemies[i].reactMod = 0
+        enemies[i].reactUnhitFrom = -1; enemies[i].reactAir = false; enemies[i].reactRoll = 0
+        enemies[i].stun = 0; enemies[i].mHold = hold; enemies[i].m7a = hold > 5 ? 2 : 1
+        enemies[i].fr = base
+        return snd
     }
 
     /// v4.173: MegatronBoss::setAttacked (file 0x1272D0) reaction choice. Combat.hit
@@ -8456,7 +8546,8 @@ final class ArenaScene: SKScene {
     /// 4/6 by tier. The guard state 0x1d cannot be told apart from a phase
     /// reaction here, so guard hits play the phase reaction (documented).
     private func megatronHitReaction(_ i: Int, attackType: Int, dmg: Int, attackerFacingLeft: Bool) -> Int {
-        enemies[i].stun = 0; enemies[i].bTick = 0; enemies[i].bHitCount += 1
+        enemies[i].stun = 0; enemies[i].bTick = 0
+        if enemies[i].state.hp <= 300 { enemies[i].bHitCount += 1 }   // v4.229: low-HP reaction counter (>6 -> teleport chain on reaction end)
         let same = attackerFacingLeft == enemies[i].node.facingLeft
         if same { enemies[i].node.facingLeft.toggle() }
         let hp = enemies[i].state.hp
@@ -8539,7 +8630,7 @@ final class ArenaScene: SKScene {
         }
         let segLo = player.facingLeft ? hx - spec.seg : hx
         let segHi = player.facingLeft ? hx : hx + spec.seg
-        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id * 10 + scanIdx) {
+        for i in enemies.indices where !enemies[i].dead && enemies[i].fallT < 0 && !(enemies[i].kind == "HighQuality" && (enemies[i].bs == 0x22 || (enemies[i].bs >= 0x0A && enemies[i].bs <= 0x0F))) && !Self.motorUnhittable(enemies[i]) && !Self.reactUnhittable(enemies[i]) && !boss1Unhittable(enemies[i]) && !motorBossUnhittable(enemies[i]) && !megatronUnhittable(enemies[i]) && !ockUnhittable(enemies[i]) && !hitThisAttack.contains(enemies[i].id * 10 + scanIdx) {
             let e = enemies[i]
             // v4.228: Chip1/Banana/Diod are melee-invulnerable (base setAttacked returns 0);
             // bomb/mine/rocket/thunder paths still hurt them. Diod self-destruct dmg 10 stays.
@@ -8567,6 +8658,7 @@ final class ArenaScene: SKScene {
             if e.kind == "MotorBoss" { bossSnd = motorBossHitReaction(i, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if e.kind == "Cooler" { bossSnd = coolerHitReaction(i) }
             if e.kind == "Megatron" { bossSnd = megatronHitReaction(i, attackType: scan.type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
+            if e.kind == "Ocking2" { bossSnd = ockHitReaction(i, attackType: scan.type, dmg: dmg) }   // v4.229
             var reactSnd: Int? = nil
             if motorSnd == nil && bossSnd == nil && st.hp > 0 { reactSnd = enemyHitReaction(i, attackType: scan.type, dmg: dmg, attackerFacingLeft: player.facingLeft) }
             if motorSnd == nil && bossSnd == nil && reactSnd == nil {
@@ -8579,7 +8671,7 @@ final class ArenaScene: SKScene {
             }
             e.node.flash()
             if st.hp > 0 || e.kind == "MotorBoss" || e.kind == "Cooler" || e.kind == "Megatron" { if let bs = bossSnd { Sfx.playSound(bs) } else if let rs = reactSnd { Sfx.playSound(rs) } else { Sfx.play(motorSnd ?? (dmg < 8 ? "HITS" : (dmg < 15 ? "HITM" : "HITB"))) } }
-            if st.hp <= 0 { if !ockIntercept(i) { killEnemy(i) } }
+            if !ockIntercept(i), st.hp <= 0 { killEnemy(i) }   // v4.229: Ock thresholds checked on every hit
         }
     }
 
@@ -8653,6 +8745,25 @@ final class ArenaScene: SKScene {
         if enemies[i].bs >= 10 { stepMultiAttack(i, dx: dx, dy: dy); return }
         let faceLeft = enemies[i].node.facingLeft
         switch enemies[i].bState {
+        case 0x51:
+            // v4.229: death state 0x51 — frame 1761+t capped at 1813.
+            // BossEndControl (file 0xABBE0) runs on the same counter:
+            // counter 70 spawns Gem(208,320) value 10 and releases the
+            // victory pose so the player can collect it (interpretation,
+            // see the MAPBOSS1 branch in step()); counter 80 spawns
+            // ItemEnergy2 at P1 (335,180). Pickup -> 100-tick fade -> next.
+            let t = enemies[i].bTick
+            enemies[i].fr = min(1813, 1761 + t)
+            if t == 70 {
+                addGem(208, sceneY(320), 10)
+                bossEndPhase = 2; victoryLock = false
+                GameLog.log("BOSS1 end gem value10 pos=(208,320), pose released")
+            }
+            if t == 80 {
+                dropItem("ItemEnergy2", n: 1, x: 335, y: sceneY(180))
+                GameLog.log("BOSS1 ItemEnergy2 pos=(335,180)")
+            }
+            enemies[i].bTick += 1
         case 0x33, 0x35, 0x37:
             // Odd reaction variants flip the facing, then become the even state (one tick).
             enemies[i].node.facingLeft = !faceLeft
@@ -8941,7 +9052,7 @@ final class ArenaScene: SKScene {
                 continue
             }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
-            if enemies[i].react != 0 { stepEnemyReaction(i); continue }   // v4.199: hit reaction overlay interrupts attacks/AI
+            if enemies[i].react != 0, enemies[i].kind != "Ocking2" { stepEnemyReaction(i); continue }   // v4.199: hit reaction overlay interrupts attacks/AI (v4.229: Ock reaction overlays stepOck)
             if enemies[i].kind == "MotorBoss" { stepMotorBoss(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Megatron" { stepMegatron(i, dx: dx, dy: dy); continue }   // v4.173
             if enemies[i].kind == "Ocking2" {
@@ -9634,23 +9745,49 @@ final class ArenaScene: SKScene {
     /// Motor: the exe death state 0x51 (see startMotorDeath) — the sound and gems are deferred to the
     /// end of the ~114-tick animation, so nothing is taken here.
     private func killEnemy(_ i: Int) {
+        if enemies[i].kind == "Boss1" {
+            // v4.229: death state 0x51 (frame 1761+t, cap 1813) in stepBoss1;
+            // remaining Trans1 are killed, BossEndControl (file 0xABBE0)
+            // poses the player and spawns the value-10 gem / ItemEnergy2.
+            // No generic drop, no 240-tick timer. Guarded so thunder/bomb
+            // paths that reach here without a reaction enter it once.
+            guard enemies[i].bState != 0x51 else { return }
+            enemies[i].bState = 0x51; enemies[i].bTick = 0; enemies[i].bs = 0; enemies[i].bt = 0
+            enemies[i].stun = 0; enemies[i].react = 0; enemies[i].lift = 0
+            enemies[i].fr = 1761
+            for j in enemies.indices where enemies[j].kind == "Trans1" && !enemies[j].dead {
+                enemies[j].dead = true; enemies[j].dying = 12
+            }
+            bossEndPhase = 1; bossEndT = 0; victoryLock = true; bossClearTimer = max(bossClearTimer, 1)
+            GameLog.log("BOSS1 death state 0x51, Trans1 cleared, victory pose locked")
+            return
+        }
         if enemies[i].kind == "MotorBoss" {
             // v4.171: HP <= 0 does not kill the boss node. The process tail (file
             // 0xE7362) routes it through reaction 52/53 -> 29 (fly home) -> 27 -> 26,
             // then ControlMotorBoss runs the end dialog and the SpecialKey exit; the
             // node is only removed once the key is taken (see the MAPBOSS2 clear
             // branch). Gems/energy come from state 81, not a generic drop.
+            if ![25, 26, 27, 28, 29, 52, 53, 81].contains(enemies[i].bState) {
+                enemies[i].bState = 52; enemies[i].bTick = 0   // v4.229: thunder path has no reaction call; route into the death chain
+            }
             GameLog.log("BOSS2 hp<=0 state=\(enemies[i].bState) pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
             return
         }
         if enemies[i].kind == "Cooler" {
             // v4.172: death state 4 (file 0xE1E00) runs in stepCoolers: quake, pangs,
             // sounds, then the node is removed. No gem drop in the exe.
+            if enemies[i].bState != 4 { enemies[i].bState = 4; enemies[i].bTick = 0 }   // v4.229: thunder path
             GameLog.log("BOSS3 cooler destroyed pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y)))")
             return
         }
         if enemies[i].kind == "Megatron" {
-            // v4.173: death state 118 (0x76) in stepMegatron; gems 7, then removal.
+            // v4.229: death chain 118 -> 119 -> 116 -> 120 in stepMegatron;
+            // NO gem drop (ItemEnergy2 + SpecialKey only).
+            if ![116, 118, 119, 120].contains(enemies[i].bState) {
+                enemies[i].bState = 118; enemies[i].bTick = 0   // v4.229: thunder path has no reaction call
+            }
+            bossClearTimer = max(bossClearTimer, 1)
             GameLog.log("BOSS4 hp<=0 death state 118")
             return
         }
@@ -9737,8 +9874,11 @@ final class ArenaScene: SKScene {
             return e[idx] > 127 ? e[idx] - 256 : e[idx]
         }
         func scan(_ dmg: Int) {
+            // v4.229: scan box is in the facing direction (front -10..80,
+            // body overlap allowed) with the existing depth/z checks.
             let pzAbs = floorH(px, py) > 0 ? CGFloat(floorH(px, py)) + pz : pz
-            if abs(dx) < 80 && abs(dy) < 14 && abs(enemies[i].bZ - pzAbs) < 40
+            let front = enemies[i].node.facingLeft ? -dx : dx
+            if front >= -10 && front < 80 && abs(dy) < 14 && abs(enemies[i].bZ - pzAbs) < 40
                 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(dmg) }
         }
         func facePlayer() { enemies[i].node.facingLeft = dx < 0 }
@@ -9964,8 +10104,11 @@ final class ArenaScene: SKScene {
             enemies[i].fr = 1323 + (t / 2) % 65; syncLift()
         case 81:   // reward pose, frame 1280+(t/2)%28 (file 0xE496A)
             enemies[i].fr = 1280 + (t / 2) % 28; syncLift()
-            if t == 57 { dropGems(i, force: true) }   // gem value 7 from gemValue (ctor +0x7b)
-            if t == 225 { dropItem("ItemEnergy2", n: 1, x: enemies[i].x, y: enemies[i].y) }
+            // v4.229: death gem is value 10 at (290,357) on counter 56 and
+            // the ItemEnergy2 lands on counter 220 (file 0xE49D5), replacing
+            // the generic force drop (value 7 at t 57 / energy at t 225).
+            if t == 56 { addGem(290, sceneY(357), 10); GameLog.log("BOSS2 end gem value10 pos=(290,357)") }
+            if t == 220 { dropItem("ItemEnergy2", n: 1, x: enemies[i].x, y: enemies[i].y); GameLog.log("BOSS2 ItemEnergy2 counter=220") }
         default:
             setState(1)
         }
@@ -10282,13 +10425,16 @@ final class ArenaScene: SKScene {
                   (107, 68, 1, 0, [])],
         // Megatron (set MEGABOSS, HP 600, ctor 0xFB470): scanAttack/scanAttack2 call sites in process 0xFB830 with frame windows; the base frames come from
         // the process frame expressions (1272, 1291, 1316, 2943). Lengths are the distance to the next base (guess). The real boxes come from the frame's attack part.
-        "Megatron": [(1272, 19, 1, 0, [(1277, 1286, 6)]),
-                     (1291, 25, 1, 0, [(1303, 1310, 6)]),
-                     (1316, 30, 1, 0, [(1332, 1339, 12)]),
-                     (2943, 24, 1, 0, [(2951, 2963, 10)]),
+        // v4.229: windows narrowed 1 each side (101: 1279-1284, 102:
+        // 1305-1308, 103: 1334-1337, 25: 1570-1589, 29: 2914-2929; the
+        // live scans are in stepMegatron, this table mirrors them).
+        "Megatron": [(1272, 19, 1, 0, [(1278, 1285, 6)]),
+                     (1291, 25, 1, 0, [(1304, 1309, 6)]),
+                     (1316, 30, 1, 0, [(1333, 1338, 12)]),
+                     (2943, 24, 1, 0, [(2952, 2962, 10)]),
                      // v4.42: the two remaining scanAttack/scanAttack2 windows (frame runs found from the empty-frame gaps: 1565..1602 and 2905..2931)
-                     (1565, 38, 1, 0, [(1569, 1591, 9)]),
-                     (2905, 27, 1, 0, [(2913, 2931, 10)])],
+                     (1565, 38, 1, 0, [(1569, 1590, 9)]),
+                     (2905, 27, 1, 0, [(2913, 2930, 10)])],
         // Enter (set ENTERKEX, HP 200, ctor 0xF78A0; 15 of them on MAP007): three attack states, frame = base + tick, scanAttack type 0x0D.
         // #1 base 1034 (t <= 32) 10 dmg for 1050 < f < 1061; #2 base 1069 (t <= 28) 10 dmg for 1079 < f < 1097; #3 base 1100 (t <= 71) 4 dmg for 1107 < f < 1116 and 1119 < f < 1164.
         "Enter": [(1034, 33, 1, 0, [(1050, 1061, 10)]),
@@ -10362,8 +10508,30 @@ final class ArenaScene: SKScene {
             if atk == 3 { startEnemyFall(i, ret: 0x0d, vx: 0, counter: 6); return }
             if atk == 2 && enemyCanMoveGate(i, enemies[i].x, enemies[i].y) { startEnemyFall(i, ret: 0x36, vx: 0, counter: 0); return }
         }
-        for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg - 1000); break }
-        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < 70 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead {
+        // v4.229: Boss1 quake attacks #4 (8 dmg, t 1-10) and #5 (6 dmg,
+        // t 48-53) use scanQuakeAttack (file 0xA9710), which only hits a
+        // grounded player (airborne flag) — jumping dodges both.
+        let playerGrounded = jumpT < 0 && fallT < 0 && dropT < 0 && pz == 0
+        for w in a.win where w.dmg >= 1000 && t > w.lo && t < w.hi && playerGrounded && invuln == 0 && godTimer == 0 && !playerDead { if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }; hurtPlayer(w.dmg - 1000); break }
+        // v4.229: Boss1 throw depth +-16 / front 90 widen the pre-filter;
+        // depth is tightened back to <14 below for other kinds/scans.
+        for w in a.win where w.dmg < 1000 && f > w.lo && f < w.hi && abs(dx) < (enemies[i].kind == "Boss1" ? 90 : 70) && abs(dy) < 17 && invuln == 0 && godTimer == 0 && !playerDead {
+            if enemies[i].kind != "Boss1", abs(dy) >= 14 { continue }
+            if enemies[i].kind == "Boss1" {
+                // v4.229: Boss1 scanAttack (file 0xA8C10) box is in the
+                // facing direction with a depth and a z check; the #5 throw
+                // (8 dmg) reaches front 0-90 px at depth +-16. Front is
+                // measured from the boss centre; -20 allows body overlap.
+                // z: |player lift - boss lift| < 40 (interpretation of the
+                // exe z interval; a jump apex at pz 48 clears a grounded scan).
+                let front = enemies[i].node.facingLeft ? -dx : dx
+                let isThrow = enemies[i].bs - 10 == 4 && w.dmg == 8
+                if isThrow {
+                    guard front >= 0, front <= 90, abs(dy) <= 16, abs(pz - enemies[i].lift) < 40 else { continue }
+                } else {
+                    guard front >= -20, front < 70, abs(dy) < 14, abs(pz - enemies[i].lift) < 40 else { continue }
+                }
+            }
             if enemies[i].kind == "Boss1" { enemies[i].bHitFlag = true }
             var dmg = w.dmg
             if enemies[i].kind == "Trans1", enemies[i].contactDmg > 0 { dmg = enemies[i].contactDmg }   // v4.228: variant dmg
@@ -10482,50 +10650,134 @@ final class ArenaScene: SKScene {
             if (1140...1160).contains(1130 + t) { scan(10) }
             if t >= 40 { setState(1) }
         case 31: enemies[i].fr = 25 + t % 18; walk(1); if t > 60 { setState(1) }
-        case 10: enemies[i].fr = 1646 + t; if t > 40 { setState(1) }
+        case 10:
+            // v4.229: teleport chain 10 -> 11 -> 12/13. State 10 is
+            // invulnerable for 15 ticks (file 0x125CA6), then state 11
+            // teleports beside the player (file 0x125D03).
+            enemies[i].fr = 1646 + t
+            if t >= 15 { setState(11) }
+        case 11:
+            // Teleport to player x +-40 -> state 12, or x +-110 -> state
+            // 13 (branch/side criteria not decoded: random branch, side =
+            // the side the boss is currently on, facing the player).
+            let side: CGFloat = enemies[i].x >= px ? 1 : -1
+            if Int.random(in: 0..<2, using: &rng) == 0 {
+                enemies[i].x = px + side * 40; enemies[i].y = py; setState(12)
+                GameLog.log("BOSS4 teleport near pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y))) state=12")
+            } else {
+                enemies[i].x = px + side * 110; enemies[i].y = py; setState(13)
+                GameLog.log("BOSS4 teleport far pos=(\(Int(enemies[i].x)),\(Int(mapH - enemies[i].y))) state=13")
+            }
+            enemies[i].node.facingLeft = enemies[i].x > px
+            enemies[i].fr = 2943
+        case 12:
+            // Frame 2943+t, scan 10 dmg on frames 2953-2961, 27 ticks ->
+            // state 25 (file 0x125EF3).
+            enemies[i].fr = 2943 + t; lunge(i, frame: 2943 + t)
+            if (2953...2961).contains(2943 + t) { scan(10) }
+            if t >= 27 { setState(25) }
+        case 13:
+            // Far teleport lands into state 28 (file 0x125F8A).
+            enemies[i].fr = 2870; setState(28)
+        case 21:
+            // v4.229: state 104 fall branch (file 0x123DC2) — descend
+            // until grounded, then wait (state 1). Lift is normally 0 in
+            // the port, so 104 usually takes the land branch directly.
+            enemies[i].fr = 2823
+            enemies[i].lift = max(0, enemies[i].lift - 4)
+            if enemies[i].lift <= 0 { setState(1) }
         case 101:
             enemies[i].fr = 1272 + t; lunge(i, frame: 1272 + t)
-            if (1278...1285).contains(1272 + t) { scan(6) }
+            if (1279...1284).contains(1272 + t) { scan(6) }   // v4.229: window narrowed 1 each side
             if t >= 18 { setState(102) }
         case 102:
             enemies[i].fr = 1291 + t; lunge(i, frame: 1291 + t)
-            if (1304...1309).contains(1291 + t) { scan(6) }
+            if (1305...1308).contains(1291 + t) { scan(6) }   // v4.229
             if t >= 24 { setState(103) }
         case 103:
             enemies[i].fr = 1316 + t; lunge(i, frame: 1316 + t)
-            if (1333...1338).contains(1316 + t) { scan(12) }
+            if (1334...1337).contains(1316 + t) { scan(12) }   // v4.229
             if t >= 29 { setState(1) }
         case 25:
             enemies[i].fr = 1565 + t; lunge(i, frame: 1565 + t)
-            if (1569...1590).contains(1565 + t) { scan(9) }
+            if (1570...1589).contains(1565 + t) { scan(9) }   // v4.229
             if t >= 37 { setState(1) }
         case 28:
             enemies[i].fr = 2870 + t; lunge(i, frame: 2870 + t)
             if t >= 34 { setState(29) }
         case 29:
             enemies[i].fr = 2905 + t; lunge(i, frame: 2905 + t)
-            if (2913...2930).contains(2905 + t) { scan(10) }
+            if (2914...2929).contains(2905 + t) { scan(10) }   // v4.229
             if t >= 26 { setState(1) }
         case 104:
+            // v4.229: 14 dmg in a box x +-35 / depth +-8; counter > 23
+            // lands to wait (state 1) when grounded, else falls (state
+            // 21) (file 0x123DC2). Scan window kept at frames 2810-2823.
             enemies[i].fr = 2800 + t; lunge(i, frame: 2800 + t)
-            if (2810...2830).contains(2800 + t) { scan(10) }
-            if t >= 40 { setState(1) }
+            if (2810...2823).contains(2800 + t), abs(dx) <= 35, abs(dy) <= 8,
+               invuln == 0, godTimer == 0, !playerDead { hurtPlayer(14) }
+            if t > 23 { setState(enemies[i].lift <= 0 ? 1 : 21) }
         case 105:
+            // v4.229: 12 dmg, ~59 ticks (file 0x12326C).
             enemies[i].fr = 2739 + t; lunge(i, frame: 2739 + t)
-            if (2750...2770).contains(2739 + t) { scan(10) }
-            if t >= 40 { setState(1) }
+            if (2750...2770).contains(2739 + t) { scan(12) }
+            if t >= 59 { setState(1) }
         case 6: enemies[i].fr = 847 + t; if t > 30 { setState(1) }
         case 7: enemies[i].fr = 891 + t; if t > 30 { setState(1) }
         case 8: enemies[i].fr = 935 + t; if t > 30 { setState(1) }
         case 9: enemies[i].fr = 3068 + t; if t > 60 { setState(1) }
         case 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x4a, 0x4f:
-            enemies[i].fr = 847 + t; if t > 25 { setState(1) }
+            // v4.229: low-HP reactions 50-55/74/79 have distinct frame
+            // areas (1055/1604/1913) and frame-record knockback; the hold
+            // (mHold) freezes the counter. On exit, hit counter > 6 arms
+            // the invulnerable teleport chain (state 10), and a close-range
+            // light reaction (50/51, handler file 0x12474E) counterattacks
+            // with state 25. Base-to-state mapping is an interpretation.
+            let base = [0x32: 1055, 0x33: 1055, 0x34: 1604, 0x35: 1604,
+                        0x36: 1913, 0x37: 1913, 0x4a: 1604, 0x4f: 1913][enemies[i].bState] ?? 1055
+            enemies[i].fr = base + t
+            if enemies[i].mHold == 0 { lunge(i, frame: base + t) }   // frame-record knockback (not during the hold freeze)
+            if enemies[i].mHold > 0 { enemies[i].bTick -= 1 }   // hold freezes the counter (end-of-step += 1 cancels)
+            else if t > 25 {
+                if enemies[i].bHitCount > 6 {
+                    enemies[i].bHitCount = 0; setState(10)
+                    GameLog.log("BOSS4 hit counter >6, teleport chain")
+                } else if (enemies[i].bState == 0x32 || enemies[i].bState == 0x33), abs(dx) < 70, abs(dy) < 10 {
+                    setState(25)
+                    GameLog.log("BOSS4 close-range counterattack state 25")
+                } else { setState(1) }
+            }
         case 118:
+            // v4.229: death chain 118 -> 119 (fly home (378,319)) -> 116
+            // (event pose: end dialog + SpecialKey) -> 120 (counter > 224
+            // spawns ItemEnergy2 at (370,319)). NO gem drop. Durations /
+            // frames for 119/116/120 are interpretations (device check).
             enemies[i].fr = 1646 + min(t, 40)
             if t == 1 { startQuake(2); Sfx.playSound(17) }
             if t == 30 { spawnPang(x: enemies[i].x, y: enemies[i].y) }
-            if t == 60 { dropGems(i, force: true) }
-            if t > 90 { enemies[i].dead = true; enemies[i].dying = 0; enemies[i].node.removeFromParent() }
+            if t > 90 { setState(119) }
+        case 119:
+            enemies[i].fr = 400 + t % 98
+            enemies[i].node.facingLeft = enemies[i].x > 378
+            let hx: CGFloat = 378, hy = sceneY(319)
+            if abs(enemies[i].x - hx) > 2 { enemies[i].x += enemies[i].x < hx ? 2 : -2 } else { enemies[i].x = hx }
+            if abs(enemies[i].y - hy) > 1 { enemies[i].y += enemies[i].y < hy ? 1 : -1 } else { enemies[i].y = hy }
+            if enemies[i].x == hx, enemies[i].y == hy { setState(116); GameLog.log("BOSS4 death home (378,319), event pose") }
+        case 116:
+            enemies[i].fr = 499 + t % 41
+            if t == 0 {
+                startDialog("MAPBOSS4_END")   // ControlBoss4Event2
+                dropItem("SpecialKey", n: 1, x: 340, y: sceneY(321))   // v4.228 key drop, kept coherent with the chain
+                GameLog.log("BOSS4 SpecialKey dropped pos=(340,321) keys=\(specialKey)")
+            }
+            if t > 60 { setState(120) }
+        case 120:
+            enemies[i].fr = 1646 + 40
+            if t > 224, bossEndPhase < 2 {
+                bossEndPhase = 2
+                dropItem("ItemEnergy2", n: 1, x: 370, y: sceneY(319))
+                GameLog.log("BOSS4 ItemEnergy2 pos=(370,319) counter>224, no gem")
+            }
         default:
             setState(1)
         }
@@ -10553,20 +10805,28 @@ final class ArenaScene: SKScene {
     /// from loadBoss3Stage file 0xDE290) drawn as PSP sprites: cooler 71/74/77-79,
     /// CoolerShow death 80-95, RedAlert 45-47, laser bolts 53-70. LaserPortClient
     /// caps (sprite 25, charging 27-44) are not drawn — the background already
-    /// paints the caps. Deviations: scanBlow keeps the strongest-cooler-only push
+    /// paints the caps. Deviations: scanBlow summed push is applied as direct displacement
     /// (exe sums velocity into the player, whose friction model is not ported);
     /// laser port selection/timing is approximated from the server styles.
+    /// v4.229: scanBlow push now sums across coolers (file 0xE1FA0); the
+    /// exe sums into player velocity with friction, which the port does
+    /// not model, so the summed displacement is applied directly (no cap).
+    /// All coolers destroyed: ControlEndBoss3 (file 0xDD8C0) victory pose
+    /// + fade over ~200 ticks, then the next stage (no 240-tick timer).
     private func stepCoolers() {
         stepCoolerDeaths()   // v4.175: runs even after the last cooler is removed
         stepCreateRoach()    // v4.179: control runs to counter 280 even if coolers end
         let idxs = enemies.indices.filter { enemies[$0].kind == "Cooler" }
         if idxs.isEmpty {
             if coolerSeen {
+                // v4.229: ControlEndBoss3 (file 0xDD8C0) — victory pose
+                // locked, periodic quakes, fade over the second half of
+                // ~200 ticks, then the next stage.
                 bossClearTimer += 1
-                if bossClearTimer == 1 { GameLog.log("BOSS3 coolers destroyed stage=MAPBOSS3") }
-                // ControlEndBoss3: periodic quake/pang bursts while the stage ends.
+                if bossClearTimer == 1 { GameLog.log("BOSS3 coolers destroyed stage=MAPBOSS3"); victoryLock = !playerDead }
                 if bossClearTimer % 60 == 0 { startQuake(1); Sfx.playSound(17) }
-                if bossClearTimer > 240 { finishBoss() }
+                if bossClearTimer > 100 { setBossFade(CGFloat(bossClearTimer - 100) / 100) }
+                if bossClearTimer >= 200 { finishBoss() }
             }
             return
         }
@@ -10615,7 +10875,7 @@ final class ArenaScene: SKScene {
                     // scanBlow (file 0xE1FA0): grounded player, push by distance band.
                     if !playerDead, jumpT < 0, fallT < 0 {
                         let d = enemies[i].x - px
-                        push = max(push, d > -20 && d < 100 ? 2 : (d >= 100 && d < 200 ? 1 : (d >= 200 && d < 350 ? 0.5 : 0)))
+                        push += d > -20 && d < 100 ? 2 : (d >= 100 && d < 200 ? 1 : (d >= 200 && d < 350 ? 0.5 : 0))   // v4.229: scanBlow (file 0xE1FA0) sums across coolers, not strongest-only
                     }
                     enemies[i].bArea -= 1
                     if enemies[i].bArea <= 0 { enemies[i].bPhase = 0; enemies[i].bTargetY = 0 }
@@ -10775,68 +11035,143 @@ final class ArenaScene: SKScene {
 
     /// Ock volley (state 2, 0x1147D9): frame 802 + t % 64, a homing Miss is fired at t == 24, the state ends at t == 44 (+ a guessed 90 tick rest).
     /// Ock does not die at HP 0 the first time: it enters the phase-2 transform (heals to 480); the second time it plays the defeat sequence.
+    /// v4.229: Ock phase thresholds (file 0x13BC03) — phase 1 transforms
+    /// at HP < 40 (not <= 0), phase 2 is defeated at HP < 4. Checked after
+    /// every hit (all hit paths) and again at the top of stepOck. Returns
+    /// true for Ocking2 in all cases so killEnemy never runs for it.
     private func ockIntercept(_ i: Int) -> Bool {
         guard enemies[i].kind == "Ocking2" else { return false }
         if enemies[i].bs >= 8 { enemies[i].state.hp = max(1, enemies[i].state.hp); return true }
-        enemies[i].state.hp = 1; enemies[i].bt = 0; enemies[i].stun = 0
-        if !enemies[i].p2 { enemies[i].p2 = true; enemies[i].bs = 8; GameLog.log("BOSS Ock phase2 stage=MAPOCK") } else { enemies[i].bs = 9; GameLog.log("BOSS Ock defeated stage=MAPOCK") }
+        if !enemies[i].p2, enemies[i].state.hp < 40 {
+            enemies[i].p2 = true; enemies[i].bs = 8; enemies[i].bt = 0
+            enemies[i].stun = 0; enemies[i].react = 0; enemies[i].lift = 0
+            GameLog.log("BOSS Ock transform hp=\(enemies[i].state.hp) (<40) stage=MAPOCK")
+        } else if enemies[i].p2, enemies[i].state.hp < 4 {
+            enemies[i].bs = 9; enemies[i].bt = 0
+            enemies[i].stun = 0; enemies[i].react = 0
+            bossClearTimer = max(bossClearTimer, 1)
+            GameLog.log("BOSS Ock defeated hp=\(enemies[i].state.hp) (<4) stage=MAPOCK")
+        }
         return true
     }
 
     private func stepOckVolley(_ i: Int) {
+        // v4.229: missiles are 2 volleys of 2 at t 24 and t 44, state
+        // duration 64 ticks -> land state 8 (bs 5) (file 0x13ADD6).
         enemies[i].bt += 1
         let t = enemies[i].bt
         enemies[i].fr = 802 + t % 64
-        if t == 24 {
-            let n = SKShapeNode(circleOfRadius: 5); n.fillColor = .orange; n.strokeColor = .red
-            addChild(n)
-            missiles.append(Missile(node: n, x: enemies[i].x, y: enemies[i].y, vx: 0, vy: 0, ex: 40, ey: 40))
+        if t == 24 || t == 44 {
+            for ox in [CGFloat(-10), 10] {
+                let n = SKShapeNode(circleOfRadius: 5); n.fillColor = .orange; n.strokeColor = .red
+                addChild(n)
+                missiles.append(Missile(node: n, x: enemies[i].x + ox, y: enemies[i].y, vx: 0, vy: 0, ex: 40, ey: 40))
+            }
+            GameLog.log("BOSS Ock missile volley t=\(t) count=2")
         }
-        if t >= 44 { enemies[i].bs = 5; enemies[i].bt = 0 }   // exe: state 2 -> 8 (land)
+        if t >= 64 { enemies[i].bs = 5; enemies[i].bt = 0 }   // exe: state 2 -> 8 (land)
     }
 
-    /// Ock loop (Ocking::process 0x114120, jump table at file 0x103ff4; state = al-1). Frames/lengths are from the exe, movement speeds, lift height and
-    /// the choice weights are guesses. bs: 0 idle (exe 1/0x11), 1 volley (2), 2 fly (5), 3 taunt (0xd), 4 rest+regen (4), 5 land (8), 6 drop (6/7), 7 ground slam (3).
+    /// v4.229: Ock Popple projectile — straight vx +-8 at z +34 (drawn
+    /// 34 px up), 11 damage. Hit test interpretation: |dx| < 14, |dy| < 16
+    /// and player lift pz < 50 (grounded or low jump; the exe scanAttack
+    /// z interval is not decoded). Expires off-arena / after 90 ticks.
+    private func stepPoppleShots() {
+        for i in poppleShots.indices.reversed() {
+            var m = poppleShots[i]
+            m.t += 1; m.x += m.vx
+            m.node.position = CGPoint(x: m.x, y: m.y + 34); m.node.zPosition = 3000
+            var gone = m.t > 90 || m.x < 0 || m.x > worldW
+            if !playerDead, abs(m.x - px) < 14, abs(m.y - py) < 16, pz < 50 {
+                gone = true
+                if invuln == 0 && godTimer == 0 { hurtPlayer(11) }
+            }
+            if gone { m.node.removeFromParent(); poppleShots.remove(at: i) } else { poppleShots[i] = m }
+        }
+    }
+
+    /// Ock loop (Ocking::process file 0x13A720, jump table file 0x13A5F4).
+    /// bs: 0 wait (exe 1/0x11), 1 volley (2), 2 flight patrol (5), 3 taunt
+    /// (0xd), 4 rest+heal (4), 5 land (8), 6 drop (6/7), 7 ground attack
+    /// (3), 8 transform (0xc), 9 defeat spin (0x12), 10 fall (0x21), 11
+    /// pose (0x14), 12 fade (0x15), 13 reposition (9).
+    /// v4.229 (audit): wait is stationary 91 ticks, then 1/4 ground attack
+    /// / 3/4 flight with the post-flight state preselected at flight start
+    /// (missile 50% / taunt 37.5% / rest 12.5%, file 0x13A821); flight
+    /// patrol accel 200/256 px/tick^2 toward the x=224 turn, speed cap
+    /// +-16, y converges to map 190, z +2/tick to lift 110 (z 410), ends
+    /// when z == 410 AND y == 190 AND x in 104-344, phase-1 frame
+    /// 1457 - t%21 (file 0x13A8A8); ground attack fires a Popple
+    /// projectile (vx +-8, z +34, 11 dmg, scanAttack file 0x13C810), 54
+    /// ticks, repeats phase1 max 4 / phase2 max 6 via reposition state 9
+    /// (file 0x13AB52); rest heal has no cap. Interpretations: y-converge
+    /// rate 1 px/tick, phase-2 flight frame 1437 + t%21, reposition 30
+    /// ticks toward the player, projectile shot tick 42 (kept), taunt/rest
+    /// exit to land.
     private func stepOck(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        // Threshold safety net (hits already check via ockIntercept).
+        if enemies[i].bs < 8 { _ = ockIntercept(i) }
+        // v4.229: hit reaction 0x32-0x35 overlays the state machine; the
+        // hold (5/8 ticks) freezes the reaction counter, then the frame
+        // runs out the 20-tick reaction before the state resumes.
+        if enemies[i].react != 0, enemies[i].bs < 8 {
+            if enemies[i].mHold > 0 { enemies[i].mHold -= 1 }
+            else {
+                enemies[i].reactT += 1
+                enemies[i].fr = enemies[i].reactBase + enemies[i].reactT
+                if enemies[i].reactT >= enemies[i].reactDur { enemies[i].react = 0; enemies[i].reactT = 0 }
+            }
+            return
+        }
         enemies[i].bt += 1
         let t = enemies[i].bt
         let phase2 = enemies[i].p2                                    // exe +0x84, set by the transform state 0xc
         func go(_ s: Int) { enemies[i].bs = s; enemies[i].bt = 0 }
-        func chase(_ vx: CGFloat, _ vy: CGFloat) {
-            let nx = enemies[i].x + (abs(dx) > 2 ? (dx > 0 ? vx : -vx) : 0), ny = enemies[i].y + (abs(dy) > 2 ? (dy > 0 ? vy : -vy) : 0)
-            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
-            if walkable(enemies[i].x, ny) { enemies[i].y = ny }
-        }
         if enemies[i].bs < 8 && enemies[i].cooldown == 0 && enemies[i].lift < 30 && abs(dx) < 34 && abs(dy) < 14 && invuln == 0 && godTimer == 0 && !playerDead {
             enemies[i].cooldown = 45; hurtPlayer(18)                 // scanBodyAttack 18
         }
         switch enemies[i].bs {
-        case 0:                                                       // idle: frame 203 + t%64, 90 ticks (exe state 0x11/1)
+        case 0:                                                       // wait: stationary 91 ticks (file 0x13A821)
             enemies[i].fr = 203 + t % 64
-            chase(1.2, 0.8)
-            if t > 90 { if Int.random(in: 0..<4, using: &rng) == 0 { go(7) } else { go(2) } }
-        case 2:                                                       // fly toward the player (exe state 5, frame 0x59d + t%21)
-            enemies[i].fr = 1437 + t % 21
-            enemies[i].lift = min(80, CGFloat(t) * 2)
-            chase(3, 1.5)
-            if (t >= 40 && abs(dx) < 40) || t > 150 {
-                let r = Int.random(in: 0..<8, using: &rng)            // exe: rand&1 ? (rand&3 ? 13 : 4) : 2
-                if r < 4 { go(1) } else if r < 7 { go(3) } else { go(4) }
+            enemies[i].lift = 0
+            if t >= 91 {
+                if Int.random(in: 0..<4, using: &rng) == 0 {
+                    enemies[i].ockGround = 0; go(7)                   // 1/4 ground attack
+                } else {
+                    // 3/4 flight; preselect the post-flight state now:
+                    // missile 50% / taunt 37.5% / rest 12.5%.
+                    let r = Int.random(in: 0..<8, using: &rng)
+                    enemies[i].ockNext = r < 4 ? 1 : (r < 7 ? 3 : 4)
+                    enemies[i].ockVX = 0
+                    go(2)
+                }
             }
-        case 3:                                                       // taunt (exe state 0xd): frame 0x63c + t, 110 ticks, sound at t == 15
+        case 2:                                                       // flight patrol (exe state 5, file 0x13A8A8)
+            enemies[i].fr = phase2 ? 1437 + t % 21 : 1457 - t % 21
+            enemies[i].ockVX += (enemies[i].x < 224 ? 200 : -200) / 256
+            enemies[i].ockVX = max(-16, min(16, enemies[i].ockVX))
+            enemies[i].x += enemies[i].ockVX
+            let targetY = sceneY(190)
+            if abs(enemies[i].y - targetY) <= 1 { enemies[i].y = targetY }
+            else { enemies[i].y += enemies[i].y < targetY ? 1 : -1 }
+            enemies[i].lift = min(110, enemies[i].lift + 2)
+            if enemies[i].lift >= 110, enemies[i].y == targetY, enemies[i].x >= 104, enemies[i].x <= 344 {
+                go(enemies[i].ockNext)
+            }
+        case 3:                                                       // taunt (exe state 0xd): frame 0x63c + t, 110 ticks
             enemies[i].fr = 1596 + t
-            if t > 109 { if Int.random(in: 0..<2, using: &rng) == 0 { go(4) } else { go(1) } }
-        case 4:                                                       // rest (exe state 4): frame 0x1fc + t/2, regains 1 HP every 16 ticks (7 in phase 2)
+            if t > 109 { go(5) }
+        case 4:                                                       // rest (exe state 4): frame 0x1fc + t/2, heal 1 per 16 ticks (7 phase 2), NO cap (v4.229)
             enemies[i].fr = 508 + t / 2
-            if t % (phase2 ? 7 : 16) == 0 { enemies[i].state.hp = min(phase2 ? 480 : 300, enemies[i].state.hp + 1) }
-            if t / 2 > 98 { let r = Int.random(in: 0..<8, using: &rng); if phase2 && r != 0 { go(1) } else { go(5) } }
+            if t % (phase2 ? 7 : 16) == 0 { enemies[i].state.hp += 1 }
+            if t / 2 > 98 { go(5) }
         case 5:                                                       // land (exe state 8): frame 0x602 + t%57, 71 ticks
             enemies[i].fr = 1538 + t % 57
             if t > 70 { go(6) }
-        case 6:                                                       // drop (exe states 6/7): frame 0x5e1 + t, 18 ticks
+        case 6:                                                       // drop (exe states 6/7): frame 0x5e1 + t, 18 ticks, lift 110 -> 0
             enemies[i].fr = 1505 + min(t, 18)
-            enemies[i].lift = max(0, 80 - CGFloat(t) * 80 / 18)
-            if t > 18 { enemies[i].lift = 0; if Int.random(in: 0..<2, using: &rng) == 0 { go(7) } else { go(0) } }
+            enemies[i].lift = max(0, enemies[i].lift - 110 / 18)   // descend from current lift (transform may enter grounded)
+            if t > 18 { enemies[i].lift = 0; go(0) }
         case 8:                                                       // phase 2 transform (exe state 0xc): frame 0x6ab + t, HP +3 every 2 ticks up to 0x1e0, 371 ticks
             enemies[i].fr = 1707 + min(t, 370)
             if t % 2 == 0 { enemies[i].state.hp = min(480, enemies[i].state.hp + 3) }
@@ -10848,16 +11183,35 @@ final class ArenaScene: SKScene {
             enemies[i].fr = 1198
             enemies[i].lift = max(0, enemies[i].lift - CGFloat(t))
             if enemies[i].lift <= 0 { startQuake(1); go(11) }   // v4.192: Ocking::process (file 0x13A720) state 0x21 fall -> canStandGround -> EffectQuake(1) (call file 0x13BA1C) -> state 0x14
-        case 11:                                                      // after landing (exe 0x14): frame 0x4ae + t for 69 ticks
+        case 11:                                                      // after landing (exe 0x14): frame 0x4ae + t for 69 ticks, victory pose
             enemies[i].fr = 1198 + min(t, 68)
+            victoryLock = !playerDead
             if t > 69 { go(12) }
-        case 12:                                                      // fade out (exe 0x15): 100 ticks
+        case 12:                                                      // fade out (exe 0x15): 100 ticks, then the end dialog (step())
             enemies[i].node.alpha = max(0, CGFloat(100 - t) / 100)
-            if t > 99 { enemies[i].dead = true; enemies[i].dying = 1 }
-        default:                                                      // ground attack (exe state 3): frame 0x87f + t (phase 2: 0x81f + t), shot at t == 42 (guessed shock 14)
+            setBossFade(CGFloat(t) / 100)
+            if t > 99 { enemies[i].dead = true; enemies[i].dying = 1; victoryLock = false }
+        case 13:                                                      // reposition (exe state 9): move toward the player, then repeat the ground attack
+            enemies[i].fr = 203 + t % 64
+            if abs(dx) > 40 { enemies[i].x += dx > 0 ? 3 : -3 }
+            if abs(dy) > 2 { enemies[i].y += dy > 0 ? 1 : -1 }
+            if t >= 30 { go(7) }
+        default:                                                      // ground attack (exe state 3): frame 0x87f + t (phase 2: 0x81f + t), 54 ticks
             enemies[i].fr = (phase2 ? 2079 : 2175) + min(t, 53)
-            if t == 42 && abs(dx) < 90 && abs(dy) < 20 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(14) }
-            if t > 54 { go(0) }
+            enemies[i].lift = 0
+            if t == 42 {
+                // Popple projectile: vx +-8 toward the player, z +34, 11 dmg.
+                let dir: CGFloat = dx >= 0 ? 1 : -1
+                let n = SKShapeNode(circleOfRadius: 6); n.fillColor = .purple; n.strokeColor = .white
+                addChild(n)
+                poppleShots.append(PoppleShot(node: n, x: enemies[i].x, y: enemies[i].y, vx: dir * 8))
+                GameLog.log("BOSS Ock Popple projectile vx=\(Int(dir * 8)) dmg=11")
+            }
+            if t >= 54 {
+                enemies[i].ockGround += 1
+                if enemies[i].ockGround < (phase2 ? 6 : 4) { go(13) }
+                else { enemies[i].ockGround = 0; go(0) }
+            }
         }
     }
 
@@ -10987,6 +11341,7 @@ final class ArenaScene: SKScene {
         if levelUpT > 0 {       // A_LevelUpStart 0x4b212: player frame = 0x361 + counter (+0x12e, 0..0x99), same numbering in every level set
             player.show(0x361 + min(levelUpT - 1, 0x99)); return
         }
+        if victoryLock { player.show(c.idle); return }   // v4.229: victory pose (exe state 0x54; frame base not decoded, idle frame used)
         switch pstate {
         case .idle where landingEndT > 0: player.show((character == "FAN" ? 311 : 306) + (16 - landingEndT))   // v4.226: A_Long/ShortRunJumpEnd frames
         case .idle where airAttackMove >= 0: player.show(attackFrame(airAttackMove, min(airAttackT, 20)))   // v4.227
