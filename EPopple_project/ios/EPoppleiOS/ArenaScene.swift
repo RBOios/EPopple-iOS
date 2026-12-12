@@ -608,8 +608,17 @@ final class ArenaScene: SKScene {
     // inactive character static behind the animated active icon).
     private let hudOtherIcon = SKSpriteNode(color: .clear, size: CGSize(width: 20, height: 20))
     private var hudOtherIconSig = ""
+    // v4.246: one shared bar geometry for all three HUD bars. DOS
+    // putEnergyBar (file 0x7E1E0) and putHeatGauge (file 0x7E240) are
+    // both 108px wide at the same screen x (44), so the active HP bar,
+    // inactive gauge and heat bar must share frame width, fill width
+    // and left edge. The inactive gauge previously sat 8 units left
+    // of the other two, so its right edge ended short (user crop:
+    // blue bar visibly shorter than the red heat bar).
+    private static let hudBarFrameW: CGFloat = 116   // 108 fill + 4 padding each side
+    private static let hudBarFillW: CGFloat = 108    // DOS segment width
     private let hudOtherFrame = SKShapeNode()
-    private let hudOtherFill = SKSpriteNode(color: SKColor(red: 0.35, green: 0.45, blue: 0.65, alpha: 1), size: CGSize(width: 108, height: 3))
+    private let hudOtherFill = SKSpriteNode(color: SKColor(red: 0.35, green: 0.45, blue: 0.65, alpha: 1), size: CGSize(width: ArenaScene.hudBarFillW, height: 3))
     private let hudLives1 = SKSpriteNode(color: .clear, size: CGSize(width: 12, height: 11))
     private let hudLives2 = SKSpriteNode(color: .clear, size: CGSize(width: 12, height: 11))
     private var hudLivesShown = -1
@@ -624,14 +633,14 @@ final class ArenaScene: SKScene {
     private var hudGemSig = ""
     private var hudTick = 0
     private var hpDisplay: CGFloat = -1   // v4.230: displayed HP drains 1/tick toward pHP (processEnergyBar file 0x84F50)
-    private let hpSeg2 = SKSpriteNode(color: SKColor(red: 0.1, green: 0.85, blue: 0.9, alpha: 1), size: CGSize(width: 108, height: 2))
-    private let hpSeg3 = SKSpriteNode(color: SKColor(red: 0.3, green: 1, blue: 0.4, alpha: 1), size: CGSize(width: 108, height: 2))
+    private let hpSeg2 = SKSpriteNode(color: SKColor(red: 0.1, green: 0.85, blue: 0.9, alpha: 1), size: CGSize(width: ArenaScene.hudBarFillW, height: 2))
+    private let hpSeg3 = SKSpriteNode(color: SKColor(red: 0.3, green: 1, blue: 0.4, alpha: 1), size: CGSize(width: ArenaScene.hudBarFillW, height: 2))
     private let hpFrame = SKShapeNode()
-    private let hpBarFill = SKSpriteNode(color: SKColor(red: 0.1, green: 0.45, blue: 1, alpha: 1), size: CGSize(width: 108, height: 4))
-    private let hpShine = SKSpriteNode(color: SKColor(red: 0.65, green: 0.85, blue: 1, alpha: 0.9), size: CGSize(width: 108, height: 1))
+    private let hpBarFill = SKSpriteNode(color: SKColor(red: 0.1, green: 0.45, blue: 1, alpha: 1), size: CGSize(width: ArenaScene.hudBarFillW, height: 4))
+    private let hpShine = SKSpriteNode(color: SKColor(red: 0.65, green: 0.85, blue: 1, alpha: 0.9), size: CGSize(width: ArenaScene.hudBarFillW, height: 1))
     private let heatFrame = SKShapeNode()
-    private let heatBarFill = SKSpriteNode(color: SKColor(red: 0.95, green: 0.15, blue: 0.1, alpha: 1), size: CGSize(width: 108, height: 3))
-    private let heatShine = SKSpriteNode(color: SKColor(red: 1, green: 0.6, blue: 0.45, alpha: 0.9), size: CGSize(width: 108, height: 1))
+    private let heatBarFill = SKSpriteNode(color: SKColor(red: 0.95, green: 0.15, blue: 0.1, alpha: 1), size: CGSize(width: ArenaScene.hudBarFillW, height: 3))
+    private let heatShine = SKSpriteNode(color: SKColor(red: 1, green: 0.6, blue: 0.45, alpha: 0.9), size: CGSize(width: ArenaScene.hudBarFillW, height: 1))
     private var readyT = -1   // v4.221: Effect_READY counter, -1 = off
     /// v4.244: cancellation token for background stage warm-up; a new
     /// stage entry cancels the previous stage's deferred jobs.
@@ -1017,7 +1026,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.245 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.246 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1044,7 +1053,7 @@ final class ArenaScene: SKScene {
         // v4.222: DOS bottom-left cluster; positions set in layoutViewport.
         hudIcon.zPosition = 6000; cam.addChild(hudIcon)
         hudOtherIcon.zPosition = 5997; hudOtherIcon.alpha = 0.75; cam.addChild(hudOtherIcon)   // v4.239: behind the active icon
-        hudOtherFrame.path = CGPath(roundedRect: CGRect(x: 0, y: -4, width: 116, height: 8), cornerWidth: 4, cornerHeight: 4, transform: nil)
+        hudOtherFrame.path = CGPath(roundedRect: CGRect(x: 0, y: -4, width: ArenaScene.hudBarFrameW, height: 8), cornerWidth: 4, cornerHeight: 4, transform: nil)
         hudOtherFrame.fillColor = SKColor(white: 0.08, alpha: 0.85)
         hudOtherFrame.strokeColor = SKColor(white: 0.55, alpha: 1); hudOtherFrame.lineWidth = 1.2
         hudOtherFrame.zPosition = 5996; cam.addChild(hudOtherFrame)
@@ -1055,7 +1064,7 @@ final class ArenaScene: SKScene {
         for n in [hudLives1, hudLives2] { n.anchorPoint = CGPoint(x: 0, y: 0.5); n.zPosition = 6000; cam.addChild(n) }
         // metallic rounded frames: silver border, dark track (DOS look)
         for (f, h) in [(hpFrame, CGFloat(10)), (heatFrame, CGFloat(8))] {
-            f.path = CGPath(roundedRect: CGRect(x: 0, y: -h / 2, width: 116, height: h), cornerWidth: h / 2, cornerHeight: h / 2, transform: nil)
+            f.path = CGPath(roundedRect: CGRect(x: 0, y: -h / 2, width: ArenaScene.hudBarFrameW, height: h), cornerWidth: h / 2, cornerHeight: h / 2, transform: nil)
             f.fillColor = SKColor(white: 0.08, alpha: 0.92)
             f.strokeColor = SKColor(white: 0.82, alpha: 1); f.lineWidth = 1.6
             f.zPosition = 5999; cam.addChild(f)
@@ -1210,8 +1219,8 @@ final class ArenaScene: SKScene {
         // label under the cluster.
         hud.position = CGPoint(x: gemX, y: gemY - 62)
         hudOtherIcon.position = CGPoint(x: gemX + 2, y: gemY - 27)   // v4.239: inactive, up-left behind the active icon
-        hudOtherFrame.position = CGPoint(x: gemX + 36, y: gemY - 20) // inactive gauge behind/above the active HP bar
-        hudOtherFill.position = CGPoint(x: gemX + 40, y: gemY - 20)
+        hudOtherFrame.position = CGPoint(x: gemX + 44, y: gemY - 20) // v4.246: same left edge as HP/heat (was +36, right edge ended 8 short)
+        hudOtherFill.position = CGPoint(x: gemX + 48, y: gemY - 20)
         hudIcon.position = CGPoint(x: gemX + 10, y: gemY - 36)
         hudLives2.position = CGPoint(x: gemX + 22, y: gemY - 36)   // tens (DOS x20)
         hudLives1.position = CGPoint(x: gemX + 22, y: gemY - 36)   // ones; shifted right in update when tens shown
