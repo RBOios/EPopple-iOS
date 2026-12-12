@@ -365,7 +365,7 @@ final class ArenaScene: SKScene {
         }
     } }
 
-    private enum PState { case idle, attack(Int, Int), hurt(Int), dead, item(Int, Int), tired(Int, Int), slip(Int), thunder(Int), powering(Int), catchHold(Int, Int) }  // item(0 bomb | 1 mine | 2 rocket, tick); slip/thunder = v4.199; v4.227 powering(charge), catchHold(enemyId, tick)
+    private enum PState { case idle, attack(Int, Int), hurt(Int), shock(Int, CGFloat), dead, item(Int, Int), tired(Int, Int), slip(Int), thunder(Int), powering(Int), catchHold(Int, Int) }  // item(0 bomb | 1 mine | 2 rocket, tick); slip/thunder = v4.199; v4.227 powering(charge), catchHold(enemyId, tick)
     // (pstate itself is declared below; its didSet zeroes deadT on entering .dead)
     private struct HitboxFile: Codable {
         struct Box: Codable { let halfW: Int; let h: Int; let depth: Int? }
@@ -1038,7 +1038,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.264 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.265 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -2201,6 +2201,7 @@ final class ArenaScene: SKScene {
     // The three ctor timings (wait/spin/anim divisor) are not in the spawn data: 90 / 90 / 3 are guesses, as is the damage value.
     private struct Saw { let x: CGFloat, y: CGFloat; let node: ActorNode; var state = 0; var t = 0; var phase = 0 }
     private var saws: [Saw] = []
+    private var sparkFx: [(node: ActorNode, t: Int)] = []   // v4.265: EffectSpark (ctor file 0x58BD0, ITEM17 frames 0..10, life 22 ticks)
     private var trash: [(node: ActorNode, v: Int, k: Int)] = []   // v4.201: v/k were read back out of node.userData (dictionary + NSNumber bridging) every tick
     private var trashT = 0
     // ---- BigRock (process 0x365F0 / setAttacked 0x367F0): breakable rock drawn from the stage Back set (BACKST4 / BACKST6). ----
@@ -3499,6 +3500,65 @@ final class ArenaScene: SKScene {
                 if f >= 0xa44 { saws[i].state = 0; saws[i].t = 0 }
             }
             if dangerous && !playerDead && invuln == 0 && godTimer == 0 && abs(px - saws[i].x) < 18 && abs(py - saws[i].y) < 10 { hurtPlayer(5) }
+        }
+    }
+
+    /// v4.265: electric spark floor (circuit holes). DOS evidence: the
+    /// player process (CPU file 0x84852 / FAN file 0x87362) checks
+    /// getAttrSpark(x+8, y) then (x-8, y) every tick unless unhittable
+    /// (+0x35 == 4); on a spark cell HP -= 6, state 0x0f/0x10
+    /// (A_SparkShock), and processStage1Spark (file 0x5FAC0) spawns an
+    /// EffectSpark at the SparkX/SparkY table point for the cluster and
+    /// 16px y-band. Spark cells exist only in FLOOR0/1 (two diagonal
+    /// strips: x432..528 y768..855 and x1952..2048 y1088..1167 — the
+    /// circuit holes east of ItemGod) and FLOOR2 (x904..1000
+    /// y1256..1335). No fire emitter, Diod or Control hazard sits at the
+    /// MAP000 circuit area (spawns there: conveyors, Backobj canisters,
+    /// ItemGod, Trash1). Damage routes through the v4.242 2/3 hazard
+    /// scaling (6 -> 4). Deviations: the exe subtracts 208 from the
+    /// first cluster's SparkY (effect 208px above the holes) and always
+    /// uses the stage-1 table (MAP002's effect lands off-area); the port
+    /// draws the spark on the holes / at the player on MAP002. Sound
+    /// ELECSM (46) is the port's electric-contact sound (interpretation;
+    /// the shock handler's own sound call was not isolated).
+    private func stepSparkFloor() {
+        for i in sparkFx.indices { sparkFx[i].t += 1; sparkFx[i].node.show(min(sparkFx[i].t / 2, 10)) }   // EffectSPARK table: frame = counter/2, dies after counter 21
+        sparkFx.removeAll { if $0.t > 21 { $0.node.removeFromParent(); return true }; return false }
+        guard inStage, let f = floorMap, !playerDead, invuln == 0, godTimer == 0,
+              jumpT < 0, fallT < 0, dropT < 0, tagT < 0, !locked, !dialogActive else { return }
+        if case .shock = pstate { return }
+        if case .thunder = pstate { return }
+        if case .slip = pstate { return }
+        let my = Int(mapH - py)
+        let hitRight = f.spark(Int(px) + 8, my)
+        let hitLeft = !hitRight && f.spark(Int(px) - 8, my)
+        guard hitRight || hitLeft else { return }
+        // EffectSpark position: SparkX/SparkY tables (DS 0x3260/0x3288).
+        let sparkX: [CGFloat] = [453, 459, 485, 491, 517, 1974, 1980, 2006, 2012, 2038]
+        let sparkY: [CGFloat] = [782, 798, 814, 830, 846, 1102, 1118, 1134, 1150, 1166]
+        var ex = px, ey = py
+        if stage == "MAP000" || stage == "MAP001" {
+            let cluster = px < 550 ? 0 : 1
+            let bands: [CGFloat] = cluster == 0 ? [788, 804, 820, 836] : [1107, 1123, 1139, 1155]
+            var idx = 4
+            for (i, b) in bands.enumerated() where CGFloat(my) < b { idx = i; break }
+            ex = sparkX[cluster * 5 + idx]; ey = sceneY(sparkY[cluster * 5 + idx])
+        }
+        let n = ActorNode(set: "ITEM17"); n.show(0)
+        n.position = CGPoint(x: ex, y: ey); n.zPosition = 2000 - ey
+        addChild(n); sparkFx.append((n, 0))
+        let scaled = scaledIncomingDamage(6)
+        pHP -= scaled; invuln = max(invuln, 35)
+        landingEndT = 0; airAttackMove = -1; catchEnemyId = -1; queuedNext = false
+        player.flash()
+        Sfx.playSound(46)   // ELECSM
+        if pHP <= 0 {
+            pHP = 0; pz = 0; pstate = .dead
+            Sfx.play(character == "FAN" ? "DIE2P" : "DIE1P"); onStatus?("dead")
+            GameLog.log("DEAD cause=spark dmg=\(scaled) raw=6 lives=\(lives) pos=(\(Int(px)),\(my)) stage=\(stage)")
+        } else {
+            pstate = .shock(0, hitRight ? -1 : 1)
+            GameLog.log("SPARK dmg=\(scaled) raw=6 hp=\(pHP) pos=(\(Int(px)),\(my)) stage=\(stage)", key: "spark")
         }
     }
 
@@ -7307,6 +7367,7 @@ final class ArenaScene: SKScene {
         for f in footprints { f.node.removeFromParent() }; footprints = []   // v4.197: Snow_StepPrints are stage-scoped effects
         for e in enemies { e.node.removeFromParent() }
         for p in pangs { p.node.removeFromParent() }; pangs = []   // v4.154: cancel spawn warnings
+        for s in sparkFx { s.node.removeFromParent() }; sparkFx = []   // v4.265: stage-scoped spark effects
         for m in missiles { m.node.removeFromParent() }; missiles = []; for m in poppleShots { m.node.removeFromParent() }; poppleShots = []   // v4.229
         clearGems(); levelUpT = 0; lvLabel?.removeFromParent(); lvLabel = nil; lvGem?.removeFromParent(); lvGem = nil
         doorT = 0; warpT = 0; spclT = stage == "MAPSPCL" ? 1 : 0; spclOverlay?.removeFromParent(); spclOverlay = nil; spclEvent?.removeFromParent(); spclEvent = nil; spclEventMissing = false; closeWarpScreen()   // v4.139: a reset (e.g. stage picked while the screen is up) cancels the warp screen
@@ -9428,7 +9489,7 @@ final class ArenaScene: SKScene {
                 else { GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") }
             }
         }
-        if levelUpT > 0 { if halfRate { stepLevelUp() } } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else if tagT >= 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey() }   // v4.183: conveyor displacement after the player's own move; v4.243: tag locks player movement (beam holds position, incl. mid-air) while the world runs
+        if levelUpT > 0 { if halfRate { stepLevelUp() } } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else if tagT >= 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey(); stepSparkFloor() }   // v4.183: conveyor displacement after the player's own move; v4.243: tag locks player movement (beam holds position, incl. mid-air) while the world runs
         if !(dropT >= 0 && dropHalf) { stepEnemies() }   // v4.147: the boss holds its spawn pose until the entry drop lands (exe: Ocking sits in idle state 0x11 through the dialog; without this it could move/attack during the ~26-tick fall and the v4.140 dialog tail would point at the wrong place)
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepPoppleShots(); stepRockets()
@@ -9741,6 +9802,20 @@ final class ArenaScene: SKScene {
             deadT += 1
             if deadT >= 105 { GameLog.log("DEAD auto-advance deadT=\(deadT) lives=\(lives)"); advanceDeath() }
             return
+        case .shock(let t, let dir):
+            // v4.265: A_SparkShock (states 0x0f/0x10) — Act table 35 frames
+            // (CPU 695..729 / FAN 694..728), Mov knockback from tick 17,
+            // MovZ hop. Knockback runs away from the spark side.
+            let mov: [CGFloat] = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-5,-4,-4,-4,-2,-3,-6,-4,-3,-10,-4,-3,-8,-7,-7,-4,-1,-1]
+            let movZ: [CGFloat] = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,9,7,4,5,4,1,2,1,-2,-2,-4,-5,-3,-7,-3,-2,-2,-1]
+            if t < mov.count, mov[t] != 0 {
+                let nx = px + dir * -mov[t]
+                if !inStage || playerGroundGate(nx, py, axisX: true, allowPitEntry: true) { px = nx }
+            }
+            pz = max(0, pz + (t < movZ.count ? movZ[t] : 0))
+            if t + 1 >= 35 { pz = 0; pstate = .idle; enterStand() } else { pstate = .shock(t + 1, dir) }
+            if fallT >= 0 { stepPitFall() }
+            else if jumpT < 0, !locked, !dialogActive, playerOverPit() { pz = 0; pstate = .idle; startPitFall() }
         case .hurt(let t):
             // v4.227 frame-record knockback slide always (hurtVX set in
             // hurtPlayer); duration by tier (light 10, medium 20,
@@ -13130,7 +13205,7 @@ final class ArenaScene: SKScene {
         if heights, inStage, let f = floorMap { if jumpT >= 0 || fallT >= 0 { jumpT = -1; fallT = -1; let h = f.z(Int(px), Int(mapH - py)); if f.isReal(h) { zAbs = CGFloat(h) } else { px = lastGood.x; py = lastGood.y; zAbs = lastGoodZ }; pz = 0 } }
         else if jumpT >= 0 { jumpT = -1; pz = 0; if inStage, !playerLandingOK(), !playerOverPit() { px = lastGood.x; py = lastGood.y } }   // v4.236: hit over a pit falls (idle check starts it), no teleport rescue
         if godTimer > 0 { return }
-        landingEndT = 0; enterStand(); lastReleaseDirX = 0
+        landingEndT = 0; pz = 0; enterStand(); lastReleaseDirX = 0   // v4.265: pz reset clears a shock hop interrupted by a hit
         airAttackMove = -1; catchEnemyId = -1; queuedNext = false
         hurtTier = airborne ? 1 : (dmg < 4 ? 0 : (dmg < 8 ? 1 : 2))
         hurtDur = [10, 20, 74][hurtTier]
@@ -13240,6 +13315,7 @@ final class ArenaScene: SKScene {
                 player.show(character == "FAN" ? (idleTick / 3) % 29 : idleTick % 61)
             }
         case .attack(let m, let t): player.show(attackFrame(m, t))
+        case .shock(let t, _): player.show((character == "FAN" ? 694 : 695) + min(t, 34))   // v4.265: ActFAN/CPUSPARKSHOCK
         case .hurt(let t):
             // v4.227 tiers: light/medium hurt frames; knockdown pose then
             // StandUp (idle cycle) for the last 44 ticks.

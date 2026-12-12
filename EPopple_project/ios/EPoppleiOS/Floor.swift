@@ -71,6 +71,21 @@ final class FloorMap {
         return Int(d[((y >> 3) * w + (x >> 3)) * 7 + 6])
     }
 
+    /// v4.265: exe getAttrSpark (file 0x3D760) — electric floor cells.
+    /// Flat cell: attr (+6) bit 1 (value 2). Diagonal cell: the sub-entry
+    /// selected by the B1/B2 mask tests bit 0 (value 1) when mask == 1 and
+    /// bit 1 when mask == 0, exactly as the exe does.
+    func spark(_ x: Int, _ y: Int) -> Bool {
+        guard x >= 0, x < wPx, y >= 0, y < hPx else { return false }
+        let o = ((y >> 3) * w + (x >> 3)) * 7
+        let v = Int(d[o]) | Int(d[o + 1]) << 8
+        let a = Int(d[o + 6])
+        if v & 0x8000 != 0 { return a & 2 != 0 }
+        let k = (y & 7) * 8 + (x & 7)
+        let i = (v >> 8) & 0x40 != 0 ? Int(Self.b1[k]) : Int(Self.b2[k])
+        return i == 1 ? a & 1 != 0 : a & 2 != 0
+    }
+
     /// Conveyor attribute byte (exe getAttrConvey, file 0x3D5B0): cell offset +4, or
     /// +5 for the second sub-entry of a diagonal cell (mask index 1). Value =
     /// speed<<4 | direction bits (1 = +x, 2 = -x, 4 = +y, 8 = -y); the exe writes it
