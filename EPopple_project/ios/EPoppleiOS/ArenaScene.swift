@@ -828,6 +828,8 @@ final class ArenaScene: SKScene {
     // (true = done). They decide the MAP002/MAP003 gate destinations in stepGates.
     private var boss1Done = false, boss2Done = false, boss3Done = false
     private var map004KeyDone = false   // v4.225: MAP004 BigRock SpecialKey already taken (persisted; no respawn/re-grant)
+    private var map004SmallRockStage = 0   // v4.263: 0 intact / 1 cracked / 2 broken (DOS flag 1/2/0)
+    private var map003IronPostDone = false   // v4.263: ExpIronPost exploded (flag cleared)
     private var spawnTimer = 30
     private var acc = 0.0, last = 0.0
     // v4.233: presentation sequences (game-over letters, level-up
@@ -1036,7 +1038,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.262 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.263 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1515,7 +1517,7 @@ final class ArenaScene: SKScene {
         guard let f = floorMap else { return true }
         let cz = f.z(Int(nx), Int(mapH - ny))
         if !f.isReal(cz) && cz != 1 { return false }   // wall/empty marker blocks
-        // v4.262: tall terrain objects (transformer box, canister —
+        // v4.263: tall terrain objects (transformer box, canister —
         // user screenshots: player overlapping/climbing onto them).
         // DOS canGoLTRT/UPDN (0x3DC90/0x3DB90) refuse any of the three
         // support samples (x-8, x, x+8) above z+6, so the object
@@ -1670,7 +1672,7 @@ final class ArenaScene: SKScene {
         } else {
             // A_Lift -> A_DecideDead: back to the stage-entry spawn, entry
             // drop-in, HP/lives kept (advanceDeath without the life loss).
-            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; pz = 0; resetPoseForRevive()   // v4.262
+            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; pz = 0; resetPoseForRevive()   // v4.263
             dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0
             if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             GameLog.log("FALL respawn hp=\(pHP) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage)")
@@ -2207,10 +2209,30 @@ final class ArenaScene: SKScene {
     // Not ported: dropped items (types 0x33/0x21/0x20/0xe are not implemented), the "crush" of objects of type 0x21, floor update (changeHeight).
     private struct Rock { let x: CGFloat, y: CGFloat; let node: ActorNode; let base: Int; let variantA: Bool; var hp: Int; var stage = 0; var shake = 0; var brk = -1; var drop: (cls: String, n: Int)? = nil }
     private var rocks: [Rock] = []
+    // v4.263: the two breakable terrain objects that were missing entirely.
+    // Small Rock MAP004 (592,1192) frame BACKST4 14, item type 0x0d
+    // (ItemEnergy3) x1 hidden inside; ExpIronPost MAP003 (312,952) frame
+    // BACKST3 41, HP 100, explodes with no item. See ARENA v4.263.
+    private struct SmallRock { let node: ActorNode; var hp: Int; var cracked: Bool; var shake = 0; var brk = -1; var dropped = false }
+    private var smallRock: SmallRock? = nil
+    private struct IronPost { let node: ActorNode; var hp = 100; var shake = 0; var brk = -1 }
+    private var ironPost: IronPost? = nil
     private func rebuildRocks() {
         for r in rocks { r.node.removeFromParent() }
         rocks = []
+        smallRock?.node.removeFromParent(); smallRock = nil
+        ironPost?.node.removeFromParent(); ironPost = nil
         guard inStage else { return }
+        if stage == "MAP004", map004SmallRockStage < 2 {
+            let n = ActorNode(set: "BACKST4"); n.show(map004SmallRockStage == 1 ? 16 : 14)
+            let y = sceneY(1192); n.position = CGPoint(x: 592, y: y); n.zPosition = 2000 - y; addChild(n)
+            smallRock = SmallRock(node: n, hp: 60, cracked: map004SmallRockStage == 1)
+        }
+        if stage == "MAP003", !map003IronPostDone {
+            let n = ActorNode(set: "BACKST3"); n.show(41)
+            let y = sceneY(952); n.position = CGPoint(x: 312, y: y); n.zPosition = 2000 - y; addChild(n)
+            ironPost = IronPost(node: n)
+        }
         let c: (set: String, base: Int, a: Bool)
         if stage == "MAP004" { c = (set: "BACKST4", base: 63, a: true) }
         else if stage == "MAP006" { c = (set: "BACKST6", base: 4, a: false) }
@@ -2238,9 +2260,12 @@ final class ArenaScene: SKScene {
     }
     private func rockBlocks(_ x: CGFloat, _ y: CGFloat) -> Bool {
         for r in rocks where r.brk < 0 && abs(x - r.x) < 26 && abs(y - r.y) < 8 { return true }
+        if let sr = smallRock, sr.brk < 0, abs(x - 592) < 26, abs(y - sceneY(1192)) < 8 { return true }
+        if let ip = ironPost, ip.brk < 0, abs(x - 312) < 14, abs(y - sceneY(952)) < 6 { return true }
         return false
     }
     private func hitRocks(hx: CGFloat, hy: CGFloat, dmg: Int, scanKey: Int = 0) {
+        hitBreakables263(hx: hx, hy: hy, dmg: dmg, scanKey: scanKey)   // v4.263
         for i in rocks.indices where rocks[i].brk < 0 && !hitThisAttack.contains((1_000_000 + i) * 10 + scanKey) {
             guard abs(rocks[i].x - hx) <= 42, abs(rocks[i].y - py) <= 18, hy >= rocks[i].y - 24, hy <= rocks[i].y + 60 else { continue }
             hitThisAttack.insert((1_000_000 + i) * 10 + scanKey)
@@ -2263,6 +2288,40 @@ final class ArenaScene: SKScene {
                 default: breakRock(i)
                 }
             }
+        }
+    }
+    /// v4.263: small Rock / ExpIronPost hits, called from hitRocks so every
+    /// attack scan (melee, jump, rocket fist via applyPlayerHits) reaches them.
+    private func hitBreakables263(hx: CGFloat, hy: CGFloat, dmg: Int, scanKey: Int) {
+        if var sr = smallRock, sr.brk < 0, !hitThisAttack.contains(2_000_000 * 10 + scanKey),
+           abs(592 - hx) <= 40, abs(sceneY(1192) - py) <= 18, hy >= sceneY(1192) - 24, hy <= sceneY(1192) + 60 {
+            hitThisAttack.insert(2_000_000 * 10 + scanKey)
+            Sfx.playSound(6)   // Rock setAttacked (file 0x5C8E0): playSound(6) every hit
+            sr.hp -= dmg; sr.shake = 1; sr.node.flash()
+            if sr.hp <= 0 {
+                if !sr.cracked {
+                    sr.cracked = true; sr.hp = 40; map004SmallRockStage = 1; autoSave()
+                    GameLog.log("ROCK small cracked stage=MAP004")
+                } else {
+                    sr.brk = 0; map004SmallRockStage = 2; autoSave()
+                    GameLog.log("ROCK small broken stage=MAP004 item=ItemEnergy3")
+                }
+            }
+            smallRock = sr
+        }
+        if var ip = ironPost, ip.brk < 0, !hitThisAttack.contains(2_000_001 * 10 + scanKey),
+           abs(312 - hx) <= 34, abs(sceneY(952) - py) <= 18, hy >= sceneY(952) - 24, hy <= sceneY(952) + 60 {
+            hitThisAttack.insert(2_000_001 * 10 + scanKey)
+            ip.hp -= dmg; ip.shake = 1; ip.node.flash()
+            if ip.hp < 0 {
+                ip.brk = 0; map003IronPostDone = true; autoSave()
+                Sfx.playSound(0x11)   // ExpIronPost process state 2 (file 0x5DBA0)
+                for (pxx, pyy) in [(304, 979), (317, 965)] { let pn = ActorNode(set: "ITEM17"); pn.show(604); pn.position = CGPoint(x: CGFloat(pxx), y: sceneY(CGFloat(pyy))); pn.zPosition = 2000 - sceneY(CGFloat(pyy)); addChild(pn); pangs.append((pn, 0)) }
+                GameLog.log("IRONPOST exploded stage=MAP003")
+            } else {
+                Sfx.playSound(4)   // surviving hit: HITS (setAttacked file 0x5DDE0)
+            }
+            ironPost = ip
         }
     }
     // ---- Snow_Punch + ControlEvent6_SnowBomb1/2 (MAP006, v4.161) ----
@@ -3279,6 +3338,35 @@ final class ArenaScene: SKScene {
             if rocks[i].shake > 0 { dx = shakeX[min(6, rocks[i].shake - 1)] * 2; rocks[i].shake += 1; if rocks[i].shake > 7 { rocks[i].shake = 0 } }
             rocks[i].node.show(rocks[i].base + 2 * rocks[i].stage)
             rocks[i].node.position = CGPoint(x: rocks[i].x + dx, y: rocks[i].y)
+        }
+        // v4.263 small Rock: break frames 18+brk/4 (DOS 18+counter/2 at
+        // 30 Hz), ROCKBREK at DOS counter 10, ItemEnergy3 at counter 40,
+        // gone after counter 84 — all doubled for the 60-tick port.
+        if var sr = smallRock {
+            if sr.brk >= 0 {
+                sr.brk += 1
+                if sr.brk == 20 { Sfx.playSound(64) }
+                if sr.brk >= 80, !sr.dropped { sr.dropped = true; dropItem("ItemEnergy3", n: 1, x: 592, y: sceneY(1192) - 6) }
+                if sr.brk > 168 { sr.node.removeFromParent(); smallRock = nil } else { sr.node.show(18 + sr.brk / 4); smallRock = sr }
+            } else {
+                var dx: CGFloat = 0
+                if sr.shake > 0 { dx = shakeX[min(6, sr.shake - 1)] * 2; sr.shake += 1; if sr.shake > 7 { sr.shake = 0 } }
+                sr.node.show(sr.cracked ? 16 : 14)
+                sr.node.position = CGPoint(x: 592 + dx, y: sceneY(1192))
+                smallRock = sr
+            }
+        }
+        if var ip = ironPost {
+            if ip.brk >= 0 {
+                ip.brk += 1
+                if ip.brk > 30 { ip.node.removeFromParent(); ironPost = nil } else { ironPost = ip }
+            } else {
+                var dx: CGFloat = 0
+                if ip.shake > 0 { dx = shakeX[min(6, ip.shake - 1)] * 2; ip.shake += 1; if ip.shake > 7 { ip.shake = 0 } }
+                ip.node.show(41)
+                ip.node.position = CGPoint(x: 312 + dx, y: sceneY(952))
+                ironPost = ip
+            }
         }
     }
 
@@ -4822,7 +4910,7 @@ final class ArenaScene: SKScene {
             extraCondensers[i].hp -= dmg
             for n in c.nodes { n.flash() }
             GameLog.log("EXPCOND hit id=\\(c.id) dmg=\\(dmg) hp=\\(extraCondensers[i].hp) stage=\\(stage)")
-            // v4.262: surviving hit plays HITS (4) — ExpCondenser
+            // v4.263: surviving hit plays HITS (4) — ExpCondenser
             // setAttacked file 0x5D580: HP > 0 -> playSound(4);
             // killing hit goes to explosion state (sound 0x11 below).
             guard extraCondensers[i].hp <= 0 else { Sfx.playSound(4); continue }
@@ -5190,7 +5278,7 @@ final class ArenaScene: SKScene {
         platCondenserHP -= dmg
         for p in platStatic { p.node.flash() }
         GameLog.log("PLAT condenser hit dmg=\(dmg) hp=\(platCondenserHP) stage=MAP002")
-        guard platCondenserHP <= 0 else { Sfx.playSound(4); return }   // v4.262: HITS (setAttacked file 0x5D580)
+        guard platCondenserHP <= 0 else { Sfx.playSound(4); return }   // v4.263: HITS (setAttacked file 0x5D580)
         // Explosion (ExpCondenser process state 2, file 0x5D214): sound
         // 0x11, pang pair frame 604, remnants, createItem Bomb x5,
         // DS:0x7b03 cleared; Event4 then sinks the platform.
@@ -6406,7 +6494,7 @@ final class ArenaScene: SKScene {
         condenserHP -= dmg
         for n in condenserNodes { n.flash() }
         GameLog.log("EV4 condenser hit dmg=\(dmg) hp=\(condenserHP) stage=MAP000")
-        guard condenserHP <= 0 else { Sfx.playSound(4); return }   // v4.262: HITS (setAttacked file 0x5D580)
+        guard condenserHP <= 0 else { Sfx.playSound(4); return }   // v4.263: HITS (setAttacked file 0x5D580)
         // Explosion (process state 2, file 0x5D214): sound 0x11, pang pair
         // frame 604, remnants + ItemSpeedGlove1 x2, DS:0x7ad8 cleared.
         Sfx.playSound(0x11)
@@ -7360,7 +7448,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, hp: pHP, otherHP: otherHP, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, pickedItems: pickedItems.sorted())   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, hp: pHP, otherHP: otherHP, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, pickedItems: pickedItems.sorted(), map004SmallRockStage: map004SmallRockStage, map003IronPostDone: map003IronPostDone)   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -7395,7 +7483,7 @@ final class ArenaScene: SKScene {
         map006PunchDone = s.map006PunchDone; map006BonusDone = s.map006BonusDone; map006Rock280Done = s.map006Rock280Done; map006Rock264Done = s.map006Rock264Done   // v4.197: before buildStage — Stage6Control1/5 arming + gate-rock spawns read them
         extraCondensersDone = Set(s.extraCondensersDone)   // v4.198: before buildStage/reset — remnant drawing reads it
         map004Statue10Done = s.map004Statue10Done   // v4.200: before buildStage — Stander1 tag + statue gating read it
-        boss1Done = s.boss1Done; boss2Done = s.boss2Done; boss3Done = s.boss3Done; map004KeyDone = s.map004KeyDone   // v4.225: before buildStage — rebuildRocks reads map004KeyDone; stepGates reads the boss flags
+        boss1Done = s.boss1Done; boss2Done = s.boss2Done; boss3Done = s.boss3Done; map004KeyDone = s.map004KeyDone; map004SmallRockStage = s.map004SmallRockStage; map003IronPostDone = s.map003IronPostDone   // v4.225: before buildStage — rebuildRocks reads map004KeyDone; stepGates reads the boss flags
         if pickedKeyDisks.contains(63) { map003EventStage = max(map003EventStage, 4) } else if pickedKeyDisks.contains(62), map003EventStage < 2 { map003EventStage = 2 }   // pre-v4.188 saves
         if character != s.character { character = s.character }   // didSet: rebuildPlayer + reset
         if level != s.level { level = s.level }                   // didSet: rebuildPlayer
@@ -7440,7 +7528,7 @@ final class ArenaScene: SKScene {
         map006PunchDone = false; map006BonusDone = false; map006Rock280Done = false; map006Rock264Done = false   // v4.197
         extraCondensersDone = []   // v4.198
         map004Statue10Done = false   // v4.200
-        boss1Done = false; boss2Done = false; boss3Done = false; map004KeyDone = false   // v4.225
+        boss1Done = false; boss2Done = false; boss3Done = false; map004KeyDone = false; map004SmallRockStage = 0; map003IronPostDone = false   // v4.225
         specialKey = 0; cards = 0   // v4.225: a new game starts with no keys/cards (reset() non-carry also zeroes them)
         otherLevel = "1"; otherGems = 0; selectedItem = 0   // v4.206
         otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; otherHeat = 0; otherHeatPending = 0   // v4.239
@@ -7524,7 +7612,7 @@ final class ArenaScene: SKScene {
 
     /// v4.225: leave .dead — revive while lives remain, else game over.
     /// Called by ATTACK (skip) and by stepPlayer after the death wait.
-    /// v4.262: revive/respawn pose reset (user screenshot: after death
+    /// v4.263: revive/respawn pose reset (user screenshot: after death
     /// and revival the character stayed in a lying/tilted pose). Death
     /// can interrupt an air attack, landing-End, hurt slide or run;
     /// advanceDeath only reset pstate to .idle, so refreshPlayer kept
@@ -7552,13 +7640,13 @@ final class ArenaScene: SKScene {
                 if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             }
             fallT = -1; pitDeadT = -1; pz = 0; invuln = 0; heatPending = -108
-            pstate = .idle; resetPoseForRevive()   // v4.262
+            pstate = .idle; resetPoseForRevive()   // v4.263
             GameLog.log("TAG forced (death) lives=\(lives) partner hp=\(otherHP)/\(otherMaxHP) stage=\(stage)")
             performSwap(forced: true)
             return
         }
         if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
-            lives -= 1; pHP = maxHP; otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; heatPending = -108; invuln = 60; pstate = .idle; resetPoseForRevive()   // v4.239: life loss restores both characters (mod stage reset); v4.262 pose reset
+            lives -= 1; pHP = maxHP; otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; heatPending = -108; invuln = 60; pstate = .idle; resetPoseForRevive()   // v4.239: life loss restores both characters (mod stage reset); v4.263 pose reset
             // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
             px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pitDeadT = -1; pz = 0
             dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
@@ -10248,7 +10336,7 @@ final class ArenaScene: SKScene {
         let hy = py + pz + hp.y
         let dmg = scanDamage(m, scan)
         if m < 11 {   // catch throws only hit the caught enemy (below)
-            if !rocks.isEmpty { hitRocks(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx) }
+            if !rocks.isEmpty || smallRock != nil || ironPost != nil { hitRocks(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx) }   // v4.263
             hitCondenser(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx)
             hitPlatCondenser(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx)
             hitExtraCondensers(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx)
