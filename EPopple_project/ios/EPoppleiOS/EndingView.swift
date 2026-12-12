@@ -22,6 +22,7 @@ struct EndingView: View {
     @State private var stillIndex = -1
     @State private var stillOpacity = 0.0
     @State private var finished = false
+    @State private var flashOpacity = 1.0   // v4.283: purple flash before the FLI (video 85:30)
     @State private var gamepadHandlerID: UUID?   // v4.217: A/B/Menu skips, like tap
 
     private var movieURL: URL? { FliMovie.url("ending.mp4") }
@@ -29,16 +30,25 @@ struct EndingView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if stillIndex < 0, movieURL != nil {
-                FliMovieView(player: movie.player)
-                    .ignoresSafeArea()
-            } else if stillIndex < 0, fliIndex < TitleArt.endingFrames.count {
-                TitleArt.view("ending_fli/da6_\(TitleArt.endingFrames[fliIndex]).png")
-                    .aspectRatio(320.0 / 200.0, contentMode: .fit)
-                    .id(fliIndex)
-                    .transition(.opacity)
-                    .animation(.easeInOut(duration: 0.25), value: fliIndex)
+            // v4.283 (E): FLI is a small centred inset in the original (320x200
+            // inside 640x480), not fullscreen — ~62% of the smaller fit dimension.
+            GeometryReader { geo in
+                let w = min(geo.size.width, geo.size.height * 1.6) * 0.62
+                ZStack {
+                    if stillIndex < 0, movieURL != nil {
+                        FliMovieView(player: movie.player)
+                            .frame(width: w, height: w / 1.6)
+                    } else if stillIndex < 0, fliIndex < TitleArt.endingFrames.count {
+                        TitleArt.view("ending_fli/da6_\(TitleArt.endingFrames[fliIndex]).png")
+                            .frame(width: w, height: w / 1.6)
+                            .id(fliIndex)
+                            .transition(.opacity)
+                            .animation(.easeInOut(duration: 0.25), value: fliIndex)
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
             }
+            Color.purple.opacity(flashOpacity).ignoresSafeArea().allowsHitTesting(false)   // v4.283
             if stillIndex >= 0 {
                 TitleArt.view("ending_stills/still_\(TitleArt.endingStills[stillIndex]).png")
                     .aspectRatio(640.0 / 480.0, contentMode: .fit)
@@ -54,6 +64,7 @@ struct EndingView: View {
         .contentShape(Rectangle())
         .onTapGesture { finish(skipped: true) }
         .onAppear {
+            withAnimation(.easeOut(duration: 0.4)) { flashOpacity = 0 }   // v4.283 purple flash
             Bgm.stop()   // v4.230: no music over the FLI section
             if gamepadHandlerID == nil {
                 gamepadHandlerID = GamepadManager.shared.setHandlers(GamepadHandlers(
@@ -106,11 +117,13 @@ struct EndingView: View {
         for i in TitleArt.endingStills.indices {
             if finished { return }
             stillIndex = i
-            withAnimation(.easeInOut(duration: 0.8)) { stillOpacity = 1 }
-            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            // v4.283 (E): DOS fade 100 + show 320 + fade 100 ticks at ~70 Hz
+            // = 1.43 + 4.57 + 1.43 s per still (video 7-7.5 s), was 3.6 s.
+            withAnimation(.easeInOut(duration: 1.43)) { stillOpacity = 1 }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
             if finished { return }
-            withAnimation(.easeInOut(duration: 0.8)) { stillOpacity = 0 }
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            withAnimation(.easeInOut(duration: 1.43)) { stillOpacity = 0 }
+            try? await Task.sleep(nanoseconds: 1_430_000_000)
         }
         if !finished { finish(skipped: false) }
     }

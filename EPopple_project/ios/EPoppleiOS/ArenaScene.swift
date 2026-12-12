@@ -442,6 +442,7 @@ final class ArenaScene: SKScene {
         var bTargetX: CGFloat = 246, bTargetY: CGFloat = 357   // v4.171: MotorBoss target (+0x98/+0x9c, map coords)
         var bZ: CGFloat = 0    // v4.171: MotorBoss absolute z (+0x2d); lift is derived against the floor
         var ockVX: CGFloat = 0 // v4.229: Ock flight-patrol x velocity (accel 200/256 px/tick^2, cap +-16, turn at x=224; file 0x13A8A8)
+        var paraT = 0          // v4.283: Diod parachute descent ticks left (ControlKey2Stage1 prebuilt wave)
         var ockNext = 1        // v4.229: Ock preselected post-flight state (bs 1 volley / 3 taunt / 4 rest), chosen when flight starts (file 0x13A821)
         var ockGround = 0      // v4.229: Ock ground-attack repeats in the current chain (max 4 phase 1 / 6 phase 2 via reposition state 9, file 0x13AB52)
     }
@@ -1050,6 +1051,17 @@ final class ArenaScene: SKScene {
     private var eventItems: [(cls: String, x: CGFloat, y: CGFloat, n: Int, key: String)] = []   // v4.228: ev:true items, dropped on proximity (see rebuildItems)
     private var armedMines: [(x: CGFloat, y: CGFloat, node: ActorNode)] = []   // v4.228: MAP007 placed mines (n=0) are armed hazards, not pickups
     private var diodCtrlT = -1, diodCtrlCount = 0   // v4.228: MAP001 ControlKey2Stage1 Diod spawner counter/count
+    // v4.283 state (tags: 25 MAP003 Bolt pair, 30 jail Tracer pair, 31 MAP000 Disc,
+    // 32-34 MAP000 Stander trio, 35 MAP000 Trans wave, 36 MAP000 final wave, 37 MAPBOSS3 Roaches)
+    private var wave3State = 0, wave4State = 0
+    private var jailTracerSeen = false
+    private var jailGemDone = false   // persisted: exe DS:0x7aca (Stage1SAVE+6) cleared by Control2Stage1
+    private var effectFx: [(node: ActorNode, t: Int, x: CGFloat, y: CGFloat)] = []
+    private var goState = 0, goT = 0
+    private var goNodes: [ActorNode] = []
+    private var goX: CGFloat = 0, goVX: CGFloat = 0
+    private var diodBoardNodes: [ActorNode] = []
+    private var diodWaveDone = false
     private var inStage: Bool { floorMap != nil }
     private var worldW: CGFloat { inStage ? mapW : size.width }
 
@@ -1057,7 +1069,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.282 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.283 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -2371,7 +2383,7 @@ final class ArenaScene: SKScene {
                 if s.ev == true { return false }
                 return !(s.cls == "Diod" && !arenaDone)
             }
-            .map { (cls: $0.cls == "ControlSummonBoltCommander" ? "Bolt1" : $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: stage == "MAP004" && !map004Statue10Done && $0.cls == "Stander1" && $0.x == 708 && $0.y == 2305 ? 16 : ($0.ev == true ? 3 : 0)) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain); v4.198: ControlSummonBoltCommander (ctor file 0xBDDB0) builds its Bolt1 at the spawn point; v4.200: tag 16 = Control10Stage4's Stander1 (EnemyInfo 20), its death activates the statue
+            .map { (cls: $0.cls == "ControlSummonBoltCommander" ? "Bolt1" : $0.cls, x: CGFloat($0.x), y: sceneY(CGFloat($0.y)), done: false, sp: $0.sp, tag: stage == "MAP004" && !map004Statue10Done && $0.cls == "Stander1" && $0.x == 708 && $0.y == 2305 ? 16 : (stage == "MAPBOSS3" && $0.cls == "Roach" && $0.ev == true ? 37 : ($0.ev == true ? 3 : 0)))   // v4.283: tag 37 = Control1Boss3 corridor Roaches (GO-arrow gate) }   // v4.184: tag 3 = event-spawned (EnemyInfo != 0, no respawn chain); v4.198: ControlSummonBoltCommander (ctor file 0xBDDB0) builds its Bolt1 at the spawn point; v4.200: tag 16 = Control10Stage4's Stander1 (EnemyInfo 20), its death activates the statue
         // v4.169: Stage6Control3 guard Snow x7 (ctor file 0x11F990) — created with SnowBomb1
         // while DS:0x7baa is pending, so absent on a MAP006 entry after completion. Snow ctor
         // (file 0x113190): HP 86, gems 3, speeds (+0x60/+0x64) and facing (+0x14) per guard,
@@ -7331,7 +7343,7 @@ final class ArenaScene: SKScene {
         if map003PendingEvent != 0 {
             if !dialogActive {
                 let done = map003PendingEvent; map003PendingEvent = 0
-                for n in map003Actors { n.removeFromParent() }; map003Actors = []
+                if done != 1 { for n in map003Actors { n.removeFromParent() }; map003Actors = [] }   // v4.283 (D): NPC stays through the Bolt fight; vanishes after E2
                 map003EventStage = max(map003EventStage, done)
                 GameLog.log("MAP003 event\(done) done chain=\(map003EventStage)")
                 camOverride = nil; cutscenePanTarget = nil   // v4.230 (P6): follow resumes
@@ -7349,14 +7361,18 @@ final class ArenaScene: SKScene {
                 camOverride = camBase
                 cutscenePanTarget = CGPoint(x: a.0 - 40, y: sceneY(a.1 + 42))
             }
-            for a in actors { let node = ActorNode(set: "E3CHARDX"); node.show(a.2); node.position = CGPoint(x: a.0, y: sceneY(a.1)); node.zPosition = 2000 - sceneY(a.1); addChild(node); map003Actors.append(node) }
+            if map003Actors.isEmpty { for a in actors { let node = ActorNode(set: "E3CHARDX"); node.show(a.2); node.position = CGPoint(x: a.0, y: sceneY(a.1)); node.zPosition = 2000 - sceneY(a.1); addChild(node); map003Actors.append(node) } }   // v4.283: E2 reuses the NPC node kept from E1
             GameLog.log("MAP003 event\(n) start pos=(\(Int(px)),\(Int(my)))")
             startDialog(key, force: true)
         }
         switch map003EventStage {
         case 0 where px > 1270 && px < 1500 && my > 856 && my < 951:
+            // v4.283 (D): ControlEvent3_1 ctor Bolt commanders (1426,876)/(1377,859), tag 25.
+            spawnNow283("Bolt1", 1426, 876, [192, 90], nil, 0, 25)
+            spawnNow283("Bolt1", 1377, 859, [192, 90], nil, 0, 25)
             start(1, "MAP003_E1", [(1487, 858, 1000)])
-        case 1 where px > 1316 && px < 1533 && my > 855 && my < 952:
+        case 1 where px > 1316 && px < 1533 && my > 855 && my < 952 && !enemies.contains(where: { $0.tag == 25 && !$0.dead }) && !pending.contains(where: { $0.tag == 25 }):
+            // v4.283 (D): E2 only after the Bolt fight (exe state 8 waits both EnemyInfo clear)
             start(2, "MAP003_E2", [(1487, 858, 1000)])
         case 3:
             map003EventT += 1
@@ -7807,7 +7823,11 @@ final class ArenaScene: SKScene {
             createRoach = []   // v4.179
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
-            diodCtrlT = -1; diodCtrlCount = 0   // v4.228
+            diodCtrlT = -1; diodCtrlCount = 0; diodWaveDone = false   // v4.228; v4.283 wave re-arms per MAP001 load
+            wave3State = 0; wave4State = 0; jailTracerSeen = false; goState = 0; goT = 0   // v4.283
+            for f in effectFx { f.node.removeFromParent() }; effectFx = []
+            for n in goNodes { n.removeFromParent() }; goNodes = []
+            for n in diodBoardNodes { n.removeFromParent() }; diodBoardNodes = []
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
             let entry = stageEntry(); px = entry.pos.x; py = entry.pos.y
             // v4.273: keep the raw DOS framing centre for dialogue
@@ -7881,6 +7901,12 @@ final class ArenaScene: SKScene {
             GameLog.log("BOSS enter stage=\(stage) kind=\(b.kind) hp=\(k.hp.first ?? 1)")
         }
         coolerSeen = false
+        if inStage, stage == "MAP000" {   // v4.283 (A): Control3/4Stage1 ctor-time enemies (createObjects0)
+            spawnNow283("Disc1", 1830, 1116, [128, 64], 45, 1, 31)
+            spawnNow283("Stander1", 2204, 1100, [100, 100], 40, 1, 32)
+            spawnNow283("Stander1", 2508, 1116, [170, 80], 60, 1, 33)
+            spawnNow283("Stander1", 2464, 1156, [150, 64], 40, 1, 34)
+        }
         if inStage, stage == "MAPBOSS3", let k = cfg?.enemies["Cooler"] {
             coolerSeen = true
             // Boss 3: three Coolers (ctor file 0xE1990 args x, y, index, z, mid, HP:
@@ -7933,7 +7959,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, hp: pHP, otherHP: otherHP, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, pickedItems: pickedItems.sorted(), map004SmallRockStage: map004SmallRockStage, map003IronPostDone: map003IronPostDone)   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, jailGemDone: jailGemDone, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, hp: pHP, otherHP: otherHP, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, pickedItems: pickedItems.sorted(), map004SmallRockStage: map004SmallRockStage, map003IronPostDone: map003IronPostDone)   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -7965,6 +7991,7 @@ final class ArenaScene: SKScene {
         map002KidStage = s.map002KidStage; map002PlatDone = s.map002PlatDone   // v4.194: before buildStage — kid/platform arming + key gating read them
         map004CardStage = s.map004CardStage; map004PuzzleDone = s.map004PuzzleDone   // v4.195: before buildStage — card gating + SunkBlock pair read them
         map001OldStage = s.map001OldStage   // v4.196: before buildStage — KeyOldman/SpecialKey/Jail gating reads it
+        jailGemDone = s.jailGemDone   // v4.283
         map006PunchDone = s.map006PunchDone; map006BonusDone = s.map006BonusDone; map006Rock280Done = s.map006Rock280Done; map006Rock264Done = s.map006Rock264Done   // v4.197: before buildStage — Stage6Control1/5 arming + gate-rock spawns read them
         extraCondensersDone = Set(s.extraCondensersDone)   // v4.198: before buildStage/reset — remnant drawing reads it
         map004Statue10Done = s.map004Statue10Done   // v4.200: before buildStage — Stander1 tag + statue gating read it
@@ -8010,6 +8037,7 @@ final class ArenaScene: SKScene {
         map002KidStage = 0; map002PlatDone = false   // v4.194
         map004CardStage = 0; map004PuzzleDone = false   // v4.195
         map001OldStage = 0   // v4.196
+        jailGemDone = false   // v4.283
         map006PunchDone = false; map006BonusDone = false; map006Rock280Done = false; map006Rock264Done = false   // v4.197
         extraCondensersDone = []   // v4.198
         map004Statue10Done = false   // v4.200
@@ -10178,7 +10206,8 @@ final class ArenaScene: SKScene {
         stepMap004Controls()   // v4.195: Control1~5 + ControlMist run alongside (control-list actors, no freeze)
         stepStatue10()   // v4.200: Control10Stage4 statue activation/explosion
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
-        if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
+        if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if stage == "MAP003", map003PendingEvent == 1 || map003PendingEvent == 2 { invuln = max(invuln, 2); stepEnemies() }   // v4.283 (D): Bolt commanders keep approaching through the dialog (exe ControlEvent3_1 states 4-6); player unhittable like other event actions
+            if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
         if warpSelectActive, warpT == 0 { stepWarpSelect(); return }   // v4.139: warp screen pauses the world (like a dialog); once warpT starts, stepWarp runs below
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
@@ -10206,6 +10235,7 @@ final class ArenaScene: SKScene {
            abs(CGFloat(h.x) - px) < 80, abs(sceneY(CGFloat(h.y)) - py) < 100 { startDialog(stage) }   // HintMan/Video/Denser: talk when the player walks up to the NPC
         if inStage, stage == "MAP007", px > 1700, px < 1800 { startDialog("MAP007") }
         if inStage, Self.bossStages[stage] != nil {
+            stepPending283(); stepGoArrow283(); stepEffectFx283()   // v4.283 (C): pending/pang used to tick only in stageSpawn (non-boss), so Boss1's Trans1 pair never spawned
             if stage == "MAPBOSS2" {
                 // v4.171: ControlMotorBoss states 10-12 — the stage ends only after the
                 // end dialog, the SpecialKey pickup and a further 150 ticks.
@@ -10251,7 +10281,7 @@ final class ArenaScene: SKScene {
                     } else if !dialogActive { finishBoss() }
                 }
             }
-        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepStage6Controls(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash(); stepLeftovers198() }   // v4.198: HintVideo/rolling/conveyor visuals   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
+        } else if inStage { stageSpawn(); stepSpeakers(); stepItems(); stepArrowSigns(); stepGems(); stepSaws(); stepRocks(); stepStage6Controls(); stepSnowPunches(); stepGates(); stepStage7Exit(); stepGlassRoom(); stepMap003Events(); stepTrash(); stepLeftovers198(); stepWaves283() }   // v4.283 (A/B/G board)   // v4.198: HintVideo/rolling/conveyor visuals   // v4.160: Control2Stage7 exit (MAP007 -> MAPOCK); no-op off MAP007   // v4.149: stepSpeakerDisks before stepItems so a disk released this tick is interactive at once
         else if spawnTimer <= 0 && enemies.filter({ !$0.dead }).count < 4 { spawn(); spawnTimer = 90 }
         if !inStage || Self.bossStages[stage] != nil { stepGems(); stepItems() }   // flat arena / boss rooms: drops only
         refreshPlayer()
@@ -11656,6 +11686,12 @@ final class ArenaScene: SKScene {
                 enemies[i].tag = 0; enemies[i].fr = nil; enemies[i].bt = 0
                 GameLog.log("SNOWGUARD awake pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
             }
+            if enemies[i].paraT > 0 {   // v4.283 (G): parachute descent, no AI/contact until landed
+                enemies[i].paraT -= 1
+                enemies[i].lift = CGFloat(enemies[i].paraT * 2)
+                enemies[i].anim += 1
+                continue
+            }
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
             if enemies[i].stun > 0 {
                 enemies[i].stun -= 1
@@ -11910,18 +11946,202 @@ final class ArenaScene: SKScene {
         if diodCtrlT < 0 {
             guard px >= 750, px <= 920, sceneY(py) >= 600, sceneY(py) <= 820 else { return }
             diodCtrlT = 0; diodCtrlCount = 0
+            buildDiodBoard283()
             GameLog.log("DIODCTRL trigger x=\(Int(px)) stage=MAP001")
         }
         diodCtrlT += 1
-        let spots: [(CGFloat, CGFloat)] = [(960, 679), (1062, 725), (998, 732), (1020, 667), (940, 694), (910, 746), (1080, 696), (1127, 716), (972, 731)]
-        let counters = [10, 50, 110, 150, 210, 250, 310, 350, 410]
-        if diodCtrlCount < spots.count, diodCtrlT == counters[diodCtrlCount] {
+        // v4.283 (G): exe ctor prebuilds 7 Diod (types 0,0,2,2,2,3,3); process state 1
+        // releases one every 70 ticks (counter % 70) until 420, parachuting from z.
+        // The later respawn-wave state is not fully decoded; after the 7, two more
+        // drops at the old spots keep the ~45 s video length, then clear rewards.
+        let spots: [(CGFloat, CGFloat)] = [(950, 679), (1172, 725), (986, 694), (1080, 696), (900, 745), (962, 721), (1099, 672), (1062, 725), (998, 732)]
+        if diodCtrlCount < spots.count, diodCtrlT % 70 == 0 {
             let sp = spots[diodCtrlCount]
-            pending.append((1, "Diod", sp.0, sceneY(sp.1), nil, nil, 0, 0, 0, 0, false))
-            GameLog.log("DIODCTRL spawn #\(diodCtrlCount) type=\(diodCtrlCount % 3) pos=(\(Int(sp.0)),\(Int(sp.1))) counter=\(diodCtrlT)")
+            spawnNow283("Diod", sp.0, sp.1, nil, nil, 0, 38, para: 80)
+            GameLog.log("DIODCTRL spawn #\(diodCtrlCount) pos=(\(Int(sp.0)),\(Int(sp.1))) counter=\(diodCtrlT)")
             diodCtrlCount += 1
+            updateDiodBoard283()
+        }
+        if !diodWaveDone, diodCtrlCount >= spots.count, !enemies.contains(where: { $0.tag == 38 && !$0.dead }) {
+            diodWaveDone = true
+            dropItem("ItemEnergy2", n: 1, x: 911, y: sceneY(663))   // exe clear reward; KeyDisk56 release unchanged
+            for n in diodBoardNodes { n.removeFromParent() }; diodBoardNodes = []
+            GameLog.log("DIODCTRL cleared stage=MAP001")
         }
     }
+    private func buildDiodBoard283() {
+        for n in diodBoardNodes { n.removeFromParent() }; diodBoardNodes = []
+        // v4.283 (G): DigitalNum board at KeyPlace (836,668): remaining-count digits
+        // (ITEM17 0x121+digit), two digits, refreshed on each release.
+        for i in 0..<2 {
+            let n = ActorNode(set: "ITEM17"); n.show(0x121)
+            n.position = CGPoint(x: 828 + CGFloat(i * 16), y: sceneY(668)); n.zPosition = 2000 - sceneY(668)
+            addChild(n); diodBoardNodes.append(n)
+        }
+        updateDiodBoard283()
+    }
+    private func updateDiodBoard283() {
+        let left = max(0, 9 - diodCtrlCount)
+        if diodBoardNodes.count == 2 {
+            diodBoardNodes[0].show(0x121 + left / 10)
+            diodBoardNodes[1].show(0x121 + left % 10)
+        }
+    }
+
+    /// v4.283: pang warnings + pending spawns, extracted from stageSpawn so boss
+    /// stages tick them too (C: Boss1 Trans1 pair / transform pair never spawned).
+    private func stepPending283() {
+        guard let cfg = cfg else { return }
+        for i in pangs.indices { pangs[i].t += 1; pangs[i].node.isHidden = pangs[i].t < 0; if pangs[i].t >= 0 { pangs[i].node.show(556 + pangs[i].t / 4) } }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0); v4.191: negative t = delayed warning
+        pangs.removeAll { if $0.t > 28 { $0.node.removeFromParent(); return true }; return false }
+        for i in pending.indices { pending[i].t -= 1 }
+        for p in pending where p.t <= 0 {
+            guard let k = cfg.enemies[p.cls], walkable(p.x, p.y) else { continue }
+            let node = ActorNode(set: k.set)
+            addChild(node)
+            nextID += 1
+            enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: p.hp ?? Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
+            let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+            enemies[enemies.count - 1].gem = p.gem   // v4.154: variant gem override (disk 59 Trans1 pair: 2)
+            if p.cls == "Trans1" { enemies[enemies.count - 1].contactDmg = (p.hp ?? 40) >= 90 ? 5 : 4 }   // v4.228: variant dmg v1=5, v0/v2=4
+            enemies[enemies.count - 1].tag = p.tag   // v4.156: ControlKey1Stage2 ambush pair marker
+            enemies[enemies.count - 1].patrolLo = p.patrolLo; enemies[enemies.count - 1].patrolHi = p.patrolHi   // v4.170
+            if p.respawn { respawnTimers.append((cls: p.cls, x: p.x, y: p.y, sp: p.sp, hp: p.hp, gem: p.gem, patrolLo: p.patrolLo, patrolHi: p.patrolHi, t: 15001)) }   // v4.170: ctor-created control, counter 0
+            if p.hp != nil { GameLog.log("PENDING spawn \(p.cls) pos=(\(Int(p.x)),\(Int(sceneY(p.y)))) hp=\(p.hp!) gem=\(p.gem) stage=\(stage)") }
+            if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)); enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.145: the event Motor also builds a ControlMotor (counter 0); v4.146: heavy-hit threshold follows the HP variant (spawnHP)
+            initEnemyZ(enemies.count - 1)   // v4.180
+        }
+        pending.removeAll { $0.t <= 0 }
+    }
+
+    /// v4.283: immediate scripted spawn (ctor-time enemies). y is a map coordinate.
+    private func spawnNow283(_ cls: String, _ x: CGFloat, _ mapY: CGFloat, _ sp: [Int]?, _ hp: Int?, _ gem: Int, _ tag: Int, para: Int = 0) {
+        guard let k = cfg?.enemies[cls] else { return }
+        let node = ActorNode(set: k.set); addChild(node); nextID += 1
+        enemies.append(Enemy(id: nextID, kind: cls, node: node, state: Combat.State(hp: hp ?? Self.spawnHP(kind: cls, stage: stage, k: k)), x: x, y: sceneY(mapY), strong: false))
+        let sv = speeds(cls, sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        enemies[enemies.count - 1].gem = gem
+        enemies[enemies.count - 1].tag = tag
+        enemies[enemies.count - 1].paraT = para
+        if para > 0 { enemies[enemies.count - 1].lift = CGFloat(para * 2) }
+        initEnemyZ(enemies.count - 1)
+        GameLog.log("SPAWN283 \(cls) pos=(\(Int(x)),\(Int(mapY))) hp=\(hp ?? -1) tag=\(tag) stage=\(stage)")
+    }
+
+    /// v4.283: queue a pang-warned wave spawn (exe counter 14975 -> enemy ~26 ticks later).
+    private func queueWave283(_ cls: String, _ x: CGFloat, _ mapY: CGFloat, _ sp: [Int]?, _ hp: Int?, _ gem: Int, _ tag: Int, _ patrolLo: CGFloat = 0, _ patrolHi: CGFloat = 0) {
+        pending.append((26, cls, x, sceneY(mapY), sp, hp, gem, tag, patrolLo, patrolHi, false))
+        let n = ActorNode(set: "ITEM17"); n.show(556)
+        n.position = CGPoint(x: x, y: sceneY(mapY)); n.zPosition = 2000 - sceneY(mapY)
+        addChild(n); pangs.append((n, 0))
+        GameLog.log("WAVE283 queue \(cls) pos=(\(Int(x)),\(Int(mapY))) tag=\(tag) stage=\(stage)")
+    }
+
+    /// v4.283 (A/B): MAP000 Control3/4Stage1 waves + MAP001 jail gem.
+    /// Exe (file = symbols addr + 0x36600): createObjects0 builds Control3Stage1
+    /// (ctor 0xB22F0, Disc1 (1830,1116) HP45) and Control4Stage1 (ctor 0xB2470,
+    /// Stander1 trio) on MAP000, not MAP001 as the pack groups claim. Process
+    /// 0xB2350: Disc clear -> Stander1 (1711,1146)/(1919,1158). Process 0xB24F0:
+    /// trio down to <=1 -> Trans1 x3 (2164,1100)/(2198,1135)/(2192,1170) patrol
+    /// 1100..1170; Trans clear -> Stander1 (2508,1116)/(2325,1180) + Trans1
+    /// (2420,1160) patrol 1050..1170 + ItemDrink/ItemEnergy1 x2. Pit despawn
+    /// counts as cleared (HQ-wave precedent); re-arms per stage load like the exe.
+    private func stepWaves283() {
+        stepEffectFx283()
+        if stage == "MAP000" {
+            if wave3State == 0, !enemies.contains(where: { $0.tag == 31 && !$0.dead }) {
+                wave3State = 1
+                queueWave283("Stander1", 1711, 1146, [128, 128], 40, 1, 36)
+                queueWave283("Stander1", 1919, 1158, [150, 64], 40, 1, 36)
+            }
+            if wave4State == 0 {
+                let trio = enemies.filter { $0.tag >= 32 && $0.tag <= 34 && !$0.dead }.count
+                if trio <= 1 {
+                    wave4State = 1
+                    queueWave283("Trans1", 2164, 1100, [128, 64], 40, 2, 35, 1100, 1170)
+                    queueWave283("Trans1", 2198, 1135, [128, 64], 40, 2, 35, 1100, 1170)
+                    queueWave283("Trans1", 2192, 1170, [160, 96], 40, 2, 35, 1100, 1170)
+                }
+            } else if wave4State == 1, !enemies.contains(where: { $0.tag == 35 && !$0.dead }), !pending.contains(where: { $0.tag == 35 }) {
+                wave4State = 2
+                queueWave283("Stander1", 2508, 1116, [128, 128], 40, 1, 36)
+                queueWave283("Stander1", 2325, 1180, [100, 64], 40, 1, 36)
+                queueWave283("Trans1", 2420, 1160, [160, 96], 40, 2, 36, 1050, 1170)
+                dropItem("ItemDrink", n: 1, x: 2420, y: sceneY(1160))
+                dropItem("ItemEnergy1", n: 1, x: 2325, y: sceneY(1120))
+                dropItem("ItemEnergy1", n: 1, x: 2305, y: sceneY(1180))
+            }
+        }
+        if stage == "MAP001" {
+            // v4.283 (B): Control2Stage1 process (file 0xB21A0) — both jail Tracers
+            // dead and DS:0x7aca set -> EffectItem (867,1004) + value-10 Gem
+            // (874,1004), flag cleared (persisted), Tracer respawn controls armed.
+            if enemies.contains(where: { $0.tag == 30 && !$0.dead }) || pending.contains(where: { $0.tag == 30 }) { jailTracerSeen = true }
+            else if jailTracerSeen, !jailGemDone {
+                jailGemDone = true
+                addGem(874, sceneY(1004), 10)
+                let n = ActorNode(set: "ITEM17"); n.show(471)
+                n.position = CGPoint(x: 867, y: sceneY(1009)); n.zPosition = 2000 - sceneY(1004)
+                addChild(n); effectFx.append((n, 0, 867, sceneY(1009)))
+                respawnTimers.append((cls: "Tracer1", x: 917, y: sceneY(988), sp: [128, 128], hp: 40, gem: 2, patrolLo: 0, patrolHi: 0, t: 15001))
+                respawnTimers.append((cls: "Tracer1", x: 776, y: sceneY(1004), sp: [150, 64], hp: 40, gem: 2, patrolLo: 0, patrolHi: 0, t: 15001))
+                autoSave()
+                GameLog.log("JAILGEM drop pos=(874,1004) v=10 stage=MAP001")
+            }
+        }
+    }
+
+    /// v4.283 (B): EffectItem (ctor file 0x58800) — 12 ticks, ITEM17 frames
+    /// 471x3,472x3,473x3,474x3, x offsets 0,0,0,-3x6,-7x3, drawn at y+5.
+    private func stepEffectFx283() {
+        guard !effectFx.isEmpty else { return }
+        let frames = [471, 471, 471, 472, 472, 472, 473, 473, 473, 474, 474, 474]
+        let offs: [CGFloat] = [0, 0, 0, -3, -3, -3, -3, -3, -3, -7, -7, -7]
+        for i in effectFx.indices {
+            effectFx[i].t += 1
+            let t = effectFx[i].t
+            if t < frames.count {
+                effectFx[i].node.show(frames[t])
+                effectFx[i].node.position = CGPoint(x: effectFx[i].x + offs[t], y: effectFx[i].y)
+            }
+        }
+        effectFx.removeAll { if $0.t >= 12 { $0.node.removeFromParent(); return true }; return false }
+    }
+
+    /// v4.283 (F): Control1Boss3 (process file 0xDCE80) — corridor Roaches (tag 37)
+    /// all spawned and dead -> Effect_GO (20,90) B3BACK 24 + Effect_GO_ARROW
+    /// (40,90) frame 23, fixed-screen, accelerating right then bouncing/decaying.
+    private func stepGoArrow283() {
+        guard stage == "MAPBOSS3" else { return }
+        if goState == 0 {
+            let spawned = stageSpawns.filter { $0.tag == 37 && $0.done }.count
+            let total = stageSpawns.filter { $0.tag == 37 }.count
+            guard total > 0, spawned == total, !enemies.contains(where: { $0.tag == 37 && !$0.dead }) else { return }
+            goState = 1; goT = 0; goX = 0; goVX = 0
+            for (frame, dx) in [(24, CGFloat(0)), (23, CGFloat(20))] {
+                let n = ActorNode(set: "B3BACK"); n.showSprite(frame)
+                n.position = CGPoint(x: -size.width / 2 + 20 + dx, y: size.height / 2 - 90)
+                n.zPosition = 7000
+                cam.addChild(n); goNodes.append(n)
+            }
+            GameLog.log("GOARROW show stage=MAPBOSS3 roaches=\(total)")
+            return
+        }
+        guard goState == 1 else { return }
+        goT += 1
+        if goX < 260 { goVX += 0.08; goX += goVX }   // exe accelerating slide
+        else { goX = 260 + CGFloat(abs((goT / 6) % 12 - 6)) * 2 }   // bounce/decay cycles
+        for (i, n) in goNodes.enumerated() {
+            n.position.x = -size.width / 2 + 20 + goX + (i == 1 ? 20 : 0)
+            n.alpha = goT > 200 ? max(0, 1 - CGFloat(goT - 200) / 30) : 1
+        }
+        if goT > 230 {
+            for n in goNodes { n.removeFromParent() }; goNodes = []
+            goState = 2
+            GameLog.log("GOARROW done stage=MAPBOSS3")
+        }
+    }
+
     private func stageSpawn() {
         guard let cfg = cfg else { return }
         stepKey1Stage2()   // v4.156: ControlKey1Stage2 camera-trigger ambush (MAP002)
@@ -11932,6 +12152,7 @@ final class ArenaScene: SKScene {
             for (gi, g) in groups.enumerated() where gi < eventDone.count && !eventDone[gi] {
                 if g.ev == "Control2Stage2" { continue }   // v4.190: the arena waves are driven by stepArena, not the proximity event group
                 if g.ev == "Control9Stage4" { continue }   // v4.191: the statue fight is driven by stepMap004HQ, not the proximity event group
+                if g.ev == "Control3Stage1" || g.ev == "Control4Stage1" || g.ev == "Control5Stage1" { continue }   // v4.283 (A): MAP000 waves, hand-ported in stepWaves283; the pack assigns them to MAP001
                 let near = g.spawns.contains { abs(CGFloat($0.x) - px) < max(300, size.width / 2 + 60) && abs(sceneY(CGFloat($0.y)) - py) < max(220, size.height / 2 + 60) }   // v4.214: no pop-in at the expanded edges
                 guard near else { continue }
                 eventDone[gi] = true
@@ -11953,31 +12174,12 @@ final class ArenaScene: SKScene {
                         // speed 128/64, patrol band 800..950 (event_spawns.json ctor stack).
                         pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), [128, 64], 64, 3, 0, 800, 950, chain))
                     } else {
-                        pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, 0, 0, 0, chain))
+                        pending.append((s.delay, s.cls, CGFloat(s.x), sceneY(CGFloat(s.y)), s.sp, nil, 0, g.ev == "Control2Stage1" ? 30 : 0, 0, 0, chain))   // v4.283 (B): tag 30 = jail Tracer pair
                     }
                 }
             }
         }
-        for i in pangs.indices { pangs[i].t += 1; pangs[i].node.isHidden = pangs[i].t < 0; if pangs[i].t >= 0 { pangs[i].node.show(556 + pangs[i].t / 4) } }   // v4.154: EffectPang frame = base + t/4 (process file 0x578B0); v4.191: negative t = delayed warning
-        pangs.removeAll { if $0.t > 28 { $0.node.removeFromParent(); return true }; return false }
-        for i in pending.indices { pending[i].t -= 1 }
-        for p in pending where p.t <= 0 {
-            guard let k = cfg.enemies[p.cls], walkable(p.x, p.y) else { continue }
-            let node = ActorNode(set: k.set)
-            addChild(node)
-            nextID += 1
-            enemies.append(Enemy(id: nextID, kind: p.cls, node: node, state: Combat.State(hp: p.hp ?? Self.spawnHP(kind: p.cls, stage: stage, k: k)), x: p.x, y: p.y, strong: false))
-            let sv = speeds(p.cls, p.sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
-            enemies[enemies.count - 1].gem = p.gem   // v4.154: variant gem override (disk 59 Trans1 pair: 2)
-            if p.cls == "Trans1" { enemies[enemies.count - 1].contactDmg = (p.hp ?? 40) >= 90 ? 5 : 4 }   // v4.228: variant dmg v1=5, v0/v2=4
-            enemies[enemies.count - 1].tag = p.tag   // v4.156: ControlKey1Stage2 ambush pair marker
-            enemies[enemies.count - 1].patrolLo = p.patrolLo; enemies[enemies.count - 1].patrolHi = p.patrolHi   // v4.170
-            if p.respawn { respawnTimers.append((cls: p.cls, x: p.x, y: p.y, sp: p.sp, hp: p.hp, gem: p.gem, patrolLo: p.patrolLo, patrolHi: p.patrolHi, t: 15001)) }   // v4.170: ctor-created control, counter 0
-            if p.hp != nil { GameLog.log("PENDING spawn \(p.cls) pos=(\(Int(p.x)),\(Int(sceneY(p.y)))) hp=\(p.hp!) gem=\(p.gem) stage=\(stage)") }
-            if p.cls == "Motor" { motorTimers.append((x: p.x, y: p.y, t: 15001)); enemies[enemies.count - 1].mB7 = stage == "MAP004" ? 11 : 10 }   // v4.145: the event Motor also builds a ControlMotor (counter 0); v4.146: heavy-hit threshold follows the HP variant (spawnHP)
-            initEnemyZ(enemies.count - 1)   // v4.180
-        }
-        pending.removeAll { $0.t <= 0 }
+        stepPending283()
         // v4.145: Motor respawn timers (see motorTimers). The replacement is always variant 0 (HP 147):
         // the Motor-ctor-created ControlMotor passes variant byte 0, even for the MAP004 Motor.
         for i in motorTimers.indices {

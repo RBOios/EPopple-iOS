@@ -133,6 +133,8 @@ struct SaveData: Codable, Equatable {
     /// Default 0 so older saves decode (the chain replays once; a SpecialKey
     /// already picked pre-v4.196 can be picked one duplicate time).
     var map001OldStage: Int = 0
+    /// v4.283: jail Tracer gem dropped — exe DS:0x7aca (Stage1SAVE+6), inverted. Default false so older saves decode.
+    var jailGemDone: Bool = false
     /// v4.197: MAP006 Stage6Control flags (Stage6SAVE base DS:0x7b9c, inverted
     /// here, true = done): map006PunchDone = DS:0x7ba2 (+0x06, cleared by the
     /// first Stage6Control1 ledge drop), map006BonusDone = DS:0x7bac (+0x10,
