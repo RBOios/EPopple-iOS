@@ -2,12 +2,24 @@ import SwiftUI
 
 /// v4.131: title screen (DOS: loadTitle -> playTitle, 6 menu items).
 ///
-/// Title art is the original composition, verified from the exe: POP?TB.PCX (da1[54],
-/// 640x480, left strip with the "Electronic Popple" / "BYTE SHOCK!" logos) as the base
-/// and POP?TT.PCX (da1[55], 500x480, explosion with the characters) revealed at
-/// x + 0x8c (140) — playTitle's putPixelVESA(x+0x8c, ...) and 140 + 500 = 640.
-/// The pixel-by-pixel reveal (Titlexy.dat, 239,488 steps) is NOT reproduced; the
-/// finished picture is shown statically (see ARENA.md v4.131).
+/// v4.219: DOS layout. The art is the original composition: POP?TB.PCX
+/// (da1[54], 640x480, left strip with the "Electronic Popple" / "BYTE
+/// SHOCK!" logos) as the base and POP?TT.PCX (da1[55], 500x480,
+/// explosion with the characters) at x + 0x8c (140) — playTitle's
+/// putPixelVESA(x+0x8c, ...) and 140 + 500 = 640. The big 3D logo is NOT
+/// in either PCX: it is TITLE.PSP letter sprites assembled by TITLE.NFS
+/// frames 14 (blue "Electronic", letters 0..14) and 15 (red "Popple",
+/// letters 30..35), exported by tools/export_title_logo.py as
+/// Title/title_logo.png (457x213, frame 15 shifted +120/+45 from the
+/// shared NFS anchor, measured from the DOS screenshot). The logo is
+/// overlaid at (140,165) in 640x480 space, scaled to 370 wide.
+/// The pixel-by-pixel reveal (Titlexy.dat, 239,488 steps) is NOT
+/// reproduced; the finished picture is shown statically (see ARENA.md
+/// v4.131). The menu sits on the left strip in DOS order with Korean
+/// labels (see menuSidebar): 1P GAME, CONTINUE, 2P GAME, OPTION,
+/// CREDIT, README, EXIT — current item white, others dim red-brown,
+/// disabled items grey. CONTINUE is a port addition (DOS loads from the
+/// key-select screen); EXIT is shown greyed, iOS cannot quit (v4.131).
 ///
 /// Menu (DOS labels, SwiftUI text — TITLE.PSP has no menu-label sprites, analysis #1):
 /// - 1P GAME: character select (SELECT.PSP portraits) -> Arena, Stage 0 (MAP000), Lv1.
@@ -56,8 +68,14 @@ struct TitleView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             GeometryReader { geo in
-                // 640x480 DOS composition, aspect-fit and centred.
-                let w = min(geo.size.width, geo.size.height * 640.0 / 480.0)
+                // v4.219: DOS 640x480 composition, aspect-fit INSIDE the safe
+                // area so the sidebar/logo are never clipped by the Face ID
+                // notch or rounded corners. The menu (menuSidebar) and the
+                // logo overlay are positioned in 640x480 art coordinates.
+                let sa = geo.safeAreaInsets
+                let availW = max(0, geo.size.width - sa.leading - sa.trailing)
+                let availH = max(0, geo.size.height - sa.top - sa.bottom)
+                let w = min(availW, availH * 640.0 / 480.0)
                 let h = w * 480.0 / 640.0
                 ZStack(alignment: .topLeading) {
                     TitleArt.view("title_tb.png")
@@ -65,17 +83,29 @@ struct TitleView: View {
                     TitleArt.view("title_tt.png")
                         .frame(width: w * 500.0 / 640.0, height: h)
                         .offset(x: w * 140.0 / 640.0)
+                    TitleArt.view("title_logo.png")
+                        .frame(width: w * 370.0 / 640.0,
+                               height: w * 370.0 / 640.0 * 213.0 / 457.0)
+                        .offset(x: w * 140.0 / 640.0, y: h * 165.0 / 480.0)
+                    if panel == .menu {
+                        menuSidebar(artH: h)
+                            .offset(x: w * 10.0 / 640.0, y: h * 212.0 / 480.0)
+                    }
                 }
+                .frame(width: w, height: h)
                 .frame(width: geo.size.width, height: geo.size.height)
             }
-            VStack {
-                Spacer()
-                switch panel {
-                case .menu: menuPanel
-                case .select: selectPanel
-                case .option: optionPanel
-                case .credit: pagePanel(title: "CREDIT", pages: TitleArt.creditPages)
-                case .readme: pagePanel(title: "README", pages: TitleArt.readmePages)
+            if panel != .menu {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                panelContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if panel == .menu && gamepad.isConnected {
+                VStack {
+                    Spacer()
+                    Text("컨트롤러 연결됨 · 방향키/스틱 이동 · A/B 확인")
+                        .font(.caption2).foregroundColor(.gray)
+                        .padding(.bottom, 8)
                 }
             }
         }
@@ -228,77 +258,84 @@ struct TitleView: View {
         }
     }
 
-    private var menuPanel: some View {
-        VStack(spacing: 10) {
-            if gamepad.isConnected {
-                Text("컨트롤러 연결됨 · 방향키/스틱 이동 · A/B 확인")
-                    .font(.caption2).foregroundColor(.gray)
+    /// v4.219: the non-menu panel, centred over the title art with a
+    /// dimming scrim (the menu stays on the left strip instead).
+    private var panelContent: some View {
+        Group {
+            switch panel {
+            case .menu: EmptyView()
+            case .select: selectPanel
+            case .option: optionPanel
+            case .credit: pagePanel(title: "CREDIT", pages: TitleArt.creditPages)
+            case .readme: pagePanel(title: "README", pages: TitleArt.readmePages)
             }
-            menuButton("1P GAME", focused: focusedItem == "start") {
+        }
+    }
+
+    /// v4.219: DOS menu on the left strip (TB art, x 0..140 in 640x480),
+    /// in DOS order with Korean labels. Rows start at y 212 (DOS ~218)
+    /// with ~23pt pitch at 480 height, so up to 9 rows end before the
+    /// BYTE SHOCK logo (~y 425). Current/focused item is white, other
+    /// enabled items are dim red-brown like the original, disabled items
+    /// are grey. CONTINUE rows are a port addition (DOS loads from the
+    /// key-select screen) — shown only when a save exists; with no save
+    /// a greyed "이어 하기" row is shown instead. The "both slots full"
+    /// overwrite warning from the old bottom menu is dropped (no room
+    /// on the strip); the overwrite itself still applies.
+    private func menuSidebar(artH h: CGFloat) -> some View {
+        let fontSize = max(11, h * 0.036)
+        return VStack(alignment: .leading, spacing: h * 0.008) {
+            sidebarRow("혼자 하기", item: "start", fontSize: fontSize) {
                 setPanel(.select, focus: "CPU")
             }
-            // v4.133: a new game uses a free slot; only when both slots are full does
-            // it overwrite the oldest save — say so in that case, nothing otherwise.
-            if saves.count >= SaveStore.slotCount {
-                Text("저장이 2개 다 있으면 새 게임은 가장 오래된 저장을 지웁니다").font(.caption2).foregroundColor(.gray)
-            }
             if saves.isEmpty {
-                menuButton("CONTINUE", enabled: false, note: "세이브가 아직 없습니다") {}
-            } else if saves.count == 1, let s = saves.first {
-                menuButton("CONTINUE", note: "\(s.character) Lv\(s.level) · \(s.stageLabel) · 목숨 \(s.lives)",
-                           focused: focusedItem == "continue\(s.slot)") {
-                    focusedItem = "continue\(s.slot)"
-                    onContinue(s)
-                }
+                sidebarRow("이어 하기", item: "", enabled: false, fontSize: fontSize) {}
             } else {
                 ForEach(saves, id: \.slot) { s in
-                    menuButton("CONTINUE \(s.slot)", note: "\(s.character) Lv\(s.level) · \(s.stageLabel) · 목숨 \(s.lives)",
-                               focused: focusedItem == "continue\(s.slot)") {
+                    sidebarRow("이어 하기 \(s.slot)", item: "continue\(s.slot)", fontSize: fontSize) {
                         focusedItem = "continue\(s.slot)"
                         onContinue(s)
                     }
                 }
             }
-            menuButton("2P GAME", enabled: false, note: "iOS는 2인 입력이 없어 미지원") {}
-            // v4.152: DOS menu indices 2/3/4, in DOS order. EXIT (index 5) is
-            // omitted: iOS apps cannot quit themselves.
-            HStack(spacing: 10) {
-                menuButton("OPTION", focused: focusedItem == "option") { setPanel(.option, focus: "sound") }
-                menuButton("CREDIT", focused: focusedItem == "credit") { page = 0; setPanel(.credit, focus: "next") }
-                menuButton("README", focused: focusedItem == "readme") { page = 0; setPanel(.readme, focus: "next") }
+            sidebarRow("같이 하기", item: "", enabled: false, fontSize: fontSize) {}
+            sidebarRow("게임 설정", item: "option", fontSize: fontSize) {
+                setPanel(.option, focus: "sound")
             }
-            Button("인트로 다시 보기") {
+            sidebarRow("만든 사람들", item: "credit", fontSize: fontSize) {
+                page = 0; setPanel(.credit, focus: "next")
+            }
+            sidebarRow("도움말", item: "readme", fontSize: fontSize) {
+                page = 0; setPanel(.readme, focus: "next")
+            }
+            sidebarRow("끝내기", item: "", enabled: false, fontSize: fontSize) {}
+            sidebarRow("인트로 다시 보기", item: "intro", fontSize: max(10, h * 0.026)) {
                 focusedItem = "intro"
                 onReplayIntro()
             }
-                .font(.caption).foregroundColor(.white.opacity(0.7))
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 8)
-                    .fill(focusedItem == "intro" ? Color.white.opacity(0.35) : Color.clear))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(focusedItem == "intro" ? Color.yellow : Color.clear, lineWidth: 2))
         }
-        .padding(.horizontal, 32)
-        .padding(.vertical, 16)
-        .background(Color.black.opacity(0.55))
     }
 
-    private func menuButton(_ label: String, enabled: Bool = true, note: String? = nil,
-                            focused: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text(label).font(Font.title3.bold())
-                    .foregroundColor(enabled ? .white : .gray)
-                if let note = note {
-                    Text(note).font(.caption2).foregroundColor(.gray)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10)
-                .fill(enabled ? Color.white.opacity(focused ? 0.35 : 0.15) : Color.white.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(focused && enabled ? Color.yellow : Color.clear, lineWidth: 2))
+    /// One sidebar menu row. Focus (gamepad yellow outline + white
+    /// background) is the v4.217 behaviour, restyled for the strip.
+    private func sidebarRow(_ label: String, item: String, enabled: Bool = true,
+                            fontSize: CGFloat, action: @escaping () -> Void) -> some View {
+        let focused = !item.isEmpty && focusedItem == item
+        return Button {
+            if !item.isEmpty { focusedItem = item }
+            action()
+        } label: {
+            Text(label)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundColor(focused ? .white
+                    : enabled ? Color(red: 0.78, green: 0.52, blue: 0.45)
+                    : Color.white.opacity(0.35))
+                .shadow(color: .black, radius: 1, x: 1, y: 1)
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(focused ? Color.white.opacity(0.18) : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .stroke(focused ? Color.yellow : Color.clear, lineWidth: 2))
         }
         .disabled(!enabled)
     }
