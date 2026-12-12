@@ -1130,3 +1130,13 @@ EXE: +0x13e 에 0x4b0(1200)을 쓰는 곳은 ItemGod::process(0x50bce)와 Godtim
 - 추출: src/Actors/Player/x_sprites/x.png(832x728) 프레임 0(64x56, Aseprite 태그 "beam", x.json 메타) — 분할 아카이브 중앙 디렉토리로 선별 추출, CRC 검증 완료. 빔 본체는 프레임 안 8x48 파랑/흰 세로 스트릭(색상 5종). 타이트 크롭 후 4x nearest 업스케일해 Resources/Effects/tagbeam.png(32x192)로 loose 배치(Audio/TAGSWAP.flac과 같은 방식, Library.data 경로).
 - 적용: tagBeamTexture()가 Effects/tagbeam.png를 먼저 로드(nearest 필터링 — SD/HD 모두 픽셀 느낌 유지), 없으면 v4.247 생성 그라데이션으로 폴백. 빔 폭 30→24(원본 8px의 3배), 높이 최대 220 스트레치, additive blend와 v4.247 시퀀스(1~10틱 하강, 11~18틱 등장, 19~30틱 수축)는 불변. 로그 표기 SESSION/LAUNCH v4.248.
 - 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), 빔 폭·밝기·스트레치 체감, HD에서 픽셀 선명도.
+
+## v4.249 — 적끼리 겹침 분리 (하나로 보이지 않게)
+
+- 사용자 보고: 영상에서 적 둘이 서로 걸어 들어가 정확히 겹치면 하나로 보임. 겹치지 않게 가능한지 문의.
+- DOS 근거: 원작에는 적-적 충돌이 없음. exe의 scan* 계열은 전부 플레이어 대상 공격 스캔(scanBodyAttack 등)이고, Enemy::canMove/canMoveNotFall은 바닥 샘플만 검사함 — 적끼리 통과하는 것이 원작 동작. 이번 분리는 가독성을 위한 의도적 이탈(사용자 요청).
+- 적용(ArenaScene.separateEnemies, stepEnemies 말미): 지상 추격 적만 대상. 보스(Boss1/MotorBoss/Megatron/Ocking2/Cooler), 스크립트/고정 종류(Motor/Piano/HighQuality/Monitor/Diod/WalkBomb/Banana/Key2/Bolt1, still 더미), 공중(lift≠0)/낙하/스턴/피격 리액션/공격 중(bs≥10, simpleAttack bs=1)/잡힌 적/경비 Snow(tag 2)/컷신 locked/TimeWatch 동결 중은 제외. SummonBolt 등 소환 미니언은 포함. 플레이어 근처(활성 반경)만 검사.
+- 파라미터: 거리 15px 미만(깊이 축 x1.6 타원 거리 — 벨트스크롤 압축 반영)이면 16px를 향해 서로 밀어냄. 1틱 최대 각 0.6px, 합산 상한 0.75px, 15~16px 데드존으로 떨림 방지. 정확히 겹친 경우 쌍 순서로 x축 분리(결정적, 무작위 없음 — 향후 2P 락스텝 대비). 변위는 위치 스냅샷에서 x 정렬 스윕 윈도우로 누적 후 축별로 enemyGroundGate를 거쳐 적용하므로 절벽 가장자리/벽에서는 멈추고, Chip1 순찰 범위와 Condens attr-0x20 구역 제한도 유지. 지면 높이 차 12 초과 쌍은 제외.
+- 성능: 활성 반경 내 적만, x 정렬 후 dx<15 윈도우만 쌍 검사 — 스테이지 전체 O(n²) 없음. 리스폰 체인으로 수가 늘어도 화면 근처만 대상.
+- 플레이어-적 겹침은 불변(DOS 통과, v4.223). 로그 표기 SESSION/LAUNCH v4.249.
+- 미확인(기기 확인 필요): Swift 컴파일(VM에 툴체인 없음 — 괄호 균형 검사만 수행), MAP000 적 쌍 분리 체감, 절벽 가장자리에서 밀려 떨어지지 않는지, 보스전 미니언(SummonBolt) 겹침, 다굴 시 떨림 여부.

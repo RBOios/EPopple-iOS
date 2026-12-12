@@ -1026,7 +1026,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.248 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.249 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -10160,6 +10160,86 @@ final class ArenaScene: SKScene {
         layoutBadak()
     }
 
+    /// v4.249: gentle enemy-enemy separation (user request — two enemies walking
+    /// into each other overlapped exactly and read as one). DOS has no
+    /// enemy-enemy collision: the exe's scan* functions are attack scans against
+    /// the player (scanBodyAttack etc.) and Enemy::canMove/canMoveNotFall only
+    /// test floor samples, so this is a deliberate readability deviation.
+    /// Design: ground chasers only (bosses, scripted/stationary kinds, airborne,
+    /// falling, stunned, hit-reacting, attacking and cutscene-locked states are
+    /// excluded); pairs closer than 15 px (depth axis scaled x1.6, belt-scroll
+    /// compression) are pushed apart toward 16 px, at most 0.6 px/tick each
+    /// (0.75 total cap), with a 15..16 px deadzone so there is no jitter.
+    /// Displacements are accumulated from a position snapshot in x-sorted pair
+    /// order (sweep window, no O(n^2) over the whole stage) and applied per
+    /// axis through enemyGroundGate, so cliff edges/walls still stop enemies;
+    /// Chip1 patrol bounds and the Condens attr-0x20 confinement are honoured.
+    /// Fully deterministic (no randomness; exact-overlap tie-break is pair
+    /// order), so future 2P lockstep stays in sync. Player-enemy overlap is
+    /// unchanged (DOS pass-through, v4.223).
+    private func separateEnemies() {
+        guard freezeTimer == 0, !locked else { return }
+        let excluded: Set<String> = ["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler",
+                                     "Motor", "Piano", "HighQuality", "Monitor", "Diod",
+                                     "WalkBomb", "Banana", "Key2", "Bolt1"]
+        let rangeX = max(320, size.width / 2 + 80), rangeY = max(220, size.height / 2 + 80)
+        var idx: [Int] = []
+        for i in enemies.indices {
+            let e = enemies[i]
+            if e.dead || e.fallT >= 0 || e.lift != 0 || e.stun > 0 || e.react != 0 || e.tag == 2 { continue }
+            if excluded.contains(e.kind) || cfg?.enemies[e.kind]?.still == true { continue }
+            if e.bs >= 10 { continue }   // multi-attack in progress
+            if Self.simpleAttack[e.kind] != nil && e.bs == 1 { continue }
+            if e.id == catchEnemyId, case .catchHold = pstate { continue }
+            if inStage && (abs(e.x - px) > rangeX || abs(e.y - py) > rangeY) { continue }
+            idx.append(i)
+        }
+        guard idx.count > 1 else { return }
+        idx.sort { enemies[$0].x < enemies[$1].x }
+        let minD: CGFloat = 16, trigger: CGFloat = 15
+        var push: [Int: CGPoint] = [:]
+        for a in idx.indices {
+            for b in (a + 1)..<idx.count {
+                let i = idx[a], j = idx[b]
+                let dx = enemies[j].x - enemies[i].x
+                if dx >= trigger { break }   // x-sorted: later pairs are farther in x
+                let dy = (enemies[j].y - enemies[i].y) * 1.6
+                if abs(dy) >= trigger { continue }
+                if abs(enemies[i].groundZ - enemies[j].groundZ) > 12 { continue }
+                var d = hypot(dx, dy)
+                var ux: CGFloat = 1, uy: CGFloat = 0   // exact overlap: split along x by pair order
+                if d >= 0.01 { ux = dx / d; uy = dy / d } else { d = 0 }
+                if d >= trigger { continue }
+                let amt = min((minD - d) / 2, 0.6)
+                var pi = push[i] ?? .zero; pi.x -= ux * amt; pi.y -= uy * amt / 1.6; push[i] = pi
+                var pj = push[j] ?? .zero; pj.x += ux * amt; pj.y += uy * amt / 1.6; push[j] = pj
+            }
+        }
+        for i in idx {
+            guard var p = push[i] else { continue }
+            let len = hypot(p.x, p.y * 1.6)
+            if len > 0.75 { p.x *= 0.75 / len; p.y *= 0.75 / len }
+            let confined = enemies[i].kind == "Condens" && floorMap?.attr(Int(enemies[i].x), Int(sceneY(enemies[i].y))) == 0x20
+            if p.x != 0 {
+                var nx = enemies[i].x + p.x
+                if enemies[i].kind == "Chip1", enemies[i].patrolXHi > enemies[i].patrolXLo {
+                    nx = max(enemies[i].patrolXLo, min(enemies[i].patrolXHi, nx))
+                }
+                if enemyGroundGate(i, nx, enemies[i].y),
+                   !confined || floorMap?.attr(Int(nx), Int(sceneY(enemies[i].y))) == 0x20 {
+                    enemies[i].x = nx
+                }
+            }
+            if p.y != 0 {
+                let ny = enemies[i].y + p.y
+                if enemyGroundGate(i, enemies[i].x, ny),
+                   !confined || floorMap?.attr(Int(enemies[i].x), Int(sceneY(ny))) == 0x20 {
+                    enemies[i].y = ny
+                }
+            }
+        }
+    }
+
     private func stepEnemies() {
         for i in enemies.indices { refreshEnemyZ(i) }   // v4.180: z foundation sync
         for i in enemies.indices {
@@ -10330,6 +10410,7 @@ final class ArenaScene: SKScene {
             if e.dead && e.dying <= 0 { e.node.removeFromParent(); return true }
             return false
         }
+        separateEnemies()   // v4.249: keep ground enemies from stacking into one sprite
         for i in enemies.indices { refreshEnemyZ(i) }   // v4.180: lift may have changed this tick; resync before drawing by z
         for e in enemies {
             // v4.146: Motor hit-reaction shake (Motor::show, file 0xD9380): while the hold counter [0x6e] runs, the sprite
