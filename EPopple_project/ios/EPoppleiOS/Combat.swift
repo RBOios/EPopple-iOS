@@ -21,14 +21,25 @@ struct PlayerMove {
     let name: String
     let field: String      // DS field holding the damage, e.g. "0x161"
     let attackType: Int    // code passed to scanAttack in the original
+    /// v4.227: full move list (ArenaScene.moveSpec owns timing/geometry;
+    /// this table documents fields/types). JumpAttack/JumpMoveAttack
+    /// fields swap by character (CPU 0x16c/0x16b, FAN 0x16b/0x16c).
     static let all: [PlayerMove] = [
         PlayerMove(name: "Attack1", field: "0x161", attackType: 0x32),
         PlayerMove(name: "Attack2", field: "0x162", attackType: 0x32),
         PlayerMove(name: "Attack3", field: "0x163", attackType: 0x32),
+        PlayerMove(name: "Attack4", field: "0x164", attackType: 0x32),
+        PlayerMove(name: "Final", field: "0x166", attackType: 0x32),
+        PlayerMove(name: "LastFinal", field: "0x167", attackType: 0x32),
+        PlayerMove(name: "CatchFront", field: "0x168", attackType: 0x46),
+        PlayerMove(name: "CatchBack", field: "0x169", attackType: 0x47),
+        PlayerMove(name: "CatchMiddle", field: "0x16a", attackType: 0x30),
         PlayerMove(name: "JumpMoveAttack", field: "0x16b", attackType: 0x29),
         PlayerMove(name: "JumpAttack", field: "0x16c", attackType: 0x28),
         PlayerMove(name: "RunAttack", field: "0x16d", attackType: 0x2a),
         PlayerMove(name: "RunJumpAttack", field: "0x16e", attackType: 0x2b),
+        PlayerMove(name: "PowerAttack", field: "0x161", attackType: 0x32),
+        PlayerMove(name: "RocketPunch", field: "+0x89", attackType: 0x49),
     ]
 }
 

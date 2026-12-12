@@ -199,6 +199,8 @@ struct ArenaView: View {
     @ObservedObject private var gamepad = GamepadManager.shared
     @State private var gamepadHandlerID: UUID?
     @State private var suppressItemUntil = Date.distantPast   // v4.206: long-press cycle must not also fire item use on release
+    @State private var attackTouchDown = false   // v4.227 hold tracking
+    @State private var jumpTouchDown = false
     @State private var loadingImage: UIImage?   // v4.222: DOS NOW LOADING screen, shown on every stage load
     @State private var loadingWork: DispatchWorkItem?
     init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil, onGameOver: (() -> Void)? = nil) {
@@ -277,9 +279,12 @@ struct ArenaView: View {
                 }
             },
             buttonUp: { button in
+                // v4.227: attack/jump hold state (Powering, tired gate, thunder chord)
                 if button == .x { pad.gamepadItemUp(scene: scene) }
+                if button == .b { scene.attackReleased() }
+                if button == .a { scene.jumpReleased() }
             },
-            reset: { pad.gamepadReset() }
+            reset: { pad.gamepadReset(); scene.attackReleased(); scene.jumpReleased() }
         ))
     }
 
@@ -430,11 +435,13 @@ struct ArenaView: View {
                 .offset(x: 0, y: -pitch)
             itemButton(diameter: diameter)
                 .offset(x: -pitch, y: 0)
-            actionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
-                         diameter: diameter) { scene.attackPressed() }
+            holdActionButton("공격", frame: controls.state.character == "FAN" ? 1550 : 1559,
+                             diameter: diameter, down: $attackTouchDown,
+                             onDown: { scene.attackPressed() }, onUp: { scene.attackReleased() })
                 .offset(x: pitch, y: 0)
-            actionButton("점프", frame: 158,
-                         diameter: diameter) { scene.jumpPressed() }
+            holdActionButton("점프", frame: 158,
+                             diameter: diameter, down: $jumpTouchDown,
+                             onDown: { scene.jumpPressed() }, onUp: { scene.jumpReleased() })
                 .offset(x: 0, y: pitch)
         }
         .frame(width: diameter * 2.5, height: diameter * 2.5)
@@ -561,6 +568,39 @@ struct ArenaView: View {
             .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
             .contentShape(Circle())   // v4.212: circular hit area, diamond neighbours never overlap
         }
+        .accessibilityLabel(label)
+    }
+
+    /// v4.227: attack/jump button with press AND release events (hold =
+    /// Powering / tired gate / thunder chord). Same circle geometry and
+    /// art as actionButton; a zero-distance drag reports down once and
+    /// up on release, preserving simultaneous attack+jump touches.
+    private func holdActionButton(_ label: String, frame: Int, diameter: CGFloat,
+                                  down: Binding<Bool>,
+                                  onDown: @escaping () -> Void, onUp: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            if let img = actionButtonImage(frame: frame) {
+                Image(uiImage: img)
+                    .resizable()
+                    .interpolation(.none)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: diameter * 0.78, height: diameter * 0.62)
+            }
+            Text(label)
+                .font(labelFont(diameter: diameter))
+                .foregroundColor(.black.opacity(0.85))
+        }
+        .frame(width: diameter, height: diameter)
+        .background(Circle().fill(Color.white.opacity(down.wrappedValue ? 0.75 : 0.5)))
+        .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                if !down.wrappedValue { down.wrappedValue = true; onDown() }
+            }
+            .onEnded { _ in
+                down.wrappedValue = false; onUp()
+            })
         .accessibilityLabel(label)
     }
 }
