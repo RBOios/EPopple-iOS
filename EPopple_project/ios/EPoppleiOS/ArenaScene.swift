@@ -1038,7 +1038,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.265 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.266 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -3521,11 +3521,21 @@ final class ArenaScene: SKScene {
     /// draws the spark on the holes / at the player on MAP002. Sound
     /// ELECSM (46) is the port's electric-contact sound (interpretation;
     /// the shock handler's own sound call was not isolated).
+    /// v4.266: GOD does not block the shock in DOS. The spark check
+    /// (file 0x84852/0x87362) excludes only +0x35 == 4 (unhittable type:
+    /// level-up/warp/shock itself); cheat God (processCheatKey file
+    /// 0x837ac) and ItemGod/Godtime (ctor file 0xAD090) set only the
+    /// blink/invulnerability timer +0x13e and +0xef (4200 cheat / 1200
+    /// item), never +0x35, and the handler subtracts HP directly. The
+    /// port's godTimer/invuln guard therefore suppressed a shock DOS
+    /// applies (user video: GOD 8s over the holes, no shock) and is
+    /// removed; cutscene/dialogue/tag/drop/jump guards stand in for
+    /// +0x35 == 4.
     private func stepSparkFloor() {
         for i in sparkFx.indices { sparkFx[i].t += 1; sparkFx[i].node.show(min(sparkFx[i].t / 2, 10)) }   // EffectSPARK table: frame = counter/2, dies after counter 21
         sparkFx.removeAll { if $0.t > 21 { $0.node.removeFromParent(); return true }; return false }
-        guard inStage, let f = floorMap, !playerDead, invuln == 0, godTimer == 0,
-              jumpT < 0, fallT < 0, dropT < 0, tagT < 0, !locked, !dialogActive else { return }
+        guard inStage, let f = floorMap, !playerDead,
+              jumpT < 0, fallT < 0, dropT < 0, tagT < 0, !locked, !dialogActive else { return }   // v4.266: no godTimer/invuln guard — DOS spark bypasses the +0x13e timer (see above)
         if case .shock = pstate { return }
         if case .thunder = pstate { return }
         if case .slip = pstate { return }
@@ -3558,7 +3568,7 @@ final class ArenaScene: SKScene {
             GameLog.log("DEAD cause=spark dmg=\(scaled) raw=6 lives=\(lives) pos=(\(Int(px)),\(my)) stage=\(stage)")
         } else {
             pstate = .shock(0, hitRight ? -1 : 1)
-            GameLog.log("SPARK dmg=\(scaled) raw=6 hp=\(pHP) pos=(\(Int(px)),\(my)) stage=\(stage)", key: "spark")
+            GameLog.log("SPARK dmg=\(scaled) raw=6 hp=\(pHP) god=\(godTimer) pos=(\(Int(px)),\(my)) stage=\(stage)", key: "spark")
         }
     }
 
