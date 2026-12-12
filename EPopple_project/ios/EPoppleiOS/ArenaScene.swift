@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.258 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.259 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -6521,7 +6521,14 @@ final class ArenaScene: SKScene {
             case 7:
                 stepE1Motor(); freeze = true
                 if e1MotorX == 1485 && e1MotorY == 1135 && e1MotorState == 3 {
-                    player.facingLeft = true
+                    // v4.259: face each other for the dialog. The DOS
+                    // state-8 facing write (comment above) turned the
+                    // player AWAY from the motor (player auto-walks to
+                    // x1420, motor waits at x1485, so facing left is
+                    // back-to-back — user screenshot), and the motor
+                    // arrived walking east so it also faced away.
+                    player.facingLeft = e1MotorX < px
+                    e1MotorNode?.facingLeft = px < e1MotorX
                     ev4Phase = 8; ev4T = 0
                     startDialog("MAP000_EV4", force: true)
                     GameLog.log("EV4 dialog start stage=MAP000")
@@ -6530,6 +6537,8 @@ final class ArenaScene: SKScene {
                 // Motor pose 4 on page 0, pose 3 on the player page
                 // (process file 0xB655B/0xB66C0).
                 if dialogActive {
+                    player.facingLeft = e1MotorX < px   // v4.259: keep facing each other all dialog
+                    e1MotorNode?.facingLeft = px < e1MotorX
                     let want = dlgIdx >= 4 ? 3 : 4
                     if e1MotorState != want { e1MotorState = want; e1MotorT = 0 }
                     stepE1Motor(); stepDialog(); freeze = true
@@ -6538,14 +6547,31 @@ final class ArenaScene: SKScene {
                     // control restored at once (EnemyInfo[101] was never
                     // registered — ctor index 0, file 0xB5E47).
                     e1MotorState = 6; e1MotorT = 0
-                    camOverride = nil; enterStand(); idleTick = 0
+                    // v4.259: do NOT drop camOverride here. Releasing
+                    // it in one tick handed the camera to the follow
+                    // deadzone from the scripted pan centre, so the
+                    // stage/backdrop framing jumped after the event
+                    // (user photos 1 vs 2). Phase 9 pans back to the
+                    // follow framing while the motor flies off, then
+                    // releases — camBase tracks camOverride in
+                    // refreshPlayer, so the deadzone resumes from the
+                    // panned position with no snap.
+                    enterStand(); idleTick = 0
                     map000Ev4Done = true; autoSave()
                     ev4Phase = 9; ev4T = 0
                     GameLog.log("EV4 done, control restored stage=MAP000")
                 }
             default:   // 9: fly-off alongside normal play
                 stepE1Motor()
-                if e1MotorNode == nil { ev4Phase = -1 }
+                // v4.259: smooth camera return (see phase 8). Target
+                // is the follow framing seed (player + 40, clamped);
+                // control is already restored, so the target tracks
+                // the player if they move during the fly-off.
+                if camOverride != nil,
+                   panCamera(to: clampedCamera(CGPoint(x: px, y: py + 40)), speedX: 3, speedY: 3) {
+                    camOverride = nil
+                }
+                if e1MotorNode == nil { camOverride = nil; ev4Phase = -1 }
             }
         }
         // ---- ControlEvent3 ----
