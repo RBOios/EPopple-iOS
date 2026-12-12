@@ -1038,7 +1038,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.263 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.264 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1517,7 +1517,7 @@ final class ArenaScene: SKScene {
         guard let f = floorMap else { return true }
         let cz = f.z(Int(nx), Int(mapH - ny))
         if !f.isReal(cz) && cz != 1 { return false }   // wall/empty marker blocks
-        // v4.263: tall terrain objects (transformer box, canister —
+        // v4.262: tall terrain objects (transformer box, canister —
         // user screenshots: player overlapping/climbing onto them).
         // DOS canGoLTRT/UPDN (0x3DC90/0x3DB90) refuse any of the three
         // support samples (x-8, x, x+8) above z+6, so the object
