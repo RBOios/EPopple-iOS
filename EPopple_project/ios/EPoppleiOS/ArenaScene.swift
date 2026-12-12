@@ -279,6 +279,7 @@ final class ArenaScene: SKScene {
     // (CharSwitchRevive: 36 charges, min 0.2 s apart -> revive at 2 HP).
     private var otherHP = 56
     private var otherHeat = 0, otherHeatPending = 0
+    private var otherHeatCool = 0   // v4.252: inactive cooling counter (ticks)
     private var partnerDown = false
     private var reviveCharge = 0, reviveLastChargeTick = -100
     private var tagCooldown = 0          // mod switch_cooldown_duration 0.3 s
@@ -1035,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.251 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.252 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -7536,7 +7537,7 @@ final class ArenaScene: SKScene {
         let targetLevel = otherLevel, targetGems = otherGems, targetHP = otherHP
         let targetHeat = otherHeat, targetHeatPending = otherHeatPending
         otherLevel = level; otherGems = gems; otherHP = max(0, pHP)
-        otherHeat = heat; otherHeatPending = heatPending
+        otherHeat = heat; otherHeatPending = heatPending; otherHeatCool = 0   // v4.252: resting cooling starts now
         swappingCharacter = true
         character = to                 // didSet rebuilds sprites, no reset
         if level != targetLevel { level = targetLevel }   // didSet rebuilds at target level
@@ -9044,6 +9045,35 @@ final class ArenaScene: SKScene {
         }
     }
 
+    /// v4.252 (user request): the tagged-out partner rests, so their
+    /// heat gauge cools while inactive. Before this, otherHeat was
+    /// frozen at whatever it was when swapped out — an overheated
+    /// character came back still overheated. Rate: 1 unit per 6 ticks
+    /// at 60 ticks/s = 10/s, so a full 108 gauge empties in ~10.8 s
+    /// and drops below the tired threshold (>74) in ~3.4 s. For
+    /// comparison the active character cools 1 per 16 ticks while
+    /// standing/walking (DOS A_Stand/A_Walk dec [+0x9a] every 16
+    /// ticks, docs/HEAT.md) — resting off-screen is ~2.7x faster.
+    /// Queued positive pending dissipates first instead of raising
+    /// the gauge; queued negative pending (Drink/cheat) still drains
+    /// 1/tick into the gauge like processHeatGauge. Swapping back in
+    /// early keeps the remaining heat (still >74 -> tired again at
+    /// combo end, as before). Heat is not in the save file, so
+    /// CONTINUE starts both gauges at 0 (fully cooled).
+    private func stepOtherHeatCooling() {
+        if otherHeatPending < 0 {
+            otherHeat -= 1; otherHeatPending += 1
+            if otherHeat < 0 { otherHeat = 0; otherHeatPending = 0 }
+        }
+        guard otherHeat > 0 || otherHeatPending > 0 else { otherHeatCool = 0; return }
+        otherHeatCool += 1
+        if otherHeatCool >= 6 {
+            otherHeatCool = 0
+            if otherHeatPending > 0 { otherHeatPending -= 1 }
+            else if otherHeat > 0 { otherHeat -= 1 }
+        }
+    }
+
     private func step() {
         halfRateTick += 1   // v4.233: presentation half-rate gate
         stepEntryFade()   // v4.230 (P4): fade-in ticks through dialog/drop freezes
@@ -9058,6 +9088,7 @@ final class ArenaScene: SKScene {
         stepOckBack()   // v4.200: BadakControl parallax drift (control-list actor, runs through the dialog)
         updateBossBar()   // v4.174: boss show draws the bar every tick, dialogs included
         if tagCooldown > 0, tagT < 0 { tagCooldown -= 1 }   // v4.239: 0.3 s between tags
+        stepOtherHeatCooling()   // v4.252: tagged-out partner's heat cools (also during tag/dialog)
         if tagT >= 0 { stepTag(); invuln = max(invuln, 2) }   // v4.243: enemies/bosses/projectiles keep stepping during the tag (user request; was a world freeze like the mod pause). Player control is locked below and hurtPlayer/startSlip refuse damage until beam-in lands.
         if gameOverPhase > 0 { if halfRate { stepGameOver() }; return }   // v4.233: half-rate presentation   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
