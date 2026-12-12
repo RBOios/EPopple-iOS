@@ -284,7 +284,7 @@ final class ArenaScene: SKScene {
     private var tagCooldown = 0          // mod switch_cooldown_duration 0.3 s
     private var tagT = -1                // >=0: tag warp presentation running (v4.243: world keeps running, player locked + invulnerable)
     private var tagForced = false        // forced tag after death -> 0.75 s invulnerability (mod switch_invulnerability_duration)
-    private var tagDropZ: CGFloat = 0    // incoming character beam-in height above the ground point
+    private var tagAlpha: CGFloat = 1    // v4.247: incoming character materialize alpha (0 until beam lands)
     private var tagGhost: ActorNode?     // outgoing character beam-out node
     private var tagBeam: SKSpriteNode?   // beam column effect
     static func maxHPForLevel(_ lv: String) -> Int { ["1": 56, "2": 76, "3": 108, "4": 164, "5": 216, "Sp": 216][lv] ?? 56 }
@@ -1026,7 +1026,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.246 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.248 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -6833,7 +6833,7 @@ final class ArenaScene: SKScene {
     func reset() {
         // v4.243: a gate/warp stage change can land mid-tag now that the
         // world runs during beam-in; drop the presentation state.
-        tagT = -1; tagDropZ = 0; tagGhost?.removeFromParent(); tagGhost = nil; tagBeam?.removeFromParent(); tagBeam = nil
+        tagT = -1; tagAlpha = 1; tagGhost?.removeFromParent(); tagGhost = nil; tagBeam?.removeFromParent(); tagBeam = nil
         cheatBuffer = ""   // v4.238: initCheatBuffer on stage entry (exe playStage* loops)
         interpSnapAll = true   // v4.215: reset/stage entry — no interpolation slide
         hpDisplay = -1   // v4.230: HP bar re-seeds on entry, no drain across stages
@@ -7398,10 +7398,16 @@ final class ArenaScene: SKScene {
         ghost.zPosition = 2000 - py
         ghost.show(from == "FAN" ? 30 : 62)   // idle frame
         addChild(ghost); tagGhost = ghost
-        let beam = SKSpriteNode(color: SKColor(red: 0.55, green: 0.85, blue: 1, alpha: 0.35),
-                                size: CGSize(width: 26, height: 220))
-        beam.anchorPoint = CGPoint(x: 0.5, y: 0)
-        beam.position = CGPoint(x: px, y: py - 4)
+        // v4.247 MMX sequence: the beam column descends first and only
+        // then the character materializes (user request). v4.248: beam
+        // texture is the mod's actual beam sprite (x_sprites frame 0,
+        // "beam" tag; user approved bringing the asset over), top-
+        // anchored so it can extend downward to the ground point.
+        let beam = SKSpriteNode(texture: Self.tagBeamTexture(),
+                                size: CGSize(width: 24, height: 1))
+        beam.anchorPoint = CGPoint(x: 0.5, y: 1)
+        beam.position = CGPoint(x: px, y: py + 216)
+        beam.blendMode = .add
         beam.zPosition = 1999 - py
         addChild(beam); tagBeam = beam
         // Exchange per-character state (level/gems/HP/heat).
@@ -7420,30 +7426,59 @@ final class ArenaScene: SKScene {
         hpDisplay = CGFloat(pHP)       // HUD gauge switches with the character (mod tween_switch_active_hp_bar)
         jumpT = -1; airAttackMove = -1; pz = 0   // mod: air abilities/horizontal velocity reset on switch
         moveQX = 0; moveQY = 0; enterStand()
-        tagT = 0; tagForced = forced; tagDropZ = 120
+        tagT = 0; tagForced = forced; tagAlpha = 0   // v4.247: incoming hidden until beam lands
         refreshPlayer(); publishControlState(force: true)
         Sfx.play("TAGSWAP")   // v4.241: mod beam sound (MMX Fade Out, pitch 1.19, -3.5 dB baked)
         GameLog.log("TAG \(from) Lv\(otherLevel) hp=\(otherHP)/\(otherMaxHP) -> \(to) Lv\(level) hp=\(pHP)/\(maxHP) forced=\(forced) stage=\(stage.isEmpty ? "flat" : stage)")
         autoSave()   // saved character/level/gems/HP + other* now reflect the tag
     }
 
-    /// Tag warp presentation, one tick (world running): outgoing ghost beams up
-    /// and fades, incoming drops in from above (mod WarpOut ascend
-    /// 690 px/s to -224, WarpIn descend 420 px/s from -160; scaled to
-    /// EPopple proportions, ~0.45 s total at 60 ticks). Ends with the
-    /// 0.3 s tag cooldown and, after a forced tag, 0.75 s invuln.
+    /// Tag warp presentation, one tick (world running), v4.247 MMX
+    /// sequence (user: "빛줄기 다 내려오고 나서 캐릭이 나타나잖아"):
+    /// ticks 1-10  beam column descends from above to the ground point
+    ///             while the outgoing ghost dematerializes in place;
+    /// ticks 11-18 incoming character materializes at the ground point
+    ///             inside the full beam (alpha ramp with flicker);
+    /// ticks 19-30 beam retracts upward and fades.
+    /// Total 30 ticks = 0.5 s at 60. Player locked + invulnerable for
+    /// the whole sequence; enemies keep stepping (v4.243). Air tag:
+    /// jump is cancelled in performSwap (pz = 0), so the beam lands on
+    /// the belt ground point and the character appears there.
+    /// Ends with the 0.3 s tag cooldown and, after a forced tag,
+    /// 0.75 s invulnerability.
     private func stepTag() {
         tagT += 1
         if let g = tagGhost {
-            g.position.y += 690 / 60
-            g.alpha = max(0, 1 - CGFloat(tagT) / 22)
-            if tagT >= 22 { g.removeFromParent(); tagGhost = nil }
+            g.alpha = max(0, 1 - CGFloat(tagT) / 8)
+            if tagT > 4 { g.position.y += 2 }
+            if tagT >= 8 { g.removeFromParent(); tagGhost = nil }
         }
-        tagDropZ = max(0, 120 - CGFloat(tagT) * (420 / 60))
-        if let b = tagBeam { b.alpha = 0.35 * (0.6 + 0.4 * sin(CGFloat(tagT) * 0.9)) }
+        if let b = tagBeam {
+            let full: CGFloat = 220
+            if tagT <= 10 {
+                b.size.height = max(1, full * CGFloat(tagT) / 10)
+                b.alpha = 0.9
+            } else if tagT <= 18 {
+                b.size.height = full
+                b.alpha = 0.75 + 0.25 * sin(CGFloat(tagT) * 1.4)
+            } else {
+                let k = CGFloat(tagT - 18) / 12
+                b.size.height = max(1, full * (1 - k))
+                b.alpha = 0.9 * (1 - k)
+            }
+            b.size.width = 24 + 2 * sin(CGFloat(tagT) * 0.9)
+        }
+        if tagT <= 10 {
+            tagAlpha = 0
+        } else if tagT <= 18 {
+            let k = CGFloat(tagT - 10) / 8
+            tagAlpha = tagT % 2 == 0 ? k : min(1, k + 0.25)   // materialize flicker
+        } else {
+            tagAlpha = 1
+        }
         refreshPlayer()
-        if tagT >= 27 {
-            tagT = -1; tagDropZ = 0
+        if tagT >= 30 {
+            tagT = -1; tagAlpha = 1
             tagBeam?.removeFromParent(); tagBeam = nil
             tagGhost?.removeFromParent(); tagGhost = nil
             tagCooldown = 18   // 0.3 s
@@ -7451,6 +7486,50 @@ final class ArenaScene: SKScene {
             tagForced = false
             refreshPlayer()
         }
+    }
+
+    /// v4.248: tag beam texture — the mod's actual beam sprite
+    /// (src/Actors/Player/x_sprites/x.png frame 0, Aseprite tag
+    /// "beam", 8x48 blue/white streak; extracted from the user's
+    /// archive with approval, tight-cropped and 4x nearest-upscaled
+    /// to Effects/tagbeam.png 32x192, loose like Audio/TAGSWAP.flac).
+    /// Nearest filtering keeps the pixel look in SD and HD alike.
+    /// Falls back to the v4.247 generated gradient if the file is
+    /// missing. Drawn once and cached; stretched by the beam node
+    /// (24 wide, up to 220 tall), additive-blended.
+    private static var cachedTagBeamTexture: SKTexture?
+    private static func tagBeamTexture() -> SKTexture {
+        if let t = cachedTagBeamTexture { return t }
+        if let d = Library.data("Effects/tagbeam.png"), let img = UIImage(data: d) {
+            let tex = SKTexture(image: img)
+            tex.filteringMode = .nearest
+            cachedTagBeamTexture = tex
+            return tex
+        }
+        GameLog.log("TAG beam asset missing, generated fallback", key: "tagbeam")
+        let w = 32, h = 64
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h))
+        let img = renderer.image { ctx in
+            for x in 0..<w {
+                let d = abs(CGFloat(x) - CGFloat(w - 1) / 2) / (CGFloat(w) / 2)   // 0 centre, 1 edge
+                let a = max(0, 1 - d * d)
+                let col = UIColor(red: 0.65 + 0.35 * (1 - d), green: 0.9, blue: 1, alpha: a)
+                col.setFill()
+                ctx.fill(CGRect(x: x, y: 0, width: 1, height: h))
+            }
+            // vertical end fades
+            for y in 0..<h {
+                let edge = min(CGFloat(y), CGFloat(h - 1 - y)) / 10
+                if edge < 1 {
+                    UIColor(white: 0, alpha: (1 - edge) * 0.85).setFill()
+                    ctx.fill(CGRect(x: 0, y: y, width: w, height: 1))
+                }
+            }
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .linear
+        cachedTagBeamTexture = tex
+        return tex
     }
 
     /// v4.239: CharSwitchRevive — while the partner is down, enemy
@@ -12427,7 +12506,7 @@ final class ArenaScene: SKScene {
 
     private func refreshPlayer() {
         guard let c = chr else { return }
-        player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0) + tagDropZ)   // v4.239: beam-in descent
+        player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0))   // v4.247: no descent; character materializes at ground point
         if inStage {
             // v4.214: follow/MAPOCK centres are clamped into the map for
             // the current viewport (clampedCamera; small maps like the
@@ -12464,7 +12543,7 @@ final class ArenaScene: SKScene {
             updateBackdrop()   // v4.223: parallax back layer follows the camera
         }
         player.zPosition = 2000 - py
-        player.alpha = invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1
+        player.alpha = tagT >= 0 ? tagAlpha : (invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1)   // v4.247: hidden until beam lands
         if dropT >= 0 { if dropHalf { player.show((character == "FAN" ? 1756 : 1741) + max(dropT - 1, 0) % 9) } else { player.show(0) }; return }      // state 0x42 (0x94FC0): entrance frames 1741+counter%9 (CPU) / 1756+counter%9 (FAN), all present in the LV1..SP sets; state 0x41 (0x6e961): frame 0 while dropping in
         if levelUpT > 0 {       // A_LevelUpStart 0x4b212: player frame = 0x361 + counter (+0x12e, 0..0x99), same numbering in every level set
             player.show(0x361 + min(levelUpT - 1, 0x99)); return

@@ -1,4 +1,4 @@
-# 일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (1.0, 내부 v4.246)
+# 일렉트로닉 퍼플(Electronic Popple) iOS 리메이크 (1.0, 내부 v4.248)
 
 DOS 원작을 기준으로 다시 만든 iOS 버전. 원본 게임 파일은 포함하지 않음.
 에셋은 안드로이드 APK 추출본과 DOS 원작(.PSP 해독 복원 포함)에서 가져옴.
