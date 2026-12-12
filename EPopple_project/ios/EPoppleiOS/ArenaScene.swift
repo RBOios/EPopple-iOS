@@ -282,7 +282,7 @@ final class ArenaScene: SKScene {
     private var partnerDown = false
     private var reviveCharge = 0, reviveLastChargeTick = -100
     private var tagCooldown = 0          // mod switch_cooldown_duration 0.3 s
-    private var tagT = -1                // >=0: tag warp presentation running (world frozen, like the mod's pause)
+    private var tagT = -1                // >=0: tag warp presentation running (v4.243: world keeps running, player locked + invulnerable)
     private var tagForced = false        // forced tag after death -> 0.75 s invulnerability (mod switch_invulnerability_duration)
     private var tagDropZ: CGFloat = 0    // incoming character beam-in height above the ground point
     private var tagGhost: ActorNode?     // outgoing character beam-out node
@@ -1009,7 +1009,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.227 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.243 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1167,16 +1167,15 @@ final class ArenaScene: SKScene {
     /// from the superclass initialiser): every node touched is optional or
     /// a stored property with a default.
     private func layoutViewport() {
-        // v4.222: bottom-left cluster, offset right of the virtual
-        // joystick footprint so the stick never covers it: phone stick
-        // (28pt margin + 120pt, v4.236) is ~102 scene units wide at
-        // 270-tall viewport, pad (24 + 150)pt ~76 units at 360-tall;
-        // origin at safe-left + 124 clears both and stays put
-        // when the pad auto-hides under a gamepad (v4.217). Cluster:
-        // text row on top, icon + lives left, HP bar, heat bar below
-        // (DOS order: energy y182 above heat y192 in top-down coords).
-        let hudX = -size.width / 2 + safeInsetsScene.left + 124
-        let hudY = -size.height / 2 + safeInsetsScene.bottom + 10   // v4.230 (U2): clear of home indicator / rounded corner
+        // v4.243: HUD cluster moved top-left under the GEM/LV row
+        // (user request; the v4.222 bottom-left cluster sat offset
+        // right of the joystick, which put the 116-wide bars near
+        // screen centre on a 585-wide phone viewport and the icons
+        // far from the bars). Bar/icon sizes are unchanged native
+        // scene units (HP frame 116x10, fill 108) at any viewport.
+        // Cluster width 160 from the safe-left edge ends at x=-78 on
+        // phone (585 wide, safe-left 40) / x=-66 on pad (480 wide),
+        // clear of the centred boss bar (x -58..62).
         // v4.223: DOS layout at native scale: gem/LV small top-left
         // (Gemstatus at screen (4,4)); bottom-left icon + orange lives
         // digits, 108px energy bar above 108px heat gauge.
@@ -1189,29 +1188,33 @@ final class ArenaScene: SKScene {
         // overlapped the 12px V into the level digit (garbled glyphs in
         // the user screenshot). Extra top/left margin clears the rounded
         // corner even if the safe-area report lags a rotation.
-        let gemX = -size.width / 2 + safeInsetsScene.left + 14
-        let gemY = size.height / 2 - safeInsetsScene.top - 12
+        let gemX = -size.width / 2 + safeInsetsScene.left + 16
+        let gemY = size.height / 2 - safeInsetsScene.top - 16   // v4.243: extra top margin (GEM row sat against the top black band in the user screenshot)
         hudGemIcon.position = CGPoint(x: gemX, y: gemY)
         for (i, n) in hudGemDigits.enumerated() { n.position = CGPoint(x: gemX + 18 + CGFloat(i) * 8, y: gemY) }
         let lvX = gemX + 18 + 7 * 8 + 6
         hudLvNodes[0].position = CGPoint(x: lvX, y: gemY)          // L (8 wide)
         hudLvNodes[1].position = CGPoint(x: lvX + 8, y: gemY)      // V (12 wide)
         hudLvNodes[2].position = CGPoint(x: lvX + 20, y: gemY)     // level digit
-        hud.position = CGPoint(x: gemX, y: gemY - 16)
-        hudOtherIcon.position = CGPoint(x: hudX + 2, y: hudY + 23)   // v4.239: inactive, up-left behind the active icon
-        hudOtherFrame.position = CGPoint(x: hudX + 36, y: hudY + 31) // inactive gauge behind/above the active HP bar
-        hudOtherFill.position = CGPoint(x: hudX + 40, y: hudY + 31)
-        hudIcon.position = CGPoint(x: hudX + 10, y: hudY + 14)
-        hudLives2.position = CGPoint(x: hudX + 22, y: hudY + 14)   // tens (DOS x20)
-        hudLives1.position = CGPoint(x: hudX + 22, y: hudY + 14)   // ones; shifted right in update when tens shown
-        hpFrame.position = CGPoint(x: hudX + 44, y: hudY + 20)
-        hpBarFill.position = CGPoint(x: hudX + 48, y: hudY + 20)
-        hpShine.position = CGPoint(x: hudX + 48, y: hudY + 21.5)
-        hpSeg2.position = CGPoint(x: hudX + 48, y: hudY + 23.5)   // v4.230: 2nd 108px segment row
-        hpSeg3.position = CGPoint(x: hudX + 48, y: hudY + 16.5)   // v4.230: 3rd segment row
-        heatFrame.position = CGPoint(x: hudX + 44, y: hudY + 8)
-        heatBarFill.position = CGPoint(x: hudX + 48, y: hudY + 8)
-        heatShine.position = CGPoint(x: hudX + 48, y: hudY + 9)
+        // v4.243: cluster under GEM/LV (gem row is 12 tall, top-anchored
+        // at gemY): inactive gauge, active HP bar, heat bar stacked
+        // downward; icons + lives at the left of the bars; the suffix
+        // label under the cluster.
+        hud.position = CGPoint(x: gemX, y: gemY - 62)
+        hudOtherIcon.position = CGPoint(x: gemX + 2, y: gemY - 27)   // v4.239: inactive, up-left behind the active icon
+        hudOtherFrame.position = CGPoint(x: gemX + 36, y: gemY - 20) // inactive gauge behind/above the active HP bar
+        hudOtherFill.position = CGPoint(x: gemX + 40, y: gemY - 20)
+        hudIcon.position = CGPoint(x: gemX + 10, y: gemY - 36)
+        hudLives2.position = CGPoint(x: gemX + 22, y: gemY - 36)   // tens (DOS x20)
+        hudLives1.position = CGPoint(x: gemX + 22, y: gemY - 36)   // ones; shifted right in update when tens shown
+        hpFrame.position = CGPoint(x: gemX + 44, y: gemY - 30)
+        hpBarFill.position = CGPoint(x: gemX + 48, y: gemY - 30)
+        hpShine.position = CGPoint(x: gemX + 48, y: gemY - 28.5)
+        hpSeg2.position = CGPoint(x: gemX + 48, y: gemY - 26.5)   // v4.230: 2nd 108px segment row
+        hpSeg3.position = CGPoint(x: gemX + 48, y: gemY - 33.5)   // v4.230: 3rd segment row
+        heatFrame.position = CGPoint(x: gemX + 44, y: gemY - 42)
+        heatBarFill.position = CGPoint(x: gemX + 48, y: gemY - 42)
+        heatShine.position = CGPoint(x: gemX + 48, y: gemY - 41)
         if let floor = arenaFloor {
             floor.path = CGPath(rect: CGRect(x: 0, y: floorMin - 8, width: size.width, height: floorMax - floorMin + 60), transform: nil)
         }
@@ -1876,6 +1879,81 @@ final class ArenaScene: SKScene {
                 (1390, 1536, [170, 70, 0]), (638, 1505, [170, 70, 0])]
             for g in guards { stageSpawns.append((cls: "Snow", x: g.0, y: sceneY(g.1), done: false, sp: g.2, tag: 2)) }
         }
+    }
+
+
+    /// v4.243: stage-entry warm-up, called by ArenaView on the next
+    /// run-loop tick after a stage load, while the NOW LOADING screen
+    /// is up and the scene is paused. User report: heavy stutter while
+    /// READY shows, smoothing out after a bit — first-use costs were
+    /// all landing in the first gameplay seconds: HD stage/backdrop
+    /// texture upload, per-part PNG decode + player halo-strip for
+    /// every newly seen sprite, HUD run-icon frame composition
+    /// (23-32 frames) plus a fresh SKTexture upload every 2 ticks
+    /// (now cached, Library.frameTexture), and a burst of synchronous
+    /// launch.log writes for HD-missing assets (now silent). This
+    /// decodes/composes the stage's working set up front and asks
+    /// SpriteKit to GPU-upload it during the loading pause; the
+    /// synchronous decode blocks one loading-screen frame instead of
+    /// gameplay frames. NOW LOADING duration/flow unchanged.
+    func warmUpStageAssets() {
+        var textures: [SKTexture] = []
+        var seen = Set<ObjectIdentifier>()
+        func add(_ t: SKTexture?) {
+            guard let t, seen.insert(ObjectIdentifier(t)).inserted else { return }
+            textures.append(t)
+        }
+        add(bg?.texture)
+        for n in backdropNodes { add(n.texture) }
+        for n in edgeFillNodes { add(n.texture) }
+        for n in readyNodes { add(n.texture) }
+        // HUD sprite row: gem animation, digits, slash, LV, lives, READY.
+        for idx in Array(0x171...0x17A) + Array(0x117...0x120) + [0x223, 0x1BF, 0x1C1]
+            + Array(0x121...0x12A) + [455, 456] {
+            add(Library.partTexture(set: "ITEM17", index: idx)?.0)
+        }
+        // Item-button pickup sprites (ArenaView frames).
+        for f in [224, 193, 219, 323, 245, 271, 112, 121] {
+            _ = Library.frameImage(set: "ITEM17", frame: f)
+        }
+        // Both characters at their stored forms: HUD run cycle + idle
+        // (frameTexture cache), attack/jump/swap button images, and
+        // the player part textures for idle/walk/run/attack frames
+        // (decode + halo-strip happen here, not mid-READY).
+        for (ch, lv) in [(character, level), (otherCharacter, otherLevel)] {
+            let set = ch + "LV" + (lv == "Sp" ? "SP" : lv) + "X"
+            let runBase = ch == "FAN" ? 120 : 124
+            let runCount = ch == "FAN" ? 32 : 23
+            for f in runBase..<(runBase + runCount) { add(Library.frameTexture(set: set, frame: f)?.0) }
+            add(Library.frameTexture(set: set, frame: ch == "FAN" ? 30 : 62)?.0)
+            for f in [ch == "FAN" ? 1550 : 1559, 158] { _ = Library.frameImage(set: set, frame: f) }
+            if let fs = Library.frameSet(set), let c = cfg?.chars[ch] {
+                var frames = Set<Int>([c.idle, c.hurtBase])
+                for f in c.walkBase..<(c.walkBase + max(1, c.walkMod)) { frames.insert(f) }
+                for f in runBase..<(runBase + runCount) { frames.insert(f) }
+                for a in c.attacks { for f in a.base..<(a.base + 24) { frames.insert(f) } }
+                var parts = Set<Int>()
+                for f in frames where f >= 0 && f < fs.frames.count {
+                    let p = fs.frames[f].p
+                    for i in stride(from: 0, to: p.count - 2, by: 3) { parts.insert(p[i]) }
+                }
+                for idx in parts { add(Library.partTexture(set: set, index: idx)?.0) }
+            }
+        }
+        // Enemy kinds placed in this stage: walk-cycle part textures.
+        var kinds = Set<String>()
+        for s in stageSpawns { kinds.insert(s.cls) }
+        for kind in kinds {
+            guard let k = cfg?.enemies[kind], let fs = Library.frameSet(k.set) else { continue }
+            var parts = Set<Int>()
+            for f in k.walkBase..<(k.walkBase + max(1, k.walkMod)) where f >= 0 && f < fs.frames.count {
+                let p = fs.frames[f].p
+                for i in stride(from: 0, to: p.count - 2, by: 3) { parts.insert(p[i]) }
+            }
+            for idx in parts { add(Library.partTexture(set: k.set, index: idx)?.0) }
+        }
+        Library.preloadTextures(textures)
+        GameLog.log("WARM stage=\(stage.isEmpty ? "flat" : stage) textures=\(textures.count) hd=\(Library.hd)")
     }
 
     // DiskSaw floor trap (exe 0x379F0 ctor / 0x37A60 process / 0x37BC0 scan; set KEY2X, frames 0xa2e..0xa44). Cycle: hidden (wait) -> emerge (frames 0xa2e+t/div,
@@ -6660,6 +6738,9 @@ final class ArenaScene: SKScene {
     }
 
     func reset() {
+        // v4.243: a gate/warp stage change can land mid-tag now that the
+        // world runs during beam-in; drop the presentation state.
+        tagT = -1; tagDropZ = 0; tagGhost?.removeFromParent(); tagGhost = nil; tagBeam?.removeFromParent(); tagBeam = nil
         cheatBuffer = ""   // v4.238: initCheatBuffer on stage entry (exe playStage* loops)
         interpSnapAll = true   // v4.215: reset/stage entry — no interpolation slide
         hpDisplay = -1   // v4.230: HP bar re-seeds on entry, no drain across stages
@@ -7171,6 +7252,7 @@ final class ArenaScene: SKScene {
     /// > 10 (EffectQuake 1, counter reset to 20), stand again at counter > 0x9e.
     /// Port: slide in the facing direction decaying over ~159 ticks.
     private func startSlip() {
+        if tagT >= 0 { return }   // v4.243: no slip/damage during beam-in
         if godTimer > 0 { return }
         if case .thunder = pstate { return }   // v4.227 unhittable during thunder
         pHP -= scaledIncomingDamage(4); invuln = max(invuln, 40)   // v4.242: DOS slip dmg 4 -> 3; slip state itself is unhittable (hurtPlayer guard); entry invuln preserved
@@ -7209,8 +7291,9 @@ final class ArenaScene: SKScene {
     }
 
     /// Shared tag execution (manual + forced after death). The logical
-    /// swap happens at once; the warp presentation then runs frozen
-    /// (stepTag) like the mod's CharacterSwitch pause.
+    /// swap happens at once; the warp presentation then runs (stepTag)
+    /// while the world keeps stepping (v4.243, user request — the mod
+    /// pauses; here only the player is locked/invulnerable).
     private func performSwap(forced: Bool) {
         let from = character, to = otherCharacter
         let facing = player.facingLeft
@@ -7251,7 +7334,7 @@ final class ArenaScene: SKScene {
         autoSave()   // saved character/level/gems/HP + other* now reflect the tag
     }
 
-    /// Tag warp presentation, one frozen tick: outgoing ghost beams up
+    /// Tag warp presentation, one tick (world running): outgoing ghost beams up
     /// and fades, incoming drops in from above (mod WarpOut ascend
     /// 690 px/s to -224, WarpIn descend 420 px/s from -160; scaled to
     /// EPopple proportions, ~0.45 s total at 60 ticks). Ends with the
@@ -8585,7 +8668,7 @@ final class ArenaScene: SKScene {
         stepOckBack()   // v4.200: BadakControl parallax drift (control-list actor, runs through the dialog)
         updateBossBar()   // v4.174: boss show draws the bar every tick, dialogs included
         if tagCooldown > 0, tagT < 0 { tagCooldown -= 1 }   // v4.239: 0.3 s between tags
-        if tagT >= 0 { stepTag(); return }   // v4.239: tag warp freezes the world (mod CharacterSwitch pause)
+        if tagT >= 0 { stepTag(); invuln = max(invuln, 2) }   // v4.243: enemies/bosses/projectiles keep stepping during the tag (user request; was a world freeze like the mod pause). Player control is locked below and hurtPlayer/startSlip refuse damage until beam-in lands.
         if gameOverPhase > 0 { if halfRate { stepGameOver() }; return }   // v4.233: half-rate presentation   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if stepMap000Events() { refreshPlayer(); return }   // v4.193: MAP000 ControlEvent3/4 cutscene phases freeze the world; armed/fight/condenser run alongside
@@ -8616,7 +8699,7 @@ final class ArenaScene: SKScene {
                 else { GameLog.log("REVIVE landed pos=(\(Int(px)),\(Int(py))) invuln=200") }
             }
         }
-        if levelUpT > 0 { if halfRate { stepLevelUp() } } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey() }   // v4.183: conveyor displacement after the player's own move
+        if levelUpT > 0 { if halfRate { stepLevelUp() } } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else if tagT >= 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey() }   // v4.183: conveyor displacement after the player's own move; v4.243: tag locks player movement (beam holds position, incl. mid-air) while the world runs
         if !(dropT >= 0 && dropHalf) { stepEnemies() }   // v4.147: the boss holds its spawn pose until the entry drop lands (exe: Ocking sits in idle state 0x11 through the dialog; without this it could move/attack during the ~26-tick fall and the v4.140 dialog tail would point at the wrong place)
         spawnTimer -= 1
         stepPlanted(); stepMissiles(); stepPoppleShots(); stepRockets()
@@ -8760,11 +8843,11 @@ final class ArenaScene: SKScene {
         if iconSig != hudIconSig {
             hudIconSig = iconSig
             let set = character + "LV" + (level == "Sp" ? "SP" : level) + "X"
-            if let img = Library.frameImage(set: set, frame: iconFrame)
-                ?? Library.frameImage(set: character + "LV1X", frame: iconFrame) {
-                hudIcon.texture = SKTexture(image: img); hudIcon.color = .white
-                let k = min(20 / img.size.width, 20 / img.size.height)
-                hudIcon.size = CGSize(width: img.size.width * k, height: img.size.height * k)
+            if let (tex, sz) = Library.frameTexture(set: set, frame: iconFrame)
+                ?? Library.frameTexture(set: character + "LV1X", frame: iconFrame) {
+                hudIcon.texture = tex; hudIcon.color = .white   // v4.243: cached texture (was a fresh SKTexture upload every 2 ticks)
+                let k = min(20 / sz.width, 20 / sz.height)
+                hudIcon.size = CGSize(width: sz.width * k, height: sz.height * k)
             }
         }
         // v4.239: inactive partner HUD — static idle icon behind the
@@ -8776,13 +8859,14 @@ final class ArenaScene: SKScene {
             hudOtherIconSig = otherSig
             let set = otherCharacter + "LV" + (otherLevel == "Sp" ? "SP" : otherLevel) + "X"
             let idleFrame = otherCharacter == "FAN" ? 30 : 62
-            if let img = Library.frameImage(set: set, frame: idleFrame)
-                ?? Library.frameImage(set: otherCharacter + "LV1X", frame: idleFrame) {
-                hudOtherIcon.texture = SKTexture(image: img)
+            if let (tex, sz) = Library.frameTexture(set: set, frame: idleFrame)
+                ?? Library.frameTexture(set: otherCharacter + "LV1X", frame: idleFrame) {
+                hudOtherIcon.texture = tex   // v4.243: cached texture
+                let img = sz
                 hudOtherIcon.color = SKColor(white: 0.55, alpha: 1)
                 hudOtherIcon.colorBlendFactor = 0.55
-                let k = min(20 / img.size.width, 20 / img.size.height)
-                hudOtherIcon.size = CGSize(width: img.size.width * k, height: img.size.height * k)
+                let k = min(20 / img.width, 20 / img.height)
+                hudOtherIcon.size = CGSize(width: img.width * k, height: img.height * k)
             }
             hudOtherIcon.alpha = partnerDown ? 0.35 : 0.75
         }
@@ -12181,6 +12265,7 @@ final class ArenaScene: SKScene {
     /// mid 6 HITB / heavy 7 HITH (+ 47 ELECBG). Unhittable during thunder
     /// and slip.
     private func hurtPlayer(_ dmg: Int, fromX: CGFloat? = nil) {
+        if tagT >= 0 { return }   // v4.243: unhittable until the incoming character lands (world no longer freezes during tag)
         let scaled = scaledIncomingDamage(dmg)   // v4.242: HP loss only; tier below uses raw DOS dmg
         if case .thunder = pstate { return }
         if case .slip = pstate { return }

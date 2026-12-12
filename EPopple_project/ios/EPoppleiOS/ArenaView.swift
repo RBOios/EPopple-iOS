@@ -270,6 +270,11 @@ struct ArenaView: View {
     private func applyStartRequest(_ r: ArenaStartRequest) {
         appliedToken = r.token
         showNowLoading(r.save != nil ? "continue" : "start")
+        // v4.243: warm the stage working set on the next run-loop tick,
+        // after the NOW LOADING image has rendered and while the scene
+        // is paused (stage build below is synchronous, so by then the
+        // stage exists). Moves first-use decode/upload out of READY.
+        DispatchQueue.main.async { [scene] in scene.warmUpStageAssets() }
         if let s = r.save {
             // v4.133: a continue auto-saves back into the slot it came from.
             scene.activeSlot = s.slot
@@ -380,7 +385,10 @@ struct ArenaView: View {
             scene.onControlState = { [weak model] in model?.state = $0 }
             scene.publishControlState(force: true)
             scene.syncBgm()
-            scene.onStageChange = { stage in showNowLoading("stage \(stage)") }
+            scene.onStageChange = { stage in
+                showNowLoading("stage \(stage)")
+                DispatchQueue.main.async { [scene] in scene.warmUpStageAssets() }   // v4.243: see applyStartRequest
+            }
             scene.onEnding = { onEnding?() }
             scene.onGameOver = { onGameOver?() }
             touch.scene = scene   // v4.233

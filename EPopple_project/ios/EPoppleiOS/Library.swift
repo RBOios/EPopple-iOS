@@ -195,7 +195,12 @@ enum Library {
             let div = hdDivisor(relPath, hdWidth: t.size().width)
             return (t, CGSize(width: t.size().width / div, height: t.size().height / div))
         }
-        if hd, hdMissLogged.insert(relPath).inserted { GameLog.log("RES HD missing \(relPath) -> SD fallback", key: "hd:\(relPath)") }   // v4.201: once per asset (was a log call, string build + key check, on every lookup of an HD-less asset)
+        // v4.243: HD-miss is negative-cached (missing set above + this set)
+        // and no longer logged per asset: a stage entry produced a burst of
+        // synchronous launch.log file writes (open/stat/write per asset)
+        // during READY, contributing to the stage-start stutter. The SD
+        // fallback itself is unchanged.
+        if hd { _ = hdMissLogged.insert(relPath) }
         guard let t = texture(relPath) else { return nil }
         return (t, t.size())
     }
@@ -276,6 +281,32 @@ enum Library {
         }
         frameImageCache[key] = image
         return image
+    }
+
+    private static var frameTextureCache: [String: (SKTexture, CGSize)] = [:]
+
+    /// v4.243: composed frame as a cached SKTexture. The HUD run icon
+    /// used to wrap the cached frameImage in a fresh SKTexture every
+    /// 2 ticks (a GPU upload per animation frame, forever), and the
+    /// first run cycle composed 23-32 frames during READY. Cache the
+    /// texture itself so the cycle is a dictionary hit after warm-up.
+    static func frameTexture(set: String, frame: Int) -> (SKTexture, CGSize)? {
+        let key = "\(set):\(frame):\(hd ? "hd" : "sd")"
+        if let c = frameTextureCache[key] { return c }
+        guard let img = frameImage(set: set, frame: frame) else { return nil }
+        let t = SKTexture(image: img)
+        t.filteringMode = .nearest
+        let out = (t, img.size)
+        frameTextureCache[key] = out
+        return out
+    }
+
+    /// v4.243: GPU-upload textures ahead of first use (stage entry,
+    /// under the NOW LOADING screen) so the first rendered frames do
+    /// not pay decode/upload per texture during READY.
+    static func preloadTextures(_ textures: [SKTexture]) {
+        guard !textures.isEmpty else { return }
+        SKTexture.preload(textures) { }
     }
 
     /// Idle frame 62 of a CPU set: parts[0] is the right (glove) hand, parts[3] the left hand. The art ships them in different colours
