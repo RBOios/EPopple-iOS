@@ -8546,12 +8546,22 @@ final class ArenaScene: SKScene {
             } else { hudLives2.isHidden = true }
             hudLives1.position.x = hudLives2.position.x + (v >= 10 ? 8 : 0)
         }
-        let iconSig = character + level
+        // v4.237: HUD icon runs in place like the DOS original (user
+        // video): the current form's run cycle (CPU frames 124+counter
+        // %23, FAN 120+counter%32 — the A_Run frame exprs used for the
+        // player sprite), advanced every 2 ticks so the real-time rate
+        // matches the DOS 30 Hz cycle at the port's 60 ticks/s. Runs
+        // continuously regardless of player movement; form/level/swap
+        // are reflected via the set name. frameImage is cached, so the
+        // per-frame texture swap is a dictionary hit after warm-up.
+        let iconFrame = character == "FAN" ? 120 + (hudTick / 2) % 32
+                                           : 124 + (hudTick / 2) % 23
+        let iconSig = character + level + ":\(iconFrame)"
         if iconSig != hudIconSig {
             hudIconSig = iconSig
             let set = character + "LV" + (level == "Sp" ? "SP" : level) + "X"
-            if let img = Library.frameImage(set: set, frame: character == "FAN" ? 30 : 62)
-                ?? Library.frameImage(set: character + "LV1X", frame: character == "FAN" ? 30 : 62) {
+            if let img = Library.frameImage(set: set, frame: iconFrame)
+                ?? Library.frameImage(set: character + "LV1X", frame: iconFrame) {
                 hudIcon.texture = SKTexture(image: img); hudIcon.color = .white
                 let k = min(20 / img.size.width, 20 / img.size.height)
                 hudIcon.size = CGSize(width: img.size.width * k, height: img.size.height * k)

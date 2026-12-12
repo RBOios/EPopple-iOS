@@ -63,6 +63,10 @@ struct TitleView: View {
     @ObservedObject private var gamepad = GamepadManager.shared
     @State private var gamepadHandlerID: UUID?
     @State private var focusedItem = "start"
+    /// v4.237: character highlighted on the DOS select screen. Kept
+    /// separate from focusedItem so moving gamepad focus to "back"
+    /// does not flip the artwork back to CPU.
+    @State private var selectedCharacter = "CPU"
 
     var body: some View {
         ZStack {
@@ -96,7 +100,11 @@ struct TitleView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
             if panel != .menu {
-                Color.black.opacity(0.45).ignoresSafeArea()
+                // v4.237: the select screen is a full-screen DOS picture
+                // on black, no scrim over the title art.
+                if panel != .select {
+                    Color.black.opacity(0.45).ignoresSafeArea()
+                }
                 panelContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -167,10 +175,10 @@ struct TitleView: View {
         case .select:
             let before = focusedItem
             switch direction {
-            case .left: focusedItem = focusedItem == "FAN" ? "CPU" : focusedItem
-            case .right: focusedItem = focusedItem == "CPU" ? "FAN" : focusedItem
+            case .left: focusedItem = "CPU"; selectedCharacter = "CPU"
+            case .right: focusedItem = "FAN"; selectedCharacter = "FAN"
             case .down: focusedItem = "back"
-            case .up: if focusedItem == "back" { focusedItem = "CPU" }
+            case .up: if focusedItem == "back" { focusedItem = selectedCharacter }
             }
             if focusedItem != before { Sfx.play("SELECT1") }   // v4.230: focus move
         case .option:
@@ -240,7 +248,7 @@ struct TitleView: View {
         switch panel {
         case .menu:
             switch focusedItem {
-            case "start": setPanel(.select, focus: "CPU")
+            case "start": setPanel(.select, focus: selectedCharacter)
             case "option": setPanel(.option, focus: "sound")
             case "credit": page = 0; setPanel(.credit, focus: "next")
             case "readme": page = 0; setPanel(.readme, focus: "next")
@@ -298,7 +306,7 @@ struct TitleView: View {
         let fontSize = max(11, h * 0.036)
         return VStack(alignment: .leading, spacing: h * 0.008) {
             sidebarRow("혼자 하기", item: "start", fontSize: fontSize) {
-                setPanel(.select, focus: "CPU")
+                setPanel(.select, focus: selectedCharacter)
             }
             if saves.isEmpty {
                 sidebarRow("이어 하기", item: "", enabled: false, fontSize: fontSize) {}
@@ -353,24 +361,60 @@ struct TitleView: View {
         .disabled(!enabled)
     }
 
-    /// DOS playSelectScreen (1P: CPU/FAN choice). v4.210: the cards show the
-    /// characters' idle sprites (CPU frame 62 / FAN frame 30, Lv1 sets) via
-    /// Library.frameImage — the select/portrait_*.png files used before are
-    /// purple jagged decoration shapes, not portraits (see v4.209). They are
-    /// kept only as a fallback if the sprite frame is missing.
+    /// v4.237: DOS character-select screen (playSelectScreen, exe file
+    /// 0x6CD40 -> processSelectScreen1 file 0xDB8C0). The whole picture
+    /// is original art composed by tools/export_select.py: SELPIC.PCX
+    /// (da1[58], both 3D renders in circles, SELECT CHARACTER text and
+    /// the stat blocks baked in — MIN/CPU SPEED 3 POWER 2 STAMINA 5,
+    /// MAX/FAN SPEED 2 POWER 3 STAMINA 4) rendered with SEL.PAL
+    /// (da1[18]) and the exe's palette split (indices 0..119 grey /
+    /// 120..255 colour for CPU, swapped for FAN), plus the SELECT.PSP
+    /// (da4[107]) burst + "I Player" label at the exe's positions.
+    /// Selected character is in colour with the burst, the other is
+    /// grayscale — exactly the DOS palette fade's end state.
+    /// Touch: tapping the unselected half switches (SELECT1, like DOS
+    /// left/right), tapping the selected half starts (SELECT2).
+    /// Gamepad: left/right switch, A/B confirm, down = back button.
     private var selectPanel: some View {
-        VStack(spacing: 12) {
-            TitleArt.view("select/label_1p.png")
-                .aspectRatio(contentMode: .fit).frame(height: 44)
-            HStack(spacing: 24) {
-                characterCard(character: "CPU", portrait: "select/portrait_cpu.png")
-                characterCard(character: "FAN", portrait: "select/portrait_fan.png")
+        GeometryReader { geo in
+            let sa = geo.safeAreaInsets
+            let availW = max(0, geo.size.width - sa.leading - sa.trailing)
+            let availH = max(0, geo.size.height - sa.top - sa.bottom)
+            let w = min(availW, availH * 640.0 / 480.0)
+            let h = w * 480.0 / 640.0
+            ZStack(alignment: .topLeading) {
+                TitleArt.view(selectedCharacter == "FAN"
+                              ? "select/select_fan.png" : "select/select_cpu.png")
+                    .frame(width: w, height: h)
+                HStack(spacing: 0) {
+                    selectTapZone(character: "CPU", width: w / 2, height: h)
+                    selectTapZone(character: "FAN", width: w / 2, height: h)
+                }
+                smallButton("뒤로", item: "back") { goBack() }
+                    .offset(x: w - 64, y: h - 36)
             }
-            smallButton("뒤로", item: "back") { goBack() }
+            .frame(width: w, height: h)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .padding(.horizontal, 32)
-        .padding(.vertical, 16)
-        .background(Color.black.opacity(0.55))
+    }
+
+    /// v4.237: invisible half-screen tap target over one character.
+    private func selectTapZone(character: String, width: CGFloat, height: CGFloat) -> some View {
+        Button {
+            if selectedCharacter == character {
+                focusedItem = character
+                Sfx.play("SELECT2")   // v4.230: character select confirm
+                GameLog.log("TITLE start char=\(character) stage=MAP000")
+                onStart(character)
+            } else {
+                selectedCharacter = character
+                focusedItem = character
+                Sfx.play("SELECT1")   // DOS left/right switch
+            }
+        } label: {
+            Color.clear.frame(width: width, height: height)
+                .contentShape(Rectangle())
+        }
     }
 
     /// v4.217: small panel button with gamepad-focus highlight; tapping
@@ -512,36 +556,4 @@ struct TitleView: View {
             .stroke(focusedItem == "hd" ? Color.yellow : Color.clear, lineWidth: 2))
     }
 
-    private func characterCard(character: String, portrait: String) -> some View {
-        Button {
-            focusedItem = character
-            Sfx.play("SELECT2")   // v4.230: character select confirm
-            GameLog.log("TITLE start char=\(character) stage=MAP000")
-            onStart(character)
-        } label: {
-            VStack(spacing: 6) {
-                // v4.210: idle sprite (CPU 62 / FAN 30 from the Lv1 set), the
-                // same frames the swap button uses; portrait file is only a
-                // fallback if the frame is missing from the packs.
-                if let img = Library.frameImage(set: character + "LV1X",
-                                                frame: character == "FAN" ? 30 : 62) {
-                    Image(uiImage: img)
-                        .resizable()
-                        .interpolation(.none)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 104, height: 110)
-                } else {
-                    TitleArt.view(portrait)
-                        .aspectRatio(contentMode: .fit).frame(height: 110)
-                }
-                Text(character).font(Font.title3.bold()).foregroundColor(.white)
-            }
-            .frame(width: 120)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10)
-                .fill(Color.white.opacity(focusedItem == character ? 0.35 : 0.15)))
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(focusedItem == character ? Color.yellow : Color.clear, lineWidth: 2))
-        }
-    }
 }
