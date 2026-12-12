@@ -160,6 +160,10 @@ struct SaveData: Codable, Equatable {
     /// starts fresh, exactly like a first swap).
     var otherLevel: String = "1"
     var otherGems: Int = 0
+    /// v4.239: separate HP per character (TagTeam). -1 = pre-v4.239
+    /// save (full-HP CONTINUE for both, the old behaviour).
+    var hp: Int = -1
+    var otherHP: Int = -1
     /// v4.225: boss-completion flags for the conditional MAP002/MAP003 gates
     /// — exe pending bytes DS:0x7b19 (Boss1), DS:0x7b2b (Boss2), DS:0x7b2a
     /// (Boss3), inverted here (true = done). map004KeyDone = the MAP004
@@ -215,7 +219,7 @@ struct SaveData: Codable, Equatable {
 extension SaveData {
     // Internal (not private): the synthesised encode(to:) in the main declaration must see it.
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, savedAt, slot, character, level, stage, lives, gems, score, specialKey, cards, bombs, mines, rockets, specialRoomDone, warpActive, snowBomb1Done, snowBomb2Done, pickedKeyDisks, speakerPasswordSolved, speakerPowerOn, speakerBridgeDone, map003EventStage, map002ArenaDone, map004HQStage, map000Event3Stage, map000Event4Done, map000CondenserDone, map002KidStage, map002PlatDone, map004CardStage, map004PuzzleDone, map001OldStage, map006PunchDone, map006BonusDone, map006Rock280Done, map006Rock264Done, extraCondensersDone, map004Statue10Done, otherLevel, otherGems, boss1Done, boss2Done, boss3Done, map004KeyDone, powerGloves, speedGloves, rollers, jumpShoes, pickedItems
+        case schemaVersion, savedAt, slot, character, level, stage, lives, gems, score, specialKey, cards, bombs, mines, rockets, specialRoomDone, warpActive, snowBomb1Done, snowBomb2Done, pickedKeyDisks, speakerPasswordSolved, speakerPowerOn, speakerBridgeDone, map003EventStage, map002ArenaDone, map004HQStage, map000Event3Stage, map000Event4Done, map000CondenserDone, map002KidStage, map002PlatDone, map004CardStage, map004PuzzleDone, map001OldStage, map006PunchDone, map006BonusDone, map006Rock280Done, map006Rock264Done, extraCondensersDone, map004Statue10Done, otherLevel, otherGems, hp, otherHP, boss1Done, boss2Done, boss3Done, map004KeyDone, powerGloves, speedGloves, rollers, jumpShoes, pickedItems
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -260,6 +264,8 @@ extension SaveData {
         map004Statue10Done = try c.decodeIfPresent(Bool.self, forKey: .map004Statue10Done) ?? false
         otherLevel = try c.decodeIfPresent(String.self, forKey: .otherLevel) ?? "1"
         otherGems = try c.decodeIfPresent(Int.self, forKey: .otherGems) ?? 0
+        hp = try c.decodeIfPresent(Int.self, forKey: .hp) ?? -1
+        otherHP = try c.decodeIfPresent(Int.self, forKey: .otherHP) ?? -1
         boss1Done = try c.decodeIfPresent(Bool.self, forKey: .boss1Done) ?? false
         boss2Done = try c.decodeIfPresent(Bool.self, forKey: .boss2Done) ?? false
         boss3Done = try c.decodeIfPresent(Bool.self, forKey: .boss3Done) ?? false

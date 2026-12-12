@@ -270,6 +270,25 @@ final class ArenaScene: SKScene {
     /// (Android MainStatus _player1/2Level + _player1/2PoppleCount); HP,
     /// lives and item counts are shared (_playerHealth, _item*Count).
     private var otherLevel = "1", otherGems = 0
+    // v4.239: TagTeam-style separate HP (Mega Man X8 16-bit TagTeam
+    // Mod): each character has its own current/max HP; the inactive
+    // partner's HP is stored here, the active one's in pHP/maxHP.
+    // partnerDown = inactive HP reached 0 (forced tag already happened);
+    // reviveCharge counts enemy hits/kills toward the mod's revive
+    // (CharSwitchRevive: 36 charges, min 0.2 s apart -> revive at 2 HP).
+    private var otherHP = 56
+    private var otherHeat = 0, otherHeatPending = 0
+    private var partnerDown = false
+    private var reviveCharge = 0, reviveLastChargeTick = -100
+    private var tagCooldown = 0          // mod switch_cooldown_duration 0.3 s
+    private var tagT = -1                // >=0: tag warp presentation running (world frozen, like the mod's pause)
+    private var tagForced = false        // forced tag after death -> 0.75 s invulnerability (mod switch_invulnerability_duration)
+    private var tagDropZ: CGFloat = 0    // incoming character beam-in height above the ground point
+    private var tagGhost: ActorNode?     // outgoing character beam-out node
+    private var tagBeam: SKSpriteNode?   // beam column effect
+    static func maxHPForLevel(_ lv: String) -> Int { ["1": 56, "2": 76, "3": 108, "4": 164, "5": 216, "Sp": 216][lv] ?? 56 }
+    private var otherMaxHP: Int { Self.maxHPForLevel(otherLevel) }
+    private var otherCharacter: String { character == "FAN" ? "CPU" : "FAN" }
     private(set) var selectedItem = 0
     var onControlState: ((ArenaControlState) -> Void)?
     private var lastControlState: ArenaControlState?
@@ -583,6 +602,13 @@ final class ArenaScene: SKScene {
     // ITEM17 PSP sprite 0x121+digit at x 20/28, y 180.
     private let hudIcon = SKSpriteNode(color: .clear, size: CGSize(width: 20, height: 20))
     private var hudIconSig = ""
+    // v4.239: inactive partner behind the active HUD cluster (mod HUD:
+    // two gauges, active in front, inactive greyed behind; user: the
+    // inactive character static behind the animated active icon).
+    private let hudOtherIcon = SKSpriteNode(color: .clear, size: CGSize(width: 20, height: 20))
+    private var hudOtherIconSig = ""
+    private let hudOtherFrame = SKShapeNode()
+    private let hudOtherFill = SKSpriteNode(color: SKColor(red: 0.35, green: 0.45, blue: 0.65, alpha: 1), size: CGSize(width: 108, height: 3))
     private let hudLives1 = SKSpriteNode(color: .clear, size: CGSize(width: 12, height: 11))
     private let hudLives2 = SKSpriteNode(color: .clear, size: CGSize(width: 12, height: 11))
     private var hudLivesShown = -1
@@ -1008,6 +1034,12 @@ final class ArenaScene: SKScene {
         hud.removeFromParent(); cam.addChild(hud)
         // v4.222: DOS bottom-left cluster; positions set in layoutViewport.
         hudIcon.zPosition = 6000; cam.addChild(hudIcon)
+        hudOtherIcon.zPosition = 5997; hudOtherIcon.alpha = 0.75; cam.addChild(hudOtherIcon)   // v4.239: behind the active icon
+        hudOtherFrame.path = CGPath(roundedRect: CGRect(x: 0, y: -4, width: 116, height: 8), cornerWidth: 4, cornerHeight: 4, transform: nil)
+        hudOtherFrame.fillColor = SKColor(white: 0.08, alpha: 0.85)
+        hudOtherFrame.strokeColor = SKColor(white: 0.55, alpha: 1); hudOtherFrame.lineWidth = 1.2
+        hudOtherFrame.zPosition = 5996; cam.addChild(hudOtherFrame)
+        hudOtherFill.anchorPoint = CGPoint(x: 0, y: 0.5); hudOtherFill.zPosition = 5997; cam.addChild(hudOtherFill)
         // v4.230: sprite gem/level row, top-left anchored (layoutViewport)
         hudGemIcon.anchorPoint = CGPoint(x: 0, y: 1); hudGemIcon.zPosition = 6000; cam.addChild(hudGemIcon)
         for n in hudGemDigits + hudLvNodes { n.anchorPoint = CGPoint(x: 0, y: 1); n.zPosition = 6000; cam.addChild(n) }
@@ -1165,6 +1197,9 @@ final class ArenaScene: SKScene {
         hudLvNodes[1].position = CGPoint(x: lvX + 8, y: gemY)      // V (12 wide)
         hudLvNodes[2].position = CGPoint(x: lvX + 20, y: gemY)     // level digit
         hud.position = CGPoint(x: gemX, y: gemY - 16)
+        hudOtherIcon.position = CGPoint(x: hudX + 2, y: hudY + 23)   // v4.239: inactive, up-left behind the active icon
+        hudOtherFrame.position = CGPoint(x: hudX + 36, y: hudY + 31) // inactive gauge behind/above the active HP bar
+        hudOtherFill.position = CGPoint(x: hudX + 40, y: hudY + 31)
         hudIcon.position = CGPoint(x: hudX + 10, y: hudY + 14)
         hudLives2.position = CGPoint(x: hudX + 22, y: hudY + 14)   // tens (DOS x20)
         hudLives1.position = CGPoint(x: hudX + 22, y: hudY + 14)   // ones; shifted right in update when tens shown
@@ -6794,7 +6829,7 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; powerGloves = 0; speedGloves = 0; rollers = 0; jumpShoes = 0; powerGloveTimer = 0; speedGloveTimer = 0; rollerTimer = 0; rocketTimer = 0; jumpShoesTimer = 0; freezeTimer = 0; bombs = 0; mines = 0; specialKey = 0; cards = 0; arrivedFromCode = 0; arrivedStartPoint = 0 }   // v4.225: specialKey/cards too — a new game used to inherit them (restoreSave reassigns them after this reset)
+        else { gems = 0; pHP = loadMaxHP(); otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; otherHeat = 0; otherHeatPending = 0; godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; powerGloves = 0; speedGloves = 0; rollers = 0; jumpShoes = 0; powerGloveTimer = 0; speedGloveTimer = 0; rollerTimer = 0; rocketTimer = 0; jumpShoesTimer = 0; freezeTimer = 0; bombs = 0; mines = 0; specialKey = 0; cards = 0; arrivedFromCode = 0; arrivedStartPoint = 0 }   // v4.225: specialKey/cards too — a new game used to inherit them (restoreSave reassigns them after this reset)
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; for r in rocketFlying { r.node.removeFromParent() }; rocketFlying = []; pstate = .idle; deadT = 0; spawnTimer = 30
         enterStand(); idleTick = 0; moveQX = 0; moveQY = 0; prevQX = 0; prevQY = 0; lastReleaseDirX = 0; landingEndT = 0; jumpHigh = false   // v4.226: fresh Stand on stage entry
         hitThisAttack = []; queuedNext = false; comboConnected = false; hitstopT = 0; airAttackMove = -1; catchEnemyId = -1; chargeStored = 0   // v4.227
@@ -6810,7 +6845,7 @@ final class ArenaScene: SKScene {
         // 0x160 are thunder range fields, not HP. The HUD bar is a single
         // 108px segment scaled by pHP/maxHP, so 216 maps to a full bar and
         // can never overflow the frame (DOS draws up to 3x108 segments).
-        maxHP = ["1": 56, "2": 76, "3": 108, "4": 164, "5": 216, "Sp": 216][level] ?? 56
+        maxHP = Self.maxHPForLevel(level)
         return maxHP
     }
     private var playerDead: Bool { if case .dead = pstate { return true } else { return false } }
@@ -6827,7 +6862,7 @@ final class ArenaScene: SKScene {
     /// Snapshot of the run state for CONTINUE. Nil in the flat arena (stage "").
     func saveSnapshot() -> SaveData? {
         guard inStage, !stage.isEmpty else { return nil }
-        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, pickedItems: pickedItems.sorted())   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
+        return SaveData(slot: activeSlot, character: character, level: level, stage: stage, lives: lives, gems: gems, score: 0, specialKey: specialKey, cards: cards, bombs: bombs, mines: mines, rockets: rockets, specialRoomDone: specialRoomDone, warpActive: warpActive, snowBomb1Done: snowBomb1Done, snowBomb2Done: snowBomb2Done, pickedKeyDisks: pickedKeyDisks.sorted(), speakerPasswordSolved: speakerPasswordSolved, speakerPowerOn: speakerPowerOn, speakerBridgeDone: speakerBridgeDone, map003EventStage: map003EventStage, map002ArenaDone: arenaDone, map004HQStage: map004HQStage, map000Event3Stage: map000Ev3Stage, map000Event4Done: map000Ev4Done, map000CondenserDone: map000CondenserDone, map002KidStage: map002KidStage, map002PlatDone: map002PlatDone, map004CardStage: map004CardStage, map004PuzzleDone: map004PuzzleDone, map001OldStage: map001OldStage, map006PunchDone: map006PunchDone, map006BonusDone: map006BonusDone, map006Rock280Done: map006Rock280Done, map006Rock264Done: map006Rock264Done, extraCondensersDone: extraCondensersDone.sorted(), map004Statue10Done: map004Statue10Done, otherLevel: otherLevel, otherGems: otherGems, hp: pHP, otherHP: otherHP, boss1Done: boss1Done, boss2Done: boss2Done, boss3Done: boss3Done, map004KeyDone: map004KeyDone, powerGloves: powerGloves, speedGloves: speedGloves, rollers: rollers, jumpShoes: jumpShoes, pickedItems: pickedItems.sorted())   // v4.226: timed-item counts   // v4.225: boss gate flags + MAP004 rock key   // v4.206: inactive character level/gems
     }
     /// Write the current run state to the run's save slot (stage entry / level-up only;
     /// never per tick). No-op in the flat arena or while restoring.
@@ -6872,13 +6907,18 @@ final class ArenaScene: SKScene {
         bombs = s.bombs; mines = s.mines; rockets = s.rockets
         powerGloves = s.powerGloves; speedGloves = s.speedGloves; rollers = s.rollers; jumpShoes = s.jumpShoes   // v4.226 (timers start at 0)
         otherLevel = s.otherLevel; otherGems = s.otherGems   // v4.206
+        // v4.239: separate HP per character; old saves (hp/otherHP = -1)
+        // keep the old full-HP CONTINUE for both. A saved partnerDown
+        // (otherHP 0) is preserved; revive charge restarts at 0.
+        otherHP = s.otherHP >= 0 ? min(otherMaxHP, s.otherHP) : otherMaxHP
+        partnerDown = otherHP <= 0; reviveCharge = 0; otherHeat = 0; otherHeatPending = 0
         selectedItem = [bombs, mines, rockets, cards, powerGloves, speedGloves, rollers, jumpShoes].firstIndex(where: { $0 > 0 }) ?? 0
         warpActive = s.warpActive
         markWarpVisited()   // v4.139: a pre-v4.139 save has no visited set; the stage being continued into is visited
         // Entering the special room clears the flag in the exe (state 2 writes 0), so a
         // continue INTO the room restarts it with the flag clear, like a fresh entry.
         specialRoomDone = s.stage == "MAPSPCL" ? false : s.specialRoomDone
-        pHP = maxHP
+        pHP = s.hp > 0 ? min(maxHP, s.hp) : maxHP   // v4.239: saved active HP (old saves: full)
         onStageChange?(stage); onLevelChange?(level)
         GameLog.log("SAVE continue slot=\(s.slot) char=\(s.character) level=\(s.level) stage=\(s.stage) lives=\(s.lives) gems=\(s.gems)")
         onStatus?("CONTINUE \(s.character) Lv\(s.level) \(s.stage)")
@@ -6905,6 +6945,7 @@ final class ArenaScene: SKScene {
         boss1Done = false; boss2Done = false; boss3Done = false; map004KeyDone = false   // v4.225
         specialKey = 0; cards = 0   // v4.225: a new game starts with no keys/cards (reset() non-carry also zeroes them)
         otherLevel = "1"; otherGems = 0; selectedItem = 0   // v4.206
+        otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; otherHeat = 0; otherHeatPending = 0   // v4.239
         powerGloves = 0; speedGloves = 0; rollers = 0; jumpShoes = 0   // v4.226
         powerGloveTimer = 0; speedGloveTimer = 0; rollerTimer = 0; rocketTimer = 0; jumpShoesTimer = 0
         GameLog.log("SAVE new game progress reset (snowBomb/warp/specialRoom/keyDisks)")
@@ -6919,6 +6960,7 @@ final class ArenaScene: SKScene {
     private var bufferedAttackUntil = Date.distantPast
     private var bufferedJumpUntil = Date.distantPast
     func attackPressed(buffered: Bool = false) {
+        if tagT >= 0 { return }   // v4.239: inputs locked during tag warp
         if !buffered { attackHeld = true }   // v4.227: hold state drives Powering + tired gate (touch + gamepad both call this)
         if gameOverPhase == 2 && gameOverT >= 77 { finishGameOver(); return }
         if gameOverPhase > 0 { return }
@@ -6986,8 +7028,25 @@ final class ArenaScene: SKScene {
     /// Called by ATTACK (skip) and by stepPlayer after the death wait.
     private func advanceDeath() {
         guard playerDead else { return }
+        // v4.239 TagTeam: active death with the partner alive is a
+        // forced tag, not a life loss (mod PlayerDeath._on_zero_health:
+        // both_alive -> activate_revive + character_switch). The downed
+        // character revives via chargeRevive(). Pit deaths tag in at
+        // the stage-entry spawn instead of inside the chasm.
+        if !partnerDown, otherHP > 0, tagT < 0 {
+            partnerDown = true; reviveCharge = 0; reviveLastChargeTick = -100
+            if playerOverPit() || pz < 0 {
+                px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint
+                if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
+            }
+            fallT = -1; pitDeadT = -1; pz = 0; invuln = 0; heatPending = -108
+            pstate = .idle
+            GameLog.log("TAG forced (death) lives=\(lives) partner hp=\(otherHP)/\(otherMaxHP) stage=\(stage)")
+            performSwap(forced: true)
+            return
+        }
         if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
-            lives -= 1; pHP = maxHP; heatPending = -108; invuln = 60; pstate = .idle
+            lives -= 1; pHP = maxHP; otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; heatPending = -108; invuln = 60; pstate = .idle   // v4.239: life loss restores both characters (mod stage reset)
             // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
             px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pitDeadT = -1; pz = 0
             dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
@@ -7000,6 +7059,7 @@ final class ArenaScene: SKScene {
     }
 
     func jumpPressed(buffered: Bool = false) {
+        if tagT >= 0 { return }   // v4.239
         if !buffered { jumpHeld = true }   // v4.227 hold state (thunder chord)
         if dialogActive || bossWalk || locked { return }
         if landingEndT > 0 || jumpT >= 0 {   // v4.233: buffer for the landing tick; v4.234: never during a pit fall (fallT) — no jump out of the chasm
@@ -7124,33 +7184,112 @@ final class ArenaScene: SKScene {
         GameLog.log("SLIP start pos=(\\(Int(px)),\\(Int(py)))")
     }
 
-    /// v4.206: Android-style character swap (remaster feature; DOS 1P has no
-    /// swap key — P1 keys are only Up/Down/Left/Right/Attack/Jump/Down2/Item,
-    /// symbols file 0x3D33C..0x3D343). In place: position/facing/HP/lives/
-    /// items carry over; level+gems are per-character (Android
-    /// MainStatus), so swapping at Sp brings in the other character at its
-    /// own level (Sp only if it reached Sp itself). Blocked during dialog,
-    /// cutscenes (locked), warp select, game over, air/fall/drop, any
-    /// non-idle player state, and inside the special room.
+    /// v4.206 Android-style swap, reworked v4.239 to the Mega Man X8
+    /// 16-bit TagTeam Mod rules (user-provided source, TagTeam_Mod/ +
+    /// System/CharacterManager.gd + Character.gd can_switch):
+    /// - separate HP (and heat) per character; level/gems already were
+    /// - manual tag needs both alive, 0.3 s cooldown after a tag, not
+    ///   during a special move; mid-air tag IS allowed (the mod resets
+    ///   horizontal velocity + air abilities on switch end)
+    /// - presentation: game pauses, outgoing beams out (beam_in played
+    ///   backwards, then ascends at 690 px/s), incoming beams in from
+    ///   160 px above descending at 420 px/s; both done -> switch end
+    /// - active death with partner alive: forced tag, no life loss,
+    ///   0.75 s invulnerability; the downed partner revives at 2 HP
+    ///   after 36 enemy hits/kills (min 0.2 s apart, CharSwitchRevive)
+    /// Blocked during dialog, cutscenes (locked), warp select, game
+    /// over, pit fall/drop, non-idle player state, special room.
     func swapPressed() {
+        guard tagT < 0, tagCooldown <= 0, !partnerDown, otherHP > 0 else { return }
         guard !dialogActive, !locked, !bossWalk, !warpSelectActive, gameOverPhase == 0,
-              stage != "MAPSPCL", jumpT < 0, fallT < 0, dropT < 0, landingEndT == 0 else { return }
+              stage != "MAPSPCL", fallT < 0, dropT < 0, landingEndT == 0 else { return }
         guard case .idle = pstate else { return }
-        let from = character, to = character == "FAN" ? "CPU" : "FAN"
+        performSwap(forced: false)
+    }
+
+    /// Shared tag execution (manual + forced after death). The logical
+    /// swap happens at once; the warp presentation then runs frozen
+    /// (stepTag) like the mod's CharacterSwitch pause.
+    private func performSwap(forced: Bool) {
+        let from = character, to = otherCharacter
         let facing = player.facingLeft
-        let targetLevel = otherLevel, targetGems = otherGems
-        otherLevel = level; otherGems = gems
+        // Outgoing ghost for the beam-out presentation.
+        tagGhost?.removeFromParent(); tagBeam?.removeFromParent()
+        let ghost = ActorNode(set: from + "LV" + (level == "Sp" ? "SP" : level) + "X")
+        ghost.facingLeft = facing
+        ghost.position = CGPoint(x: px, y: py + pz)
+        ghost.zPosition = 2000 - py
+        ghost.show(from == "FAN" ? 30 : 62)   // idle frame
+        addChild(ghost); tagGhost = ghost
+        let beam = SKSpriteNode(color: SKColor(red: 0.55, green: 0.85, blue: 1, alpha: 0.35),
+                                size: CGSize(width: 26, height: 220))
+        beam.anchorPoint = CGPoint(x: 0.5, y: 0)
+        beam.position = CGPoint(x: px, y: py - 4)
+        beam.zPosition = 1999 - py
+        addChild(beam); tagBeam = beam
+        // Exchange per-character state (level/gems/HP/heat).
+        let targetLevel = otherLevel, targetGems = otherGems, targetHP = otherHP
+        let targetHeat = otherHeat, targetHeatPending = otherHeatPending
+        otherLevel = level; otherGems = gems; otherHP = max(0, pHP)
+        otherHeat = heat; otherHeatPending = heatPending
         swappingCharacter = true
         character = to                 // didSet rebuilds sprites, no reset
         if level != targetLevel { level = targetLevel }   // didSet rebuilds at target level
         swappingCharacter = false
         gems = targetGems
+        heat = targetHeat; heatPending = targetHeatPending
         player.facingLeft = facing
-        _ = loadMaxHP(); pHP = min(pHP, maxHP)   // shared HP, clamped to the new form's max
+        _ = loadMaxHP(); pHP = min(targetHP, maxHP)
+        hpDisplay = CGFloat(pHP)       // HUD gauge switches with the character (mod tween_switch_active_hp_bar)
+        jumpT = -1; airAttackMove = -1; pz = 0   // mod: air abilities/horizontal velocity reset on switch
+        moveQX = 0; moveQY = 0; enterStand()
+        tagT = 0; tagForced = forced; tagDropZ = 120
         refreshPlayer(); publishControlState(force: true)
-        Sfx.playSound(36)   // ITEMCHAN
-        GameLog.log("SWAP \(from) Lv\(otherLevel) -> \(to) Lv\(level) gems=\(gems) hp=\(pHP)/\(maxHP) stage=\(stage.isEmpty ? "flat" : stage)")
-        autoSave()   // saved character/level/gems + other* now reflect the swap
+        Sfx.playSound(36)   // ITEMCHAN (beam-in/out voice/SFX of the mod are not copied; EPopple sound only)
+        GameLog.log("TAG \(from) Lv\(otherLevel) hp=\(otherHP)/\(otherMaxHP) -> \(to) Lv\(level) hp=\(pHP)/\(maxHP) forced=\(forced) stage=\(stage.isEmpty ? "flat" : stage)")
+        autoSave()   // saved character/level/gems/HP + other* now reflect the tag
+    }
+
+    /// Tag warp presentation, one frozen tick: outgoing ghost beams up
+    /// and fades, incoming drops in from above (mod WarpOut ascend
+    /// 690 px/s to -224, WarpIn descend 420 px/s from -160; scaled to
+    /// EPopple proportions, ~0.45 s total at 60 ticks). Ends with the
+    /// 0.3 s tag cooldown and, after a forced tag, 0.75 s invuln.
+    private func stepTag() {
+        tagT += 1
+        if let g = tagGhost {
+            g.position.y += 690 / 60
+            g.alpha = max(0, 1 - CGFloat(tagT) / 22)
+            if tagT >= 22 { g.removeFromParent(); tagGhost = nil }
+        }
+        tagDropZ = max(0, 120 - CGFloat(tagT) * (420 / 60))
+        if let b = tagBeam { b.alpha = 0.35 * (0.6 + 0.4 * sin(CGFloat(tagT) * 0.9)) }
+        refreshPlayer()
+        if tagT >= 27 {
+            tagT = -1; tagDropZ = 0
+            tagBeam?.removeFromParent(); tagBeam = nil
+            tagGhost?.removeFromParent(); tagGhost = nil
+            tagCooldown = 18   // 0.3 s
+            if tagForced { invuln = max(invuln, 45) }   // 0.75 s
+            tagForced = false
+            refreshPlayer()
+        }
+    }
+
+    /// v4.239: CharSwitchRevive — while the partner is down, enemy
+    /// hits/kills charge the revive (36 charges, min 0.2 s apart);
+    /// full charge revives the partner at 2 HP, taggable again.
+    private func chargeRevive() {
+        guard partnerDown, tagT < 0 else { return }
+        guard hudTick - reviveLastChargeTick >= 12 else { return }
+        reviveLastChargeTick = hudTick
+        reviveCharge += 1
+        if reviveCharge >= 36 {
+            reviveCharge = 0; partnerDown = false; otherHP = 2
+            GameLog.log("TAG partner revived hp=2/\(otherMaxHP) stage=\(stage)")
+            onStatus?("파트너 부활!")
+            autoSave()
+        }
     }
 
     /// v4.206: the Android item button shoots the current active item
@@ -7164,6 +7303,7 @@ final class ArenaScene: SKScene {
     /// tapping rocket while its timer runs fires the fist, tapping it
     /// while inactive activates it instead of firing.
     func itemPressed() {
+        if tagT >= 0 { return }   // v4.239
         switch selectedItem {
         case 0: bombPressed()
         case 1: minePressed()
@@ -8443,6 +8583,8 @@ final class ArenaScene: SKScene {
         stepBadak()   // v4.165: Boss1 floor ripple
         stepOckBack()   // v4.200: BadakControl parallax drift (control-list actor, runs through the dialog)
         updateBossBar()   // v4.174: boss show draws the bar every tick, dialogs included
+        if tagCooldown > 0, tagT < 0 { tagCooldown -= 1 }   // v4.239: 0.3 s between tags
+        if tagT >= 0 { stepTag(); return }   // v4.239: tag warp freezes the world (mod CharacterSwitch pause)
         if gameOverPhase > 0 { if halfRate { stepGameOver() }; return }   // v4.233: half-rate presentation   // v4.159: game-over sequence freezes the world (exe gameOver loop) — it keeps ticking while the world is frozen (dialog/warp/boss-walk), like the exe's effect list
         if hqEventStep >= 1, stepHQEvent() { return }   // v4.153: MAP000 HQ cutscene (ControlEvent1_2) — step 1 only watches for the trigger rect
         if stepMap000Events() { refreshPlayer(); return }   // v4.193: MAP000 ControlEvent3/4 cutscene phases freeze the world; armed/fight/condenser run alongside
@@ -8623,6 +8765,32 @@ final class ArenaScene: SKScene {
                 let k = min(20 / img.size.width, 20 / img.size.height)
                 hudIcon.size = CGSize(width: img.size.width * k, height: img.size.height * k)
             }
+        }
+        // v4.239: inactive partner HUD — static idle icon behind the
+        // animated active icon, own HP gauge behind/above the active
+        // bar (mod: inactive gauge greyed; here dimmed blue, or orange
+        // revive-charge fill while down, 36 charges to revive at 2 HP).
+        let otherSig = otherCharacter + otherLevel + (partnerDown ? ":down" : "")
+        if otherSig != hudOtherIconSig {
+            hudOtherIconSig = otherSig
+            let set = otherCharacter + "LV" + (otherLevel == "Sp" ? "SP" : otherLevel) + "X"
+            let idleFrame = otherCharacter == "FAN" ? 30 : 62
+            if let img = Library.frameImage(set: set, frame: idleFrame)
+                ?? Library.frameImage(set: otherCharacter + "LV1X", frame: idleFrame) {
+                hudOtherIcon.texture = SKTexture(image: img)
+                hudOtherIcon.color = SKColor(white: 0.55, alpha: 1)
+                hudOtherIcon.colorBlendFactor = 0.55
+                let k = min(20 / img.size.width, 20 / img.size.height)
+                hudOtherIcon.size = CGSize(width: img.size.width * k, height: img.size.height * k)
+            }
+            hudOtherIcon.alpha = partnerDown ? 0.35 : 0.75
+        }
+        if partnerDown {
+            hudOtherFill.color = SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
+            hudOtherFill.xScale = CGFloat(reviveCharge) / 36
+        } else {
+            hudOtherFill.color = SKColor(red: 0.35, green: 0.45, blue: 0.65, alpha: 1)
+            hudOtherFill.xScale = otherMaxHP > 0 ? CGFloat(max(0, min(otherHP, otherMaxHP))) / CGFloat(otherMaxHP) : 0
         }
         publishControlState()   // v4.206: overlay counts/swap character, only on change
     }
@@ -9359,6 +9527,7 @@ final class ArenaScene: SKScene {
                   abs(e.y - py) < b.depth + 8,
                   hy >= e.y + e.lift, hy <= e.y + e.lift + b.h + 24 else { continue }
             hitThisAttack.insert(e.id * 10 + scanIdx)
+            chargeRevive()   // v4.239: hit_enemy recharge
             comboConnected = true
             hitstopT = max(hitstopT, scan.freeze)
             var st = enemies[i].state
@@ -12046,7 +12215,7 @@ final class ArenaScene: SKScene {
 
     private func refreshPlayer() {
         guard let c = chr else { return }
-        player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0))
+        player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0) + tagDropZ)   // v4.239: beam-in descent
         if inStage {
             // v4.214: follow/MAPOCK centres are clamped into the map for
             // the current viewport (clampedCamera; small maps like the
