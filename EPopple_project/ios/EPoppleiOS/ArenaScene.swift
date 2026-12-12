@@ -804,6 +804,7 @@ final class ArenaScene: SKScene {
     var heights = false { didSet { jumpT = -1; fallT = -1; pz = 0; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 } } }
     private var zAbs: CGFloat = 0, fallT = -1, lastGoodZ: CGFloat = 0
     private var pitDeadT = -1   // v4.232: A_DeadFall 30-tick wait after falling below the screen (see startDeadFall)
+    private var pitLiftT = -1   // v4.275: A_Lift rise after a survived pit fall (the rescued helicopter's help)
     private var lastGood = CGPoint(x: 120, y: 110)
     private var lastFootClear = CGPoint(x: 120, y: 110)   // v4.250: last grounded spot whose whole foot box was off the pit
     private var dropT = -1, dropZ: CGFloat = 0    // revive drop-in (state 0x41): z starts above the screen top, falls 1,2,3.. (cap 35) per tick until grounded
@@ -1052,7 +1053,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.274 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.275 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -1799,7 +1800,7 @@ final class ArenaScene: SKScene {
         guard pitDeadT < 0 else { return }
         pitDeadT = 30; airAttackMove = -1; enterStand(); lastReleaseDirX = 0
         let pct = ["1": 30, "2": 25, "3": 20, "4": 15, "5": 10, "Sp": 5][level] ?? 30
-        let dmg = map000CondenserDone ? maxHP * pct / 100 : pHP   // DS:0x7ad9 pending: HP zeroed
+        let dmg = map000Ev4Done ? maxHP * pct / 100 : pHP   // v4.275: DS:0x7ad9 (cleared only at the rescue dialogue end, file 0xB67EF) pending: HP zeroed — breaking the condenser (DS:0x7ad8) alone does not earn the help yet
         pHP -= dmg
         Sfx.play(character == "FAN" ? "FALLDIE2" : "FALLDIE1"); onStatus?("fell")
         GameLog.log("DEADFALL dmg=\(dmg) pct=\(pct) hp=\(pHP)/\(maxHP) lives=\(lives) pos=(\(Int(px)),\(Int(py))) stage=\(stage)")
@@ -1812,13 +1813,30 @@ final class ArenaScene: SKScene {
             pHP = 0; pz = 0; pstate = .dead; invuln = 0
             GameLog.log("DEAD cause=fall lives=\(lives) stage=\(stage)")
         } else {
-            // A_Lift -> A_DecideDead: back to the stage-entry spawn, entry
-            // drop-in, HP/lives kept (advanceDeath without the life loss).
-            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; pz = 0; resetPoseForRevive()   // v4.263
-            dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0
-            if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
-            GameLog.log("FALL respawn hp=\(pHP) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage)")
+            // v4.275: A_Lift (state 0x51, file 0x94D60) — the help the
+            // rescued E1_MOTOR promised ("만약 떨어지면 내가 구해줄께"):
+            // z is set 250 below the fall row and rises by counter/10
+            // per tick with Lift frames 2213+counter/24 until above the
+            // screen, then A_DecideDead respawns at the stage-entry
+            // spawn. No helicopter actor is spawned by the exe handler;
+            // the rising Lift pose is the rescue. Port previously
+            // teleported straight to the spawn drop-in.
+            pitLiftT = 0; pz = -250
+            GameLog.log("FALL lift start hp=\(pHP) stage=\(stage)")
         }
+    }
+    /// v4.275: A_Lift rise (see stepDeadFall). 60 ticks, so the DOS
+    /// counter/10 z gain runs at half rate; ends above the screen top,
+    /// then the stage-entry spawn drop-in (A_DecideDead), HP/lives kept.
+    private func stepPitLift() {
+        pitLiftT += 1
+        pz += CGFloat(pitLiftT) / 20
+        guard py + pz > cam.position.y + size.height / 2 + 40 else { return }
+        pitLiftT = -1
+        px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; pz = 0; resetPoseForRevive()
+        dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0
+        if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
+        GameLog.log("FALL respawn hp=\(pHP) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage)")
     }
     /// Enemy grounded move: DOS canMoveNotFall equivalent — all three support
     /// samples on real floor (no bridgeGap), centre stops `half` px inside the
@@ -7589,7 +7607,7 @@ final class ArenaScene: SKScene {
         cutscenePanTarget = nil
         rainActive = stage == "MAP003" && map003EventStage >= 4   // v4.230 (P6): rain persists on MAP003 re-entry
         for n in rainNodes { n.removeFromParent() }; rainNodes = []
-        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; pitDeadT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
+        dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; pitDeadT = -1; pitLiftT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false; bossTalkNode?.removeFromParent(); bossTalkNode = nil; bossTalkT = -1   // v4.167: cancel a Boss1 transform TalkBox
         readyT = -1; for n in readyNodes { n.removeFromParent() }; readyNodes = []
         // v4.221: Effect_READY (ctor file 0x588D0, process 0x588F0, show
@@ -7980,7 +7998,7 @@ final class ArenaScene: SKScene {
                 px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint
                 if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             }
-            fallT = -1; pitDeadT = -1; pz = 0; invuln = 0; heatPending = -108
+            fallT = -1; pitDeadT = -1; pitLiftT = -1; pz = 0; invuln = 0; heatPending = -108
             pstate = .idle; resetPoseForRevive()   // v4.263
             GameLog.log("TAG forced (death) lives=\(lives) partner hp=\(otherHP)/\(otherMaxHP) stage=\(stage)")
             performSwap(forced: true)
@@ -7989,7 +8007,7 @@ final class ArenaScene: SKScene {
         if lives > 0 {                       // A_Dead (0x6E5C0): lives-- then revive in place with full HP, gauge cleared (+0x9a = -108)
             lives -= 1; pHP = maxHP; otherHP = otherMaxHP; partnerDown = false; reviveCharge = 0; heatPending = -108; invuln = 60; pstate = .idle; resetPoseForRevive()   // v4.239: life loss restores both characters (mod stage reset); v4.263 pose reset
             // A_DecideDead (0x6e7e0): position = the saved creation point (+0x8a/+0x8e); the exe then drops the player in from above the screen (state 0x41, not drawn here)
-            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pitDeadT = -1; pz = 0
+            px = spawnPoint.x; py = spawnPoint.y; lastGood = spawnPoint; jumpT = -1; fallT = -1; pitDeadT = -1; pitLiftT = -1; pz = 0
             dropZ = max(0, cam.position.y + size.height / 2 - py) + 30; dropT = 0    // exe 0x6e91a: z = screen y of the player + 30 (just above the top edge)
             if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
             GameLog.log("REVIVE lives=\(lives) spawn=(\(Int(spawnPoint.x)),\(Int(spawnPoint.y))) stage=\(stage.isEmpty ? "flat" : stage)")
@@ -10189,6 +10207,7 @@ final class ArenaScene: SKScene {
         // processHeatGauge: one unit per tick from the pending delta into the gauge, clamped 0..108
         if heatPending > 0 { heat = min(108, heat + 1); heatPending -= 1 } else if heatPending < 0 { heat -= 1; heatPending += 1; if heat < 0 { heat = 0; heatPending = 0 } }
         if pitDeadT >= 0 { stepDeadFall(); return }   // v4.232: A_DeadFall wait, input ignored
+        if pitLiftT >= 0 { stepPitLift(); return }   // v4.275: A_Lift rescue rise, input ignored
         // v4.236: invariant — grounded with no support over a pit always
         // falls, whatever state carried the player there (conveyor,
         // knockback, slip, attack lunge, item/thunder timers). Scripted
@@ -13738,6 +13757,7 @@ final class ArenaScene: SKScene {
         }
         player.zPosition = 2000 - py
         player.alpha = tagT >= 0 ? tagAlpha : (invuln > 0 && invuln % 4 < 2 && levelUpT == 0 ? 0.5 : 1)   // v4.247: hidden until beam lands
+        if pitLiftT >= 0 { player.show(2213 + (pitLiftT / 48) % 24); return }   // v4.275: A_Lift frames 2213+counter/24 (DOS 30Hz, half rate at 60 ticks)
         if dropT >= 0 { if dropHalf { player.show((character == "FAN" ? 1756 : 1741) + max(dropT - 1, 0) % 9) } else { player.show(0) }; return }      // state 0x42 (0x94FC0): entrance frames 1741+counter%9 (CPU) / 1756+counter%9 (FAN), all present in the LV1..SP sets; state 0x41 (0x6e961): frame 0 while dropping in
         if levelUpT > 0 {       // A_LevelUpStart 0x4b212: player frame = 0x361 + counter (+0x12e, 0..0x99), same numbering in every level set
             player.show(0x361 + min(levelUpT - 1, 0x99)); return
