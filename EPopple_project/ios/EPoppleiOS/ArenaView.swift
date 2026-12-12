@@ -198,6 +198,8 @@ struct ArenaView: View {
     @ObservedObject private var gamepad = GamepadManager.shared
     @State private var gamepadHandlerID: UUID?
     @State private var suppressItemUntil = Date.distantPast   // v4.206: long-press cycle must not also fire item use on release
+    @State private var loadingImage: UIImage?   // v4.222: DOS NOW LOADING screen, shown on every stage load
+    @State private var loadingWork: DispatchWorkItem?
     init(startRequest: Binding<ArenaStartRequest> = .constant(ArenaStartRequest()), onEnding: (() -> Void)? = nil, onGameOver: (() -> Void)? = nil) {
         _startRequest = startRequest
         self.onEnding = onEnding
@@ -205,8 +207,32 @@ struct ArenaView: View {
     }
     /// Apply a title-screen Start once: fresh game (chosen character, Lv1,
     /// requested stage) or CONTINUE (restore the saved run).
+    /// v4.222: DOS NOW LOADING screen. Exe: showNowLoading (file
+    /// 0x627A0) picks (time % 4) of NOW1/NOW2/NOW3/NOW5.PCX
+    /// (da1[44..47], 320x200) and every stage loader calls it first,
+    /// so it is up for the whole load — game start, CONTINUE, gates,
+    /// warp, boss and special-room entries alike. The port loads
+    /// synchronously, so the screen is held for a fixed 0.9 s with
+    /// the scene paused (DOS duration was the CD/HDD load time).
+    private func showNowLoading(_ why: String) {
+        guard loadingImage == nil else { return }   // start request + stage-change callback fire together
+        let names = ["now1", "now2", "now3", "now5"]
+        let name = names[Int(Date().timeIntervalSince1970) % 4]
+        loadingImage = TitleArt.image("nowloading/\(name).png")
+        GameLog.log("NOWLOADING \(name) \(why)")
+        scene.isPaused = true
+        loadingWork?.cancel()
+        let work = DispatchWorkItem { [scene] in scene.isPaused = false }
+        loadingWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            work.perform()
+            loadingImage = nil
+        }
+    }
+
     private func applyStartRequest(_ r: ArenaStartRequest) {
         appliedToken = r.token
+        showNowLoading(r.save != nil ? "continue" : "start")
         if let s = r.save {
             // v4.133: a continue auto-saves back into the slot it came from.
             scene.activeSlot = s.slot
@@ -273,6 +299,16 @@ struct ArenaView: View {
             .ignoresSafeArea()
             SpriteView(scene: scene).ignoresSafeArea()
             controlsOverlay
+            if let img = loadingImage {
+                ZStack {
+                    Color.black
+                    Image(uiImage: img)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                }
+                .ignoresSafeArea()
+            }
         }
         // v4.217: passive touch observation for pad auto-hide. The
         // revealing touch only reveals: controls are not hit-testable
@@ -288,6 +324,7 @@ struct ArenaView: View {
         ))
         .statusBarHidden(true)
         .onDisappear {
+            loadingWork?.cancel(); loadingWork = nil; loadingImage = nil; scene.isPaused = false
             Bgm.stop()
             GamepadManager.shared.clearHandlers(gamepadHandlerID)
             gamepadHandlerID = nil
@@ -300,6 +337,7 @@ struct ArenaView: View {
             scene.onControlState = { [weak model] in model?.state = $0 }
             scene.publishControlState(force: true)
             scene.syncBgm()
+            scene.onStageChange = { stage in showNowLoading("stage \(stage)") }
             scene.onEnding = { onEnding?() }
             scene.onGameOver = { onGameOver?() }
             installGamepadHandler()

@@ -375,8 +375,25 @@ final class ArenaScene: SKScene {
     private let debugLayer = SKNode()
     private let hud = SKLabelNode(fontNamed: "Menlo")
     private var hudText = ""   // v4.201: last assigned HUD string (SKLabelNode.text re-rasterises on assignment)
-    private let hpBarBG = SKSpriteNode(color: SKColor(white: 0.25, alpha: 0.8), size: CGSize(width: 120, height: 6))
+    // v4.222: DOS-style bottom-left HUD cluster (see layoutViewport):
+    // character icon + lives number, framed blue energy (HP) bar, red
+    // heat gauge below it, gem/LV/score text above the bars. DOS exe:
+    // energy bar at screen (44,182) 108px segments x3 (putEnergyBar
+    // file 0x7E1E0, EnergyBarOffsetY row 182, border y 180), heat
+    // gauge at (44,192) width = heat 0..108 (putHeatGauge file
+    // 0x7E240, row 192, border y 190), lives digits at x 20/28 y 180
+    // (CharNumProcessShow file 0x84DC0, PlayerNumber), gem count +
+    // level at top-left (4,4) (Gemstatus::initPosition file 0x7DB60).
+    private let hudBG = SKSpriteNode(color: SKColor(white: 0, alpha: 0.45), size: CGSize(width: 256, height: 58))
+    private let hudIcon = SKSpriteNode(color: .clear, size: CGSize(width: 26, height: 26))
+    private var hudIconSig = ""
+    private let hudLives = SKLabelNode(fontNamed: "Menlo-Bold")
+    private let hpBarBG = SKSpriteNode(color: SKColor(white: 0.1, alpha: 0.9), size: CGSize(width: 124, height: 10))
     private let hpBarFill = SKSpriteNode(color: .systemBlue, size: CGSize(width: 120, height: 6))
+    private let heatBarBG = SKSpriteNode(color: SKColor(white: 0.1, alpha: 0.9), size: CGSize(width: 124, height: 8))
+    private let heatBarFill = SKSpriteNode(color: .systemRed, size: CGSize(width: 120, height: 4))
+    private var readyT = -1   // v4.221: Effect_READY counter, -1 = off
+    private var readyNodes: [SKSpriteNode] = []
     private var enemies: [Enemy] = []
     private var pool: [String] = ["Stander1"]
     private var rng = SplitMix64(seed: 2024)
@@ -632,7 +649,7 @@ final class ArenaScene: SKScene {
         rebuildPlayer()
         Breadcrumb.log("ArenaScene player built")
         addChild(debugLayer); debugLayer.zPosition = 5000; debugLayer.isHidden = true
-        hud.fontSize = 12; hud.horizontalAlignmentMode = .left; hud.position = CGPoint(x: 8, y: size.height - 18); hud.zPosition = 6000
+        hud.fontSize = 11; hud.horizontalAlignmentMode = .left; hud.zPosition = 6000
         addChild(hud)
         let floor = SKShapeNode(rect: CGRect(x: 0, y: floorMin - 8, width: size.width, height: floorMax - floorMin + 60))
         floor.fillColor = SKColor(white: 0.25, alpha: 1); floor.strokeColor = .clear; floor.zPosition = -10
@@ -640,10 +657,16 @@ final class ArenaScene: SKScene {
         addChild(cam); camera = cam
         cam.position = CGPoint(x: size.width / 2, y: size.height / 2)   // flat arena at launch used to render with the camera at (0,0)
         hud.removeFromParent(); cam.addChild(hud)
-        hud.position = CGPoint(x: -size.width / 2 + 8, y: size.height / 2 - 18)
-        // v4.206: Android-reference HP bar under the HUD text.
-        hpBarBG.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarBG.position = CGPoint(x: -size.width / 2 + 8, y: size.height / 2 - 34); hpBarBG.zPosition = 5999; cam.addChild(hpBarBG)
-        hpBarFill.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarFill.position = hpBarBG.position; hpBarFill.zPosition = 6000; cam.addChild(hpBarFill)
+        // v4.222: DOS bottom-left cluster; positions set in layoutViewport.
+        hudBG.anchorPoint = CGPoint(x: 0, y: 0); hudBG.zPosition = 5998; cam.addChild(hudBG)
+        hudIcon.zPosition = 6000; cam.addChild(hudIcon)
+        hudLives.fontSize = 15; hudLives.horizontalAlignmentMode = .left; hudLives.verticalAlignmentMode = .center
+        hudLives.zPosition = 6000; cam.addChild(hudLives)
+        hpBarBG.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarBG.zPosition = 5999; cam.addChild(hpBarBG)
+        hpBarFill.anchorPoint = CGPoint(x: 0, y: 0.5); hpBarFill.zPosition = 6000; cam.addChild(hpBarFill)
+        heatBarBG.anchorPoint = CGPoint(x: 0, y: 0.5); heatBarBG.zPosition = 5999; cam.addChild(heatBarBG)
+        heatBarFill.anchorPoint = CGPoint(x: 0, y: 0.5); heatBarFill.zPosition = 6000; cam.addChild(heatBarFill)
+        layoutViewport()
         buildPool()
         Breadcrumb.log("ArenaScene pool built")
         reset()
@@ -721,9 +744,24 @@ final class ArenaScene: SKScene {
     /// from the superclass initialiser): every node touched is optional or
     /// a stored property with a default.
     private func layoutViewport() {
-        hud.position = CGPoint(x: -size.width / 2 + 8 + safeInsetsScene.left, y: size.height / 2 - 18 - safeInsetsScene.top)
-        hpBarBG.position = CGPoint(x: -size.width / 2 + 8 + safeInsetsScene.left, y: size.height / 2 - 34 - safeInsetsScene.top)
-        hpBarFill.position = hpBarBG.position
+        // v4.222: bottom-left cluster, offset right of the virtual
+        // joystick footprint so the stick never covers it: phone stick
+        // (16pt margin + 120pt) is ~93 scene units wide at 270-tall
+        // viewport, pad (24 + 150)pt ~76 units at 360-tall; origin at
+        // safe-left + 124 clears both with room to spare and stays put
+        // when the pad auto-hides under a gamepad (v4.217). Cluster:
+        // text row on top, icon + lives left, HP bar, heat bar below
+        // (DOS order: energy y182 above heat y192 in top-down coords).
+        let hudX = -size.width / 2 + safeInsetsScene.left + 124
+        let hudY = -size.height / 2 + safeInsetsScene.bottom + 6
+        hudBG.position = CGPoint(x: hudX - 4, y: hudY)
+        hud.position = CGPoint(x: hudX, y: hudY + 42)
+        hudIcon.position = CGPoint(x: hudX + 14, y: hudY + 19)
+        hudLives.position = CGPoint(x: hudX + 29, y: hudY + 19)
+        hpBarBG.position = CGPoint(x: hudX + 52, y: hudY + 27)
+        hpBarFill.position = CGPoint(x: hudX + 54, y: hudY + 27)
+        heatBarBG.position = CGPoint(x: hudX + 52, y: hudY + 12)
+        heatBarFill.position = CGPoint(x: hudX + 54, y: hudY + 12)
         if let floor = arenaFloor {
             floor.path = CGPath(rect: CGRect(x: 0, y: floorMin - 8, width: size.width, height: floorMax - floorMin + 60), transform: nil)
         }
@@ -738,19 +776,27 @@ final class ArenaScene: SKScene {
         updateQuakeBand()
         positionKeypadDisplay()
         if dialogActive { positionDialogBubble() }
+        for (i, n) in readyNodes.enumerated() { n.position = dosScreenPoint(i == 0 ? 130 : 162, 80) }   // v4.221: READY fixed-screen anchor
         if let n = hqDlgNode, !n.isHidden { n.position = dosScreenPoint(hqBubbleX, hqBubbleY) }
     }
-    /// DOS 320x200 screen coords -> camera-space point at the same screen
-    /// fraction of the current viewport (dialogue bubbles; was the fixed
-    /// 1.5x / 1.35x centre scaling of the 480x270 viewport).
+    /// DOS 320x200 screen coords -> camera-space point at the same native
+    /// offset from the view centre (dialogue bubbles). v4.221: was the
+    /// same screen FRACTION of the viewport (v4.214), which drifted the
+    /// bubble away from its speaker whenever the viewport outgrew the
+    /// 320-wide DOS view — bubble sprites are native-size and actors sit
+    /// at native scene-unit offsets from the scripted camera centre, so
+    /// the anchor must too (Event3: guard at centre-54, bubble anchor
+    /// centre-22; fraction scaling put it at centre-40 on a 585-wide
+    /// phone view while the map-edge camera clamp had shifted the guard
+    /// to centre+77).
     private func dosScreenPoint(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
         // Clamped into the safe rect so a bubble origin never sits under the
         // notch/Dynamic Island (compromise: the bubble sprite is native-size
         // and extends right/down from its origin, so exact safe framing of
         // the whole sprite is not possible without moving it off the
         // speaker; origin clamping keeps its anchor visible).
-        let px = (x - 160) * size.width / 320
-        let py = (100 - y) * size.height / 200
+        let px = x - 160
+        let py = 100 - y
         return CGPoint(x: min(max(px, -size.width / 2 + safeInsetsScene.left), size.width / 2 - safeInsetsScene.right),
                        y: min(max(py, -size.height / 2 + safeInsetsScene.bottom), size.height / 2 - safeInsetsScene.top))
     }
@@ -1612,7 +1658,7 @@ final class ArenaScene: SKScene {
         invuln = max(invuln, 2)
         if doorT == 101 { Sfx.playSound(66, stage: stage) }   // exe playSound(0x42) = door sound: IRONDOOR on MAP004, SPDOOR on MAP006 (this door is MAP006 -> SPDOOR)
         if doorT >= 190 {
-            doorT = 0; arrivedFromCode = 10; carry = true
+            doorT = 0; arrivedFromCode = 10; arrivedStartPoint = 0; carry = true
             stage = "MAPSPCL"; onStageChange?("MAPSPCL")
             GameLog.log("DOOR MAP006 -> MAPSPCL keys=\(specialKey)")
         }
@@ -1627,7 +1673,7 @@ final class ArenaScene: SKScene {
         if warpT == 2 { Sfx.playSound(0x18) }             // exe A_Warp playSound(0x18) = WARPST (0x6E1A3 CPU / 0x78543 FAN)
         if warpT > 58 { overlay(.black, CGFloat(warpT - 58) / 30) }   // fade length is a guess; the exe's frame animation is not drawn
         if warpT >= 88 {
-            warpT = 0; arrivedFromCode = warpTargetCode; carry = true
+            warpT = 0; arrivedFromCode = warpTargetCode; arrivedStartPoint = warpStartPoint; carry = true
             closeWarpScreen()   // v4.139: the select screen stays up under the fade, then closes here (black by now)
             stage = warpTarget; onStageChange?(warpTarget)
             GameLog.log("WARP -> \(warpTarget) fromCode=\(warpTargetCode)")
@@ -1838,6 +1884,7 @@ final class ArenaScene: SKScene {
               let d = Self.warpDests.first(where: { $0.num == warpSel }) else { return }
         Sfx.playSound(25)   // WARPEND on confirm (inferred from the name + WARPST on open)
         warpTarget = d.stage
+        warpStartPoint = 2   // v4.222: playWarp writes StartPoint 2 for every destination
         warpTargetCode = Self.codeToMap.first(where: { $0.value == stage })?.key ?? 1
         warpT = 1
         onStatus?("WARP -> \(d.stage)")
@@ -1898,7 +1945,7 @@ final class ArenaScene: SKScene {
             }
             let f = CGFloat(t - 360) / 98                                          // 98-tick fade (state 15)
             overlay(.black, f)
-            if t >= 360 + 98 { spclT = 0; specialRoomDone = true; arrivedFromCode = 14; carry = true; stage = "MAP006"; onStageChange?("MAP006"); GameLog.log("SPCL done flag=1 return=MAP006") }   // exe state 16 writes DS:0x7bb1 = 1
+            if t >= 360 + 98 { spclT = 0; specialRoomDone = true; arrivedFromCode = 14; arrivedStartPoint = 3; carry = true; stage = "MAP006"; onStageChange?("MAP006"); GameLog.log("SPCL done flag=1 return=MAP006") }   // exe state 16 writes DS:0x7bb1 = 1
         }
     }
     /// Special-room background event frame (v4.148). ControlSpecialRoomEvent::show (file 0x13E930) draws
@@ -2434,7 +2481,7 @@ final class ArenaScene: SKScene {
         speakerTick += 1
         updateSpeakerEyes()
         func centre(_ viewX: CGFloat, _ viewY: CGFloat) -> CGPoint {
-            clampedCamera(CGPoint(x: viewX + 160, y: sceneY(viewY + 100)))   // v4.214: viewport-aware clamp
+            CGPoint(x: viewX + 160, y: sceneY(viewY + 100))   // v4.221: exact DOS view centre, no clamp (bubble composition)
         }
         switch speakerPhase {
         case 1:   // ControlSpeaker state 8 pan (2 px/tick) + state 2 eye-open (>73 ticks)
@@ -2733,6 +2780,18 @@ final class ArenaScene: SKScene {
     private static let codeToMap = [2: "MAP000", 3: "MAP001", 4: "MAP002", 5: "MAPBOSS1", 6: "MAP003", 7: "MAP004", 8: "MAPBOSS3", 9: "MAPBOSS2", 13: "MAPBOSS4", 15: "MAPOCK", 10: "MAP006", 12: "MAP007", 11: "MAP003EV"]   // v4.186: code 11 = loadStage3Event (loader table DS:0x32B4, file 0x1538B4)
     private static let gateTable = Library.load([String: [GateJSON]].self, "Data/_gates.json") ?? [:]
     private var arrivedFromCode = 0
+    /// v4.222: DOS StartPoint (DS:0x7aac) for the next stage entry —
+    /// selects the initViewPlayerStage* spawn/view branch. Writers in
+    /// the exe: initNewGame 0 (file 0x6D58A), StageGate gate[+0x44]
+    /// (file 0x5F383), playWarp 2 for every destination (files
+    /// 0x6F29B..0x6F302), playLoadScreen1P 2 (file 0x699E1, CONTINUE),
+    /// boss ends 0/3/0/1 (playBoss1Stage file 0xA62B5,
+    /// ControlEndBoss3 file 0xDDA3F, playBoss2Stage file 0xE3CDD,
+    /// playBoss4Stage file 0x121971), playStage3Event 3 (file
+    /// 0xF3A81), playStageSpecial_Event 3 (file 0x13D3BC).
+    private var arrivedStartPoint = 0
+    private var warpStartPoint = 0   // v4.222: 2 from the warp select screen, 0 from the Megatron pad
+    private var dosViewCentre: CGPoint?   // v4.222: DOS initial view centre, held until the player nears an edge
     private var gateGrace = 0
     private var carry = false
 
@@ -2744,7 +2803,7 @@ final class ArenaScene: SKScene {
         if stage == "MAP004" {   // CaveGate (ctor file 0x5FBF0, process file 0x5FC50, IsInArea file 0x600B0): stand in x (744,784), map y (887,896); state 2 counts +0x26 every other tick to > 60, state 4 locks the player, state 5 counts down to 1 -> EffectQuake(1) (call file 0x5FE9F) + dust + sound 0x42, then counter > 40 -> NextStage 8 (Boss 3). Leaving the area early (state 3) counts +0x26 down and quakes (EffectQuake(1), call file 0x6000E) + sound 0x42 when it passes 0.
             if caveWait >= 0 {
                 caveWait += 1
-                if caveWait > 40 { caveWait = -1; arrivedFromCode = 7; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); GameLog.log("GATE cave MAP004 -> MAPBOSS3 nextCode=8 fromCode=7"); return }
+                if caveWait > 40 { caveWait = -1; arrivedFromCode = 7; arrivedStartPoint = 0; carry = true; stage = "MAPBOSS3"; onStageChange?("MAPBOSS3"); GameLog.log("GATE cave MAP004 -> MAPBOSS3 nextCode=8 fromCode=7"); return }
             } else if px > 744, px < 784, sceneY(py) > 880, sceneY(py) < 900, jumpT < 0 {
                 caveT += 1
                 if caveT > 60 { caveT = 0; caveWait = 0; startQuake(1); Sfx.playSound(0x42, stage: stage); GameLog.log("GATE cave quake state5 MAP004") }
@@ -2758,10 +2817,10 @@ final class ArenaScene: SKScene {
         }
         if stage == "MAP006", warpT == 0, doorT == 0, spclT == 0, levelUpT == 0, jumpT < 0, fallT < 0, px > 590, px < 635, let f = floorMap {
             let my = Int(mapH - py)
-            if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpTarget = "MAPBOSS4"; warpTargetCode = 10; warpT = 1; onStatus?("WARP -> Boss 4"); GameLog.log("WARP start stage=MAP006 pad x=590..635 y=1145..1165 floor=1311 -> MAPBOSS4") }
+            if my > 1145, my < 1165, f.z(Int(px), my) == 1311 { warpTarget = "MAPBOSS4"; warpTargetCode = 10; warpStartPoint = 0; warpT = 1; onStatus?("WARP -> Boss 4"); GameLog.log("WARP start stage=MAP006 pad x=590..635 y=1145..1165 floor=1311 -> MAPBOSS4") }
         }
         if stage == "MAP003", pickedKeyDisks.contains(62), jumpT < 0, abs(px - 1088) < 24, abs(sceneY(py) - 1000) < 20 {
-            arrivedFromCode = 6; carry = true; GameLog.log("GATE event door MAP003 -> MAP003EV code=11 disk=62")
+            arrivedFromCode = 6; arrivedStartPoint = 0; carry = true; GameLog.log("GATE event door MAP003 -> MAP003EV code=11 disk=62")
             stage = "MAP003EV"; onStageChange?("MAP003EV"); return
         }   // v4.186: exe door opens by using KeyDisk 62 (ItemSelectScreen::process2 file 0xAE5B0, type 0x3e -> door state 1, file 0xAEDF5) after the DS:0x7b2f cutscene chain creates it (createObjects3 file 0x56753); port pickup==use (v4.143) and the cutscene chain is v4.188, so picked disk 62 + door proximity is the entry for now
         guard let gates = Self.gateTable[stage] else { return }
@@ -2770,7 +2829,7 @@ final class ArenaScene: SKScene {
                   let mine = Self.codeToMap.first(where: { $0.value == stage })?.key else {
                 onStatus?("gate -> boss/event stage (not in port): codes \(g.codes)"); gateGrace = 120; GameLog.log("GATE unported stage=\(stage) gate=(\(g.x),\(g.y)) codes=\(g.codes)"); return
             }
-            arrivedFromCode = mine; carry = true
+            arrivedFromCode = mine; arrivedStartPoint = g.start; carry = true   // v4.222: gate[+0x44] StartPoint (was ignored; spawn was gate pos +/-40)
             GameLog.log("GATE stage=\(stage) gate=(\(g.x),\(g.y)) codes=\(g.codes) -> \(target) code=\(code)")
             stage = target                       // didSet rebuilds the stage and resets the player at the matching gate
             onStageChange?(target)
@@ -4989,9 +5048,11 @@ final class ArenaScene: SKScene {
             case 3:
                 // State 4 sub 0: pan to view (2878,660); floor z 475 here,
                 // so screen row = map y - 173 and the centre is map
-                // (3038,933), clamped to the 480x270 viewport (cx 2960).
+                // (3038,933). v4.221: exact centre, no map-edge clamp —
+                // the guards (2984/3096) flank the player (3045) around
+                // it and the bubble tail points at the left guard.
                 freeze = true
-                if panCamera(to: CGPoint(x: min(3038, mapW - size.width / 2), y: sceneY(933)), speedX: 1, speedY: 1) { ev3Phase = 4; ev3T = 0 }
+                if panCamera(to: CGPoint(x: 3038, y: sceneY(933)), speedX: 1, speedY: 1) { ev3Phase = 4; ev3T = 0 }
             case 4:
                 freeze = true; ev3T += 1
                 if ev3T == 1 {
@@ -5203,7 +5264,7 @@ final class ArenaScene: SKScene {
             if evT > 200, pending.isEmpty, !enemies.contains(where: { $0.tag == 9 && !$0.dead }) {
                 evPhase = 4
                 if map003EventStage < 3 { map003EventStage = 3 }   // v4.188: playStage3Event clears DS:0x7b2f -> Event3_3 next MAP003 entry
-                arrivedFromCode = 11; carry = true
+                arrivedFromCode = 11; arrivedStartPoint = 3; carry = true   // v4.222: playStage3Event StartPoint 3
                 GameLog.log("EV3 fight won -> MAP003 code=6")
                 stage = "MAP003"; onStageChange?("MAP003")
             }
@@ -5272,7 +5333,7 @@ final class ArenaScene: SKScene {
         glassExpect = 2; glassCell = (4, 6); glassBroken = []; glassAir = false; glassDone = false; glassSparkT = -1; glassFadeT = -1; evPhase = 0; evT = 0; for a in evActors { a.node.removeFromParent() }; evActors = []; for n in glassSparkNodes { n.removeFromParent() }; glassSparkNodes = []   // v4.186: CtrRoom_St3 ctor (file 0xF3B40) expected colour 2, start cell (4,6)
         evDoorNode?.removeFromParent(); evDoorNode = nil
         if stage == "MAP003", pickedKeyDisks.contains(62) { let n = ActorNode(set: "BACKST3"); n.show(67); n.position = CGPoint(x: 1088, y: sceneY(1000)); n.zPosition = 2000 - sceneY(1000); addChild(n); evDoorNode = n }   // v4.186: ControlEvent3OpenDoor show (file 0xC4710) putSprite(1088,888,slot14,frame 67..78); port anchors at actor (1088,1000)
-                arrivedFromCode = 12; carry = true
+                arrivedFromCode = 12; arrivedStartPoint = 0; carry = true
                 GameLog.log("STAGE7EXIT MAP007 -> MAPOCK nextCode=15 fromCode=12")
                 stage = "MAPOCK"   // didSet rebuilds + reset (clears camOverride and the fade overlay)
                 onStageChange?("MAPOCK")
@@ -5310,7 +5371,7 @@ final class ArenaScene: SKScene {
     /// it, until a new stage resets it).
     private var endingFired = false
     /// Boss end flow (exe): Boss1 (BossEndControl 0x85780) -> NextStage 6 (Stage3), Boss3 (ControlEndBoss3 0xB7425) -> 7 (Stage4, start point 3), Boss2 -> 12 (Stage7).
-    private static let bossNext = ["MAPBOSS1": (5, "MAP003"), "MAPBOSS3": (8, "MAP004"), "MAPBOSS2": (9, "MAP007"), "MAPBOSS4": (13, "MAP006")]
+    private static let bossNext = ["MAPBOSS1": (5, "MAP003", 0), "MAPBOSS3": (8, "MAP004", 3), "MAPBOSS2": (9, "MAP007", 0), "MAPBOSS4": (13, "MAP006", 1)]   // v4.222: + DOS StartPoint per boss end
 
     /// v4.174: boss HP bar. Exe evidence: loadBar (file 0x7DFE0) loads da5[28]
     /// BOSS1BAR.PAT (720 bytes = 120x6, rows of palette indices
@@ -5427,32 +5488,73 @@ final class ArenaScene: SKScene {
         }
         guard let n = Self.bossNext[stage] else { reset(); return }
         GameLog.log("BOSS clear stage=\(stage) -> \(n.1) code=\(n.0)")
-        arrivedFromCode = n.0; carry = true
+        arrivedFromCode = n.0; arrivedStartPoint = n.2; carry = true
         stage = n.1
         onStageChange?(n.1)
     }
-    private func stageStart() -> CGPoint {
-        if let b = Self.bossStages[stage] { return CGPoint(x: b.px, y: sceneY(b.py)) }
-        // arrive at the gate of the new stage that leads back to the stage we came from
-        if stage == "MAP003EV" { return CGPoint(x: 300, y: sceneY(388)) }   // v4.186: initViewPlayerStage3Event (file 0x5AED0) initPosition(300,388), view (145,200)
-        if stage == "MAP003", arrivedFromCode == 11 { return CGPoint(x: 1110, y: sceneY(1050)) }   // v4.186: ControlEvent3OpenDoor fields +0x2f/+0x33 = (1110,1050) return walk target (ctor file 0xC4480)
-        if stage == "MAPSPCL" { return CGPoint(x: 210, y: sceneY(220)) }   // ControlSpecialRoomEvent state 2 puts player 1 at (0xd2, 0xdc)
-        if stage == "MAP006", arrivedFromCode == 14, let r = spclReturn { return r }
-        if stage == "MAP004", arrivedFromCode == 8 { return CGPoint(x: 764, y: sceneY(900)) }   // back from Boss 3: beside the cave gate (exe StartPoint 3, position guessed)
-        if arrivedFromCode != 0, let g = Self.gateTable[stage]?.first(where: { $0.codes.contains(arrivedFromCode) }) {
-            return CGPoint(x: CGFloat(g.x) + (g.face == 1 ? -40 : 40), y: sceneY(CGFloat(g.y)))
+    /// v4.222: DOS stage-entry table — initViewPlayerStage0/1/2/3/4/6/7
+    /// (files 0x5A150/0x5A280/0x5A470/0x5A670/0x5ABC0/0x5AF80/0x5B230),
+    /// initViewPlayerStage3Event (0x5AED0), initViewPlayerBoss1/2/4/3/Ock
+    /// (0x5A990/0x5AAB0/0x5AB20/0x5ADE0/0x5B4D0): per StartPoint, the P1
+    /// initPosition (x, map y) and the DOS view origin (DS:0x5d72/0x5d76).
+    /// Before v4.222 the port spawned at the first StageGate +40 (MAP000
+    /// new game landed at (3054,928) by the exit gate / Event3 instead of
+    /// the DOS (1180,1132)) and gate arrivals at gate pos +/-40.
+    private static let stageEntries: [String: [Int: (x: CGFloat, y: CGFloat, vx: CGFloat, vy: CGFloat)]] = [
+        "MAP000": [0: (1180, 1132, 1112, 1000), 1: (3034, 923, 2880, 630)],
+        "MAP001": [0: (50, 1099, 0, 1030), 1: (82, 715, 0, 300), 2: (248, 1088, 117, 852)],
+        "MAP002": [0: (122, 1339, 0, 1224), 1: (746, 899, 560, 140), 2: (1391, 992, 1287, 480)],
+        "MAP003": [0: (90, 1067, 0, 710), 1: (2418, 859, 2221, 360), 2: (767, 872, 649, 347), 3: (1097, 1048, 950, 843), 4: (1114, 899, 940, 314)],
+        "MAP004": [0: (74, 2330, 0, 1980), 2: (559, 1657, 420, 1086), 3: (760, 925, 530, 50)],
+        "MAP006": [0: (1626, 1707, 1472, 1560), 1: (611, 1159, 457, 62), 2: (1257, 1312, 1060, 538), 3: (299, 1553, 168, 1126)],
+        "MAP007": [0: (1018, 1091, 810, 970), 2: (40, 1104, 0, 890), 3: (466, 1155, 365, 1000)],
+        "MAP003EV": [0: (300, 388, 145, 200)],
+        "MAPBOSS1": [0: (94, 284, 0, 118)],
+        "MAPBOSS2": [0: (31, 374, 0, 184)],
+        "MAPBOSS3": [0: (94, 254, 0, 118)],
+        "MAPBOSS4": [0: (241, 288, 132, 119)],
+        "MAPOCK": [0: (165, 169, 64, 16)],
+    ]
+    private func stageEntry() -> (pos: CGPoint, viewCentre: CGPoint?) {
+        if stage == "MAPSPCL" { return (CGPoint(x: 210, y: sceneY(220)), nil) }   // ControlSpecialRoomEvent state 2 puts player 1 at (0xd2, 0xdc), after initViewPlayerSpecial_Event (160,238) view (0,39)
+        if let table = Self.stageEntries[stage],
+           let e = table[arrivedStartPoint] ?? table[0] {
+            // DOS initial framing only when the spawn actually sits in
+            // the 320x200 view (MAP000 SP0: player at screen (68,132));
+            // several branches author a view the player is outside of
+            // (e.g. MAP002 SP1 view y 140, player y 899) and the DOS
+            // scroll logic snaps on the first ticks — follow cam there.
+            let inside = e.x >= e.vx && e.x < e.vx + 320 && e.y >= e.vy && e.y < e.vy + 200
+            return (CGPoint(x: e.x, y: sceneY(e.y)),
+                    inside ? CGPoint(x: e.vx + 160, y: sceneY(e.vy + 100)) : nil)
         }
-        if let g = Library.spawns(stage).first(where: { $0.cls == "StageGate" }) {
-            return CGPoint(x: CGFloat(g.x) + 40, y: sceneY(CGFloat(g.y)))
-        }
-        if stage == "MAPBOSS3" { return CGPoint(x: 94, y: sceneY(254)) }   // v4.141: was (45,260), guessed — exe initViewPlayerBoss3 spawns the player at (94,254) (initPosition, file 0x5ADE0). Boss 3 corridor: no gate, start at the left end
-        return CGPoint(x: 120, y: sceneY(mapH - 100))
+        return (CGPoint(x: 120, y: sceneY(mapH - 100)), nil)
     }
 
     func reset() {
         interpSnapAll = true   // v4.215: reset/stage entry — no interpolation slide
         dropT = -1; dropHalf = false; jumpT = -1; pz = 0; fallT = -1; quakeT = -1; quakeShift = 0; quakeCustom = nil; quakeBand?.isHidden = true; badakState = 0; for n in badakNodes { n.removeFromParent() }; badakNodes = []; resetOckBack();   // v4.200: BadakControl is recreated per MAPOCK play (playBossOckStage) gameOverPhase = 0; for n in goNodes { n.removeFromParent() }; goNodes = []; camBase = CGPoint(x: size.width / 2, y: size.height / 2)   // v4.151: a reset cancels any quake
         bossWalk = false; bossWalkDone = false; bossTalkNode?.removeFromParent(); bossTalkNode = nil; bossTalkT = -1   // v4.167: cancel a Boss1 transform TalkBox
+        readyT = -1; for n in readyNodes { n.removeFromParent() }; readyNodes = []
+        // v4.221: Effect_READY (ctor file 0x588D0, process 0x588F0, show
+        // 0x58910) is created first in createObjects0/1/2 (calls file
+        // 0x514CE/0x525FE/0x541AE) with args (130,80) — MAP000/001/002
+        // only. It blinks ITEM17 sprites 455/456 at fixed screen
+        // (130,80)/(162,80) (putFixedSprite2 file 0x37C70, slot 4) while
+        // (counter >> 3) & 1, and deletes itself past counter 150.
+        // Armed here (reset runs right after buildStage on stage entry).
+        if stage == "MAP000" || stage == "MAP001" || stage == "MAP002" {
+            readyT = 0
+            for (idx, sx) in [(455, CGFloat(130)), (456, CGFloat(162))] {
+                if let (tex, sz) = Library.partTexture(set: "ITEM17", index: idx) {
+                    let n = SKSpriteNode(texture: tex, size: sz)
+                    n.anchorPoint = CGPoint(x: 0, y: 1); n.zPosition = 6500; n.isHidden = true
+                    n.position = dosScreenPoint(sx, 80)
+                    cam.addChild(n); readyNodes.append(n)
+                }
+            }
+            if readyNodes.isEmpty { readyT = -1 }
+        }
         // v4.153: ControlEvent1_2 is recreated on every MAP000 load (Control5Stage1, file 0xB2D31), so the
         // cutscene replays on stage re-entry; a reset cancels any run in progress and removes its Backobjs.
         hqEventStep = stage == "MAP000" ? 1 : 0; hqEventPage = 0; hqEventT = 0; hqEventSub = 0; hqEventWait = 0
@@ -5505,8 +5607,12 @@ final class ArenaScene: SKScene {
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
             motorTimers = stageSpawns.filter { $0.cls == "Motor" }.map { (x: $0.x, y: $0.y, t: 15001) }
-            let s = stageStart(); px = s.x; py = s.y; if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
-        } else { px = 120; py = 110 }
+            let entry = stageEntry(); px = entry.pos.x; py = entry.pos.y
+            dosViewCentre = entry.viewCentre.map { clampedCamera($0) }
+            if let c = dosViewCentre { camBase = c; cam.position = c }
+            GameLog.log("ENTRY stage=\(stage) startPoint=\(arrivedStartPoint) spawn=(\(Int(px)),\(Int(mapH - py))) viewCentre=\(dosViewCentre.map { "(\(Int($0.x)),\(Int(mapH - $0.y)))" } ?? "follow")")
+            if let f = floorMap { let h = f.z(Int(px), Int(mapH - py)); zAbs = f.isReal(h) ? CGFloat(h) : 0 }; lastGoodZ = zAbs
+        } else { px = 120; py = 110; dosViewCentre = nil }
         spawnPoint = CGPoint(x: px, y: py)
         // v4.147: boss-stage entry drop-in (A_EntranceSpecial, state 0x42, file 0x94FC0) — the exe
         // spawns the player at z 480/450/480 over floor 300 and falls at half speed; control is
@@ -5587,7 +5693,7 @@ final class ArenaScene: SKScene {
             }
         }
         if carry { carry = false; gateGrace = 90; _ = loadMaxHP(); pHP = min(pHP, maxHP) }
-        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0 }
+        else { gems = 0; pHP = loadMaxHP(); godTimer = 0; heat = 0; heatPending = 0; lives = 2; rockets = 0; speedMul = 1; freezeTimer = 0; bombs = 0; mines = 0; arrivedFromCode = 0; arrivedStartPoint = 0 }
         invuln = 0; for p in planted { p.node.removeFromParent() }; planted = []; for r in rocketFlying { r.node.removeFromParent() }; rocketFlying = []; pstate = .idle; score = 0; spawnTimer = 30
         hitThisAttack = []; queuedNext = false
         rng = SplitMix64(seed: 2024)
@@ -5629,7 +5735,7 @@ final class ArenaScene: SKScene {
     func restoreSave(_ s: SaveData) {
         isRestoring = true
         defer { isRestoring = false }
-        carry = false; arrivedFromCode = 0
+        carry = false; arrivedFromCode = 0; arrivedStartPoint = 2   // v4.222: DOS load screen StartPoint 2 (MAP000 has no SP2 branch -> SP0 fallback in stageEntry)
         // v4.166: SnowBomb flags must be set BEFORE the stage build below —
         // rebuildSnowPunches reads them to choose tall stacks + walls vs
         // 2-segment remnants + opened cells, so a continue into MAP006 stays open.
@@ -6082,7 +6188,7 @@ final class ArenaScene: SKScene {
     private var dlgDoneT = 0
     private var dlgSeen: Set<String> = []
     /// Stage picked from the UI menu = fresh start: dialogs may play again, no gate arrival.
-    func pickStage(_ v: String) { dlgSeen.removeAll(); arrivedFromCode = 0; stage = v; logSession("pick \(v.isEmpty ? "flat" : v)") }
+    func pickStage(_ v: String) { dlgSeen.removeAll(); arrivedFromCode = 0; arrivedStartPoint = 0; stage = v; logSession("pick \(v.isEmpty ? "flat" : v)") }
     private static let lateDialogs: Set<String> = ["MAPBOSS3", "MAP007", "MAP001", "MAP002", "MAP004"]   // started by position (Control2Boss3: camera x > 1200, players walk to x 1502), not on arrival
     private var dialogActive: Bool { dlgIdx >= 0 }
     private func startDialog(_ key: String? = nil, force: Bool = false) {
@@ -6116,9 +6222,9 @@ final class ArenaScene: SKScene {
         }
     }
     /// v4.140: DLine (x,y) are DOS 320x200 screen coords — place the bubble
-    /// at the same screen fraction of the current viewport (v4.214: was the
-    /// fixed 1.5x / 1.35x centre scaling of 480x270). Bubble sprites stay
-    /// native-size. Also called on viewport resize mid-dialogue.
+    /// at the same native offset from the view centre (v4.221; was screen
+    /// fraction in v4.214, fixed 1.5x/1.35x scaling before that). Bubble
+    /// sprites stay native-size. Also called on viewport resize mid-dialogue.
     private func positionDialogBubble() {
         guard let d = Self.dialogs[dlgKey], dlgIdx >= 0, dlgIdx < d.lines.count, let n = dlgNode else { return }
         let l = d.lines[dlgIdx]
@@ -6512,8 +6618,8 @@ final class ArenaScene: SKScene {
             }
             stepHQEnemy()
         case 4 where hqEventSub == 0:
-            // Pan to the exe view (2878,1000): centre (3038, sceneY(1100)) clamped to the viewport.
-            if panCamera(to: CGPoint(x: min(3038, mapW - size.width / 2), y: max(size.height / 2, sceneY(1100))), speedX: 2, speedY: 2) {
+            // Pan to the exe view (2878,1000): centre (3038, sceneY(1100)) exact (v4.221: no viewport clamp).
+            if panCamera(to: CGPoint(x: 3038, y: sceneY(1100)), speedX: 2, speedY: 2) {
                 hqEventSub = 1; hqEventPage = 0; hqEventT = 0
                 player.facingLeft = false   // +0x14 = 0: face HQ (file 0xB3D00)
                 showHQBubble(x: 190, y: 105, frame: 260)
@@ -6528,7 +6634,7 @@ final class ArenaScene: SKScene {
             hqDlgNode?.alpha = hqEventT > 140 && (hqEventT / 10) % 2 == 1 ? 0.75 : 1
         case 6:
             // Pan to the exe view (2780,1000): centre (2940, sceneY(1100)), x at 4 px/tick (file 0xB4334).
-            if panCamera(to: CGPoint(x: 2940, y: max(size.height / 2, sceneY(1100))), speedX: 4, speedY: 2) {
+            if panCamera(to: CGPoint(x: 2940, y: sceneY(1100)), speedX: 4, speedY: 2) {
                 hqEventStep = 7; hqEventPage = 0; hqEventT = 0
                 showHQBubble(x: 95, y: 145, frame: 320)
                 GameLog.log("HQEVENT dialog page=7")
@@ -6765,6 +6871,21 @@ final class ArenaScene: SKScene {
         if let g = onGameOver { g() } else { reset() }   // v4.132: DOS gameOver -> title; no handler (Arena tab standalone) keeps the old reset
     }
 
+    /// Effect_READY::process/show (files 0x588F0/0x58910): counter
+    /// increments each tick, deletes past 150; visible while
+    /// (counter >> 3) & 1 (8 ticks on, 8 off, starting hidden).
+    private func stepReady() {
+        guard readyT >= 0 else { return }
+        readyT += 1
+        if readyT > 150 {
+            readyT = -1
+            for n in readyNodes { n.removeFromParent() }; readyNodes = []
+            return
+        }
+        let vis = (readyT >> 3) & 1 == 1
+        for n in readyNodes { n.isHidden = !vis }
+    }
+
     /// EffectQuake::process (file 0x58CD0): each tick writes EFFECTQUAKE[type][counter] to EffectViewX
     /// (the blit offset) and pre-paints that many bottom rows; counter past the table end despawns the
     /// effect with the view back at 0. Runs at the top of step() so it keeps ticking while the world
@@ -6793,6 +6914,7 @@ final class ArenaScene: SKScene {
     }
 
     private func step() {
+        stepReady()   // v4.221: Effect_READY is an effect-list actor, ticks through freezes
         stepQuake()   // v4.151: the quake is a screen effect
         stepBadak()   // v4.165: Boss1 floor ripple
         stepOckBack()   // v4.200: BadakControl parallax drift (control-list actor, runs through the dialog)
@@ -6867,15 +6989,26 @@ final class ArenaScene: SKScene {
         if glove { t += " glove" }
         if godTimer > 0 { t += " GOD \(godTimer / 30)s" }
         if freezeTimer > 0 { t += " FREEZE \(freezeTimer / 30)s" }
-        if heat > 0 { t += " HEAT \(heat)" }
         if rockets > 0 { t += " RKT \(rockets)" }
-        t += " x\(lives)"
         if cards > 0 { t += " CARD\(cards)" }
         if specialKey > 0 { t += " KEY\(specialKey)" }
         if speedMul > 1 { t += " SPD" }
         if bombs + mines > 0 { t += " B\(bombs) M\(mines)" }
         if t != hudText { hudText = t; hud.text = t }   // v4.201: was assigned every tick
         hpBarFill.xScale = maxHP > 0 ? max(0, min(1, CGFloat(pHP) / CGFloat(maxHP))) : 0
+        heatBarFill.xScale = max(0, min(1, CGFloat(heat) / 108))
+        if hudLives.text != "\(lives)" { hudLives.text = "\(lives)" }
+        let iconSig = character + level
+        if iconSig != hudIconSig {
+            hudIconSig = iconSig
+            let set = character + "LV" + (level == "Sp" ? "SP" : level) + "X"
+            if let img = Library.frameImage(set: set, frame: character == "FAN" ? 30 : 62)
+                ?? Library.frameImage(set: character + "LV1X", frame: character == "FAN" ? 30 : 62) {
+                hudIcon.texture = SKTexture(image: img); hudIcon.color = .white
+                let k = min(26 / img.size.width, 26 / img.size.height)
+                hudIcon.size = CGSize(width: img.size.width * k, height: img.size.height * k)
+            }
+        }
         publishControlState()   // v4.206: overlay counts/swap character, only on change
     }
 
@@ -9569,14 +9702,23 @@ final class ArenaScene: SKScene {
         guard let c = chr else { return }
         player.position = CGPoint(x: px, y: py + pz + (dropT >= 0 ? dropZ : 0))
         if inStage {
-            // v4.214: every centre is clamped into the map for the current
-            // viewport (clampedCamera; small maps like the 336x240 special
-            // room centre with black fill), so the expanded view never shows
-            // beyond the map edges. Scripted pan targets stay absolute —
-            // panCamera arrival checks are unchanged, only the displayed
-            // centre is pulled in when the viewport outgrows the framing.
+            // v4.214: follow/MAPOCK centres are clamped into the map for
+            // the current viewport (clampedCamera; small maps like the
+            // 336x240 special room centre with black fill), so the
+            // expanded view never shows beyond the map edges during play.
+            // v4.221: scripted cutscene centres (camOverride) are NOT
+            // clamped — the exe pans to an exact DOS view centre and the
+            // dialog bubble/speaker composition is authored against it;
+            // clamping shifted the actors right of their bubbles whenever
+            // the viewport outgrew the framing (Event3 on iPhone: guard
+            // at centre+77, bubble tail pointing at empty space). The
+            // expanded view may show black beyond the map edge during a
+            // cutscene, which is the DOS composition preserved.
             if let o = camOverride {   // v4.153: scripted camera (ControlEvent1_2 pans DS:0x5d72/0x5d76); the follow cam resumes when it clears
-                camBase = clampedCamera(o)
+                camBase = o; dosViewCentre = nil   // v4.222: a cutscene pan supersedes the entry framing
+            } else if let c = dosViewCentre,
+                      abs(px - c.x) < size.width / 2 - 40, abs(py - c.y) < size.height / 2 - 40 {
+                camBase = c   // v4.222: hold the DOS entry framing until the player nears a view edge, then follow
             } else if stage == "MAPOCK" {
                 // v4.185: processBossOckViewBackXY (file 0x5BC90) locks the DOS view at
                 // (64,16) every tick; centre of the 320x200 view is map (224,116), i.e.
@@ -9586,6 +9728,7 @@ final class ArenaScene: SKScene {
                 // the centre to (240,220).
                 camBase = clampedCamera(CGPoint(x: 224, y: mapH - 116))
             } else {
+                dosViewCentre = nil
                 camBase = clampedCamera(CGPoint(x: px, y: py + 40))
             }
             cam.position = CGPoint(x: camBase.x, y: camBase.y - quakeShift)   // v4.151: the quake shifts the view up (see stepQuake)
