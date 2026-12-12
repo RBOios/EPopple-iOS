@@ -76,6 +76,11 @@ enum Combat {
             } else {
                 state.hp -= damage
             }
+        case "WalkBomb":
+            // v4.286: WalkBomb::setAttacked (VA 0xF2580) subtracts no HP ever;
+            // the ctor HP field is 60 but hits only advance growth (non-grown)
+            // or trigger roll/explode (grown). Death is the explosion itself.
+            break
         default:
             state.hp -= damage   // Stander1, Tracer1, Trans1, Disc1, Boss1, MotorBoss, ... : plain subtraction
         }

@@ -445,6 +445,14 @@ final class ArenaScene: SKScene {
         var paraT = 0          // v4.283: Diod parachute descent ticks left (ControlKey2Stage1 prebuilt wave)
         var ockNext = 1        // v4.229: Ock preselected post-flight state (bs 1 volley / 3 taunt / 4 rest), chosen when flight starts (file 0x13A821)
         var ockGround = 0      // v4.229: Ock ground-attack repeats in the current chain (max 4 phase 1 / 6 phase 2 via reposition state 9, file 0x13AB52)
+        var wbStage = 0        // v4.286: WalkBomb growth stage 0..3 (exe +0xa0 frame offset 0/214/429/655)
+        var wbAccelX = 4, wbAccelY = 4   // v4.286: WalkBomb accel fields (exe +0x90/+0x94, 0..74, neutral 35)
+        var wbVariant = 0      // v4.286: WalkBomb target-offset selector (ctor stack arg, spawns.json)
+        var wbGoDown = false   // v4.286: WalkBomb canGoDown flag (ctor stack arg; south group 1, north 0)
+        var wbBounce = 9       // v4.286: WalkBomb roll bounce parameter (exe +0xa5)
+        var wbGrav = 0         // v4.286: WalkBomb roll gravity counter (exe +0xa9)
+        var wbInit = false     // v4.286: WalkBomb ctor values rolled once at spawn
+        var diodType = 0       // v4.286: Diod variant 0 Red / 1 Purple / 2 Blue / 3 Grey (ctor type arg)
     }
     private static let speedTable: [String: (Int, Int)] = ["Stander1": (32, 40), "Tracer1": (40, 50), "Disc1": (40, 40), "Trans1": (128, 64), "Key2": (170, 80), "Chip1": (30, 40), "Nut1": (64, 40), "Snow": (64, 40), "Enter": (64, 40), "Condens": (128, 64), "Motor": (128, 64), "Roach": (64, 32), "Mouse": (128, 192), "Monitor": (200, 80), "Diod": (128, 64), "Banana": (256, 64), "Bolt1": (192, 90), "SummonBolt": (192, 90)]   // v4.198: commander/summon speeds (ctor +0x60/+0x64)
     private func speeds(_ kind: String, _ sp: [Int]?) -> (Int, Int) {
@@ -589,6 +597,14 @@ final class ArenaScene: SKScene {
         // v4.228: stage Trans1 are all variant 0 (HP 40, gems 2, dmg 4); _arena.json carried the
         // variant-1 HP 90. Variants: v0 HP40/gem2/dmg4, v1 HP90/gem4/dmg5, v2 HP64/gem3/dmg4.
         c.enemies["Trans1"] = ArenaConfig.EnemyKind(set: "TRANSX", walkBase: 141, walkMod: 25, still: nil, hp: [40, 40], contact: [4, 4], guess: [])
+        // v4.286: WalkBomb walk state 0x1e frame = growthOffset + 75 + t%20 (process
+        // VA 0xF1890); the pack's 41/33 is the pose/thunder frame. HP 60 is the ctor
+        // field only — setAttacked subtracts nothing (Combat.hit). Contact 3 is
+        // scanTouch (VA 0xF1510); explosion 13 is state 10 (VA 0xF2131).
+        if var wb = c.enemies["WalkBomb"] {
+            wb = ArenaConfig.EnemyKind(set: wb.set, walkBase: 75, walkMod: 20, still: wb.still, hp: [60, 60], contact: [3, 3], guess: [])
+            c.enemies["WalkBomb"] = wb
+        }
         return c
     }()
     private let atr: [String: [Int]] = Library.load([String: [Int]].self, "Data/_atr_tables.json") ?? [:]
@@ -1044,7 +1060,7 @@ final class ArenaScene: SKScene {
     private static let useAnim: [String: [(base: Int, release: Int, end: Int)]] = [
         "CPU": [(1622, 23, 32), (1709, 20, 29), (1657, 30, 50)],
         "FAN": [(1618, 27, 46), (1720, 20, 33), (1667, 30, 51)]]
-    private struct Planted { let node: ActorNode; var x: CGFloat; let y: CGFloat; var t: Int; let kind: Int; let dir: CGFloat; var z: CGFloat = 0; var vz: CGFloat = 0; var settled = false }   // v4.227: bomb z-throw/bounce, mine z test
+    private struct Planted { let node: ActorNode; var x: CGFloat; var y: CGFloat; var t: Int; let kind: Int; var dir: CGFloat; var z: CGFloat = 0; var vz: CGFloat = 0; var settled = false; var apex = 9; var grav = 0; var airT = 0; var speed: CGFloat = 3; var floorZ: CGFloat = 0 }   // v4.227: bomb z-throw/bounce, mine z test; v4.286: kind 2 = exe ItemBomb bounce fields (+0x3d/+0x49/+0x45/+0x39)
     private var planted: [Planted] = []
     private struct Missile { var node: SKShapeNode; var x: CGFloat, y: CGFloat; var vx: CGFloat, vy: CGFloat; var ex: Int, ey: Int; var t = 0 }
     private var missiles: [Missile] = []
@@ -1058,6 +1074,16 @@ final class ArenaScene: SKScene {
     private var eventItems: [(cls: String, x: CGFloat, y: CGFloat, n: Int, key: String)] = []   // v4.228: ev:true items, dropped on proximity (see rebuildItems)
     private var armedMines: [(x: CGFloat, y: CGFloat, node: ActorNode)] = []   // v4.228: MAP007 placed mines (n=0) are armed hazards, not pickups
     private var diodCtrlT = -1, diodCtrlCount = 0   // v4.228: MAP001 ControlKey2Stage1 Diod spawner counter/count
+    // v4.286: ControlKey2Stage1 exact state (process VA 0x8B3A0): state 1 releases
+    // the 7 prebuilt Diods every 70 ticks; state 2 runs three death-gated waves
+    // (A +0x1c=3 timer +0x04, B +0x1d=3 timer +0x18, C flags +0x1e..+0x20).
+    private var diodState286 = 0, diodT286 = 0
+    private var diodWaveA286 = 3, diodTimerA286 = 0, diodWaveB286 = 3, diodTimerB286 = 0
+    private var diodWaveC286 = [true, true, true]
+    private var diodSlotIds286: [Int] = Array(repeating: -1, count: 16)   // EnemyInfo slots start..start+15
+    // v4.286: MotorBoss Prop boomerang (Prop process VA 0xC17F0, state 102 spawn).
+    private struct Prop286 { let node: ActorNode; var x: CGFloat; let y: CGFloat; var z: CGFloat; let left: Bool; var state = 100; var t = 0 }
+    private var props286: [Prop286] = []
     // v4.283 state (tags: 25 MAP003 Bolt pair, 30 jail Tracer pair, 31 MAP000 Disc,
     // 32-34 MAP000 Stander trio, 35 MAP000 Trans wave, 36 MAP000 final wave, 37 MAPBOSS3 Roaches)
     private var wave3State = 0, wave4State = 0
@@ -1076,7 +1102,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.285 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.286 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -2105,6 +2131,36 @@ final class ArenaScene: SKScene {
         // Ocking's exe spawn z is 364 (lift 64); the port deliberately starts it grounded
         // for the intro dialog geometry, so eZ follows lift here (documented deviation).
         enemies[i].eZ = enemies[i].kind == "MotorBoss" && enemies[i].bZ > 0 ? enemies[i].bZ : enemies[i].groundZ + enemies[i].lift
+        if enemies[i].kind == "WalkBomb" && !enemies[i].wbInit { initWalkBomb286(i) }   // v4.286
+    }
+
+    /// v4.286: WalkBomb ctor (VA 0xF1030): HP field 60, gem 2, state 0x1e walk,
+    /// speeds s60 = 30 + (rand & 31), s64 = 16 + (rand & 7), accel 4/4, growth
+    /// offset 0, bounce +0xa5 = 9. Variant/goDown are the ctor stack args from
+    /// docs/analysis/spawns.json (MAP006 only; the five at (1208,1664) carry
+    /// variants 0..4 in spawn order, assigned by same-spot count).
+    private func initWalkBomb286(_ i: Int) {
+        enemies[i].wbInit = true
+        enemies[i].bs = 0x1e; enemies[i].bt = 0
+        enemies[i].s60 = 30 + Int.random(in: 0..<32, using: &rng)
+        enemies[i].s64 = 16 + Int.random(in: 0..<8, using: &rng)
+        enemies[i].wbStage = 0; enemies[i].wbAccelX = 4; enemies[i].wbAccelY = 4
+        enemies[i].wbBounce = 9; enemies[i].wbGrav = 0
+        let my = Int(sceneY(enemies[i].y)), mx = Int(enemies[i].x)
+        let table: [String: (Int, Bool)] = [
+            "1167,1726": (0, true), "1107,1726": (1, true), "907,1737": (0, true),
+            "366,1713": (0, true), "677,1563": (0, true), "231,1633": (2, true),
+            "525,1590": (3, true), "615,1184": (0, false), "700,1190": (1, false),
+            "670,1162": (2, false), "544,1166": (3, false), "612,1318": (4, false),
+            "470,1270": (0, false), "474,1290": (1, false), "591,1238": (2, false),
+            "722,1224": (3, false)]
+        if mx == 1208 && my == 1664 {
+            enemies[i].wbVariant = enemies.filter { $0.kind == "WalkBomb" && Int($0.x) == 1208 && Int(sceneY($0.y)) == 1664 && $0.id < enemies[i].id }.count % 5
+            enemies[i].wbGoDown = true
+        } else if let v = table["\(mx),\(my)"] {
+            enemies[i].wbVariant = v.0; enemies[i].wbGoDown = v.1
+        }
+        GameLog.log("WALKBOMB init pos=(\(mx),\(my)) s60=\(enemies[i].s60) s64=\(enemies[i].s64) variant=\(enemies[i].wbVariant) goDown=\(enemies[i].wbGoDown)")
     }
     /// Per-tick z sync: samples follow x/y; a grounded enemy's ground z follows the
     /// median real sample (elevator/SunkBlock overrides included, so riding a platform
@@ -7923,6 +7979,8 @@ final class ArenaScene: SKScene {
             key1Stage2State = pickedKeyDisks.contains(59) ? 3 : 0; key1ReleaseT = 0   // v4.156: ControlKey1Stage2 re-arms per stage entry; v4.168: not after disk 59 was picked (exe DS:0x7b0c/0x7b0b both clear)
             stageSpawns = stageSpawns.map { ($0.cls, $0.x, $0.y, false, $0.sp, $0.tag) }
             diodCtrlT = -1; diodCtrlCount = 0; diodWaveDone = false   // v4.228; v4.283 wave re-arms per MAP001 load
+            diodState286 = 0; diodT286 = 0; diodWaveA286 = 3; diodTimerA286 = 0; diodWaveB286 = 3; diodTimerB286 = 0; diodWaveC286 = [true, true, true]; diodSlotIds286 = Array(repeating: -1, count: 16)   // v4.286
+            for pr in props286 { pr.node.removeFromParent() }; props286 = []   // v4.286
             wave3State = 0; wave4State = 0; jailTracerSeen = false; goState = 0; goT = 0   // v4.283
             for f in effectFx { f.node.removeFromParent() }; effectFx = []
             for n in goNodes { n.removeFromParent() }; goNodes = []
@@ -8355,7 +8413,11 @@ final class ArenaScene: SKScene {
                 enemies[i].node.flash()
                 if st.hp > 0 {
                     // setThunderAttacked pending state 0x4b: shake in place, unhittable.
-                    if Self.reactSpecs[enemies[i].kind] != nil || enemies[i].kind == "Mouse" || enemies[i].kind == "Condens" || enemies[i].kind == "WalkBomb" {
+                    if enemies[i].kind == "WalkBomb" {
+                        // v4.286: thunder pending 0x4b handler frame offset+41+t%33, >100 ticks.
+                        enemies[i].bs = 0x4a; enemies[i].bt = 0; enemies[i].react = 0; enemies[i].stun = 0
+                        enemies[i].mHold = 12; enemies[i].m7a = 2
+                    } else if Self.reactSpecs[enemies[i].kind] != nil || enemies[i].kind == "Mouse" || enemies[i].kind == "Condens" {
                         enemies[i].react = 0x4b; enemies[i].reactT = 0; enemies[i].reactDur = 30
                         enemies[i].reactBase = enemies[i].fr ?? cfg?.enemies[enemies[i].kind]?.walkBase ?? 0
                         enemies[i].reactDiv = 1; enemies[i].reactMod = 0
@@ -8772,14 +8834,33 @@ final class ArenaScene: SKScene {
                 continue
             }
             if planted[i].kind == 2 {
-                // MotorBoss enemy bomb: detonates after 40 ticks, player only.
-                let b = planted[i]
+                // v4.286: exe ItemBomb state 0x15 (process VA 0x51DB0): frame
+                // 225+(t/8)%3; explode when bounce parameter < 2 or t > 500.
+                // x speed starts 3 px/tick, halves each landing; z velocity
+                // is apex - gravity counter; landing sets apex = airtime*4/5.
+                var b = planted[i]
                 b.node.show(225 + (b.t / 8) % 3)
-                if b.t >= 40 {
-                    Sfx.play("EXPLODE")
-                    if abs(px - b.x) < 40 && abs(py - b.y) < 20 && pz < 20 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(16) }
+                if b.apex < 2 || b.t > 500 {
+                    _ = blast(x: b.x, y: b.y, kind: 0, z: b.z)
                     b.node.removeFromParent(); planted.remove(at: i)
+                    continue
                 }
+                let nx = b.x + b.dir * b.speed
+                if walkable(nx, b.y) { b.x = nx } else { b.dir = -b.dir }
+                let vz = b.apex - b.grav
+                b.z += CGFloat(vz)
+                b.grav += 1
+                if vz < 0 { b.airT += 1 }
+                if vz < 0 && b.z <= 0 {
+                    b.z = 0
+                    b.apex = b.airT * 4 / 5
+                    b.speed /= 2
+                    b.grav = 0; b.airT = 0
+                    sfxAt(20, x: b.x)   // BOMBBOND
+                }
+                b.node.position = CGPoint(x: b.x, y: b.y + b.z)
+                b.node.zPosition = 2000 - b.y
+                planted[i] = b
                 continue
             }
             // Mine: z test for both enemy and player triggers; the player
@@ -8964,7 +9045,7 @@ final class ArenaScene: SKScene {
     /// kinds are excluded (interpretation; audit names scanCatch only).
     private func catchable(_ e: Enemy) -> Bool {
         !e.dead && e.fallT < 0 && e.lift < 20 && e.throwT < 0 && e.downT == 0 && e.catchGraceT == 0   // v4.251: no re-grab mid-flight/down/get-up
-            && !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter", "Chip1", "Diod"].contains(e.kind)   // v4.228: melee-invulnerable kinds are not catchable either
+            && !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter", "Chip1", "Diod", "WalkBomb"].contains(e.kind)   // v4.228: melee-invulnerable kinds are not catchable either; v4.286: WalkBomb catch eligibility not decoded (scanCatch), excluded rather than faked
             && !Self.reactUnhittable(e) && !Self.motorUnhittable(e)
     }
     private func catchCandidate(maxDist: CGFloat) -> Int? {
@@ -8991,7 +9072,7 @@ final class ArenaScene: SKScene {
     /// v4.251: kinds that can be grabbed/thrown (catchable's kind list,
     /// without the state checks — the victim is mid-hit when this runs).
     private func catchableKind(_ kind: String) -> Bool {
-        !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter", "Chip1", "Diod"].contains(kind)
+        !["Boss1", "MotorBoss", "Megatron", "Ocking2", "Cooler", "HighQuality", "Banana", "Enter", "Chip1", "Diod", "WalkBomb"].contains(kind)
     }
     /// v4.251: thrown-enemy flight (user report: a thrown enemy popped
     /// straight back up and stuck to the player). Before this, a catch
@@ -10341,7 +10422,7 @@ final class ArenaScene: SKScene {
         if levelUpT > 0 { if halfRate { stepLevelUp() } } else if doorT > 0 { stepDoor() } else if warpT > 0 { stepWarp() } else if dropT >= 0 { invuln = max(invuln, 2) } else if spclT > 0 { invuln = max(invuln, 2) } else if tagT >= 0 { invuln = max(invuln, 2) } else { stepPlayer(); stepConvey(); stepSparkFloor() }   // v4.183: conveyor displacement after the player's own move; v4.243: tag locks player movement (beam holds position, incl. mid-air) while the world runs
         if !(dropT >= 0 && dropHalf) { stepEnemies() }   // v4.147: the boss holds its spawn pose until the entry drop lands (exe: Ocking sits in idle state 0x11 through the dialog; without this it could move/attack during the ~26-tick fall and the v4.140 dialog tail would point at the wrong place)
         spawnTimer -= 1
-        stepPlanted(); stepMissiles(); stepPoppleShots(); stepRockets()
+        stepPlanted(); stepProps286(); stepMissiles(); stepPoppleShots(); stepRockets()   // v4.286: Prop boomerang
         if inStage, stage == "MAPBOSS3" { stepCoolers(); if px > 1225, !bossWalkDone, !dialogActive { bossWalk = true; bossWalkDone = true } }
         if inStage, !dialogActive, !dlgSeen.contains(stage), Self.dialogs[stage] != nil, stage.hasPrefix("MAP00"), stage != "MAP007",
            let h = Library.spawns(stage).first(where: { $0.cls.hasPrefix("Hint") }),
@@ -11342,7 +11423,7 @@ final class ArenaScene: SKScene {
         let dir: CGFloat = enemies[i].lockX > enemies[i].x ? 1 : -1
         let nx = enemies[i].x + dir * 5
         enemies[i].node.facingLeft = dir < 0
-        enemies[i].fr = 30 + enemies[i].bt % 11
+        enemies[i].fr = [30, 90, 162, 222][min(3, max(0, enemies[i].diodType))] + enemies[i].bt % 11   // v4.286: variant lunge bases
         let passed = (dir > 0 && nx >= enemies[i].lockX) || (dir < 0 && nx <= enemies[i].lockX)
         if walkable(nx, enemies[i].y) { enemies[i].x = nx }
         if passed || !walkable(nx, enemies[i].y) || enemies[i].bt > 40 {
@@ -11351,7 +11432,7 @@ final class ArenaScene: SKScene {
         }
         if abs(px - enemies[i].x) < 14 && abs(py - enemies[i].y) < 8 && invuln == 0 && godTimer == 0 && !playerDead {
             hurtPlayer(10)
-            enemies[i].dead = true; enemies[i].dying = 33; enemies[i].anim = 0; enemies[i].fr = 42
+            enemies[i].dead = true; enemies[i].dying = 33; enemies[i].anim = 0; enemies[i].fr = [42, 102, 174, 234][min(3, max(0, enemies[i].diodType))]
         }
         return true
     }
@@ -11758,7 +11839,7 @@ final class ArenaScene: SKScene {
                 if enemies[i].kind == "Diod" {   // state 0x49: frames 42 + (t/2)%17 until t > 32 (code 0x899CB)
                     enemies[i].node.alpha = 1
                     enemies[i].anim += 1
-                    enemies[i].fr = 42 + min(16, (enemies[i].anim / 2) % 17)
+                    enemies[i].fr = [42, 102, 174, 234][min(3, max(0, enemies[i].diodType))] + min(16, (enemies[i].anim / 2) % 17)   // v4.286: variant death bases
                 } else {
                     enemies[i].node.alpha = max(0, CGFloat(enemies[i].dying) / 12)
                 }
@@ -11799,10 +11880,12 @@ final class ArenaScene: SKScene {
                 enemies[i].tag = 0; enemies[i].fr = nil; enemies[i].bt = 0
                 GameLog.log("SNOWGUARD awake pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
             }
-            if enemies[i].paraT > 0 {   // v4.283 (G): parachute descent, no AI/contact until landed
+            if enemies[i].paraT > 0 {   // v4.286: Diod fall state 3, frame fallBase+(t/4)%22, z-1/4 ticks, no AI/contact
                 enemies[i].paraT -= 1
-                enemies[i].lift = CGFloat(enemies[i].paraT * 2)
+                enemies[i].lift = CGFloat(enemies[i].paraT) / 2
                 enemies[i].anim += 1
+                enemies[i].fr = [240, 263, 286, 309][min(3, max(0, enemies[i].diodType))] + (enemies[i].anim / 4) % 22
+                if enemies[i].paraT == 0 { enemies[i].fr = nil; enemies[i].lift = 0 }
                 continue
             }
             if enemies[i].cooldown > 0 { enemies[i].cooldown -= 1 }
@@ -11818,6 +11901,7 @@ final class ArenaScene: SKScene {
                 continue
             }
             let dx = px - enemies[i].x, dy = py - enemies[i].y
+            if enemies[i].kind == "WalkBomb" { stepWalkBomb286(i, dx: dx, dy: dy); continue }   // v4.286: own growth state machine
             if enemies[i].react != 0, enemies[i].kind != "Ocking2" { stepEnemyReaction(i); continue }   // v4.199: hit reaction overlay interrupts attacks/AI (v4.229: Ock reaction overlays stepOck)
             if enemies[i].kind == "MotorBoss" { stepMotorBoss(i, dx: dx, dy: dy); continue }
             if enemies[i].kind == "Megatron" { stepMegatron(i, dx: dx, dy: dy); continue }   // v4.173
@@ -11931,7 +12015,7 @@ final class ArenaScene: SKScene {
             } else if enemies[i].kind == "Diod" {
                 // scanAttack hit -> state 0x49: 10 damage to the target, then the Diod blows up (~33 ticks of frames 42..58)
                 if invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(10) }
-                enemies[i].dead = true; enemies[i].dying = 33; enemies[i].anim = 0; enemies[i].fr = 42
+                enemies[i].dead = true; enemies[i].dying = 33; enemies[i].anim = 0; enemies[i].fr = [42, 102, 174, 234][min(3, max(0, enemies[i].diodType))]
             } else if enemies[i].cooldown == 0 && invuln == 0 && godTimer == 0 && !playerDead {
                 enemies[i].cooldown = 45
                 if enemies[i].kind == "Banana" {
@@ -11984,7 +12068,10 @@ final class ArenaScene: SKScene {
             let zOff: CGFloat = (stage == "MAP000" && e.x > 2550 && e.groundZ > 300) ? e.groundZ - 300 : 0
             e.node.position = CGPoint(x: nx, y: e.y + (e.kind == "MotorBoss" ? max(0, e.eZ - e.groundZ) : e.eZ - e.groundZ) + zOff)   // v4.180/181: drawn by z (signed while falling); == e.y + e.lift by the sync invariant
             e.node.zPosition = 2000 - e.y
-            if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] { e.node.show(k.walkBase + (e.anim / 2) % max(1, k.walkMod)) }
+            if let f = e.fr { e.node.show(f) } else if let k = cfg?.enemies[e.kind] {
+                let vOff = e.kind == "Diod" ? [0, 60, 120, 180][min(3, max(0, e.diodType))] : 0   // v4.286: Diod variant walk bases
+                e.node.show(k.walkBase + vOff + (e.anim / 2) % max(1, k.walkMod))
+            }
         }
     }
 
@@ -12050,42 +12137,99 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// v4.228: MAP001 ControlKey2Stage1 — trigger rect x 750..920; Diod spawn at
-    /// counters 10, 50, 110, ... (types 0/1/2 sequential), not all at once. The nine
-    /// ev Diod positions in _spawns.json are its spawn points in order; the counter
-    /// cadence after 110 (+40/+60 alternating) and the y gate are interpretations.
+    /// v4.286: MAP001 ControlKey2Stage1 exact state machine (ctor VA
+    /// 0x8B130, process VA 0x8B3A0). The ctor prebuilds 7 Diods (types
+    /// 0,0,2,2,2,3,3 = Red,Red,Blue,Blue,Blue,Grey,Grey) and a DigitalNum
+    /// board starting at 16 — the full roster. State 1 releases one prebuilt
+    /// Diod every 70 ticks (counter 0,70,...,420). State 2 then runs three
+    /// death-gated respawn waves, each timer pausing while its gate slot
+    /// lives: wave A (+0x1c=3, gate slot 0) spawns Red (960,679) at t=10,
+    /// Purple (1062,725) at t=50, Purple (998,732) at t=110; wave B
+    /// (+0x1d=3, gate slot 1) spawns Red (1020,667) at t=5, Purple (940,694)
+    /// at t=50, Purple (910,746) at t=140; wave C (flags +0x1e..+0x20,
+    /// gates slots 2/3/4) spawns Blue (1080,696)/(1127,716)/(972,731) as
+    /// each gate dies. Total 16. The board counts living EnemyInfo slots
+    /// (16 minus deaths, released or not); at zero the ItemEnergy2 reward
+    /// drops at (911,663) and the control deletes itself. Spawn z in the exe
+    /// is screen-top based (y + DS:0x7a64 - camY + k); the port keeps the
+    /// v4.283 parachute lift 80 with the exe fall rate (z-1 per 4 ticks).
+    /// Trigger: exe gates on camera origin (750<camX<920, camY<280); the
+    /// port keeps its player-rect approximation (documented deviation).
     private func stepDiodControl() {
         guard stage == "MAP001" else { return }
-        if diodCtrlT < 0 {
+        // (x, mapY, type) for EnemyInfo slots 0..15 in ctor/wave order.
+        let roster: [(CGFloat, CGFloat, Int)] = [
+            (950, 679, 0), (1172, 725, 0), (986, 694, 2), (1080, 696, 2),
+            (900, 745, 2), (962, 721, 3), (1099, 672, 3),
+            (960, 679, 0), (1062, 725, 1), (998, 732, 1),
+            (1020, 667, 0), (940, 694, 1), (910, 746, 1),
+            (1080, 696, 2), (1127, 716, 2), (972, 731, 2)]
+        func slotDead(_ slot: Int) -> Bool {
+            let id = diodSlotIds286[slot]
+            if id < 0 { return false }   // unreleased slot still counts alive
+            return !enemies.contains { $0.id == id && !$0.dead }
+        }
+        func spawnSlot(_ slot: Int) {
+            let r = roster[slot]
+            spawnNow283("Diod", r.0, r.1, nil, nil, 0, 38, para: 80, diodType: r.2)
+            diodSlotIds286[slot] = enemies.last?.id ?? -1
+            GameLog.log("DIODCTRL spawn slot=\(slot) type=\(r.2) pos=(\(Int(r.0)),\(Int(r.1))) state=\(diodState286)")
+        }
+        if diodState286 == 0 {
             guard px >= 750, px <= 920, sceneY(py) >= 600, sceneY(py) <= 820 else { return }
-            diodCtrlT = 0; diodCtrlCount = 0
+            diodState286 = 1; diodT286 = 0; diodCtrlT = 0
             buildDiodBoard283()
-            GameLog.log("DIODCTRL trigger x=\(Int(px)) stage=MAP001")
+            GameLog.log("DIODCTRL trigger x=\(Int(px)) stage=MAP001 roster=16")
         }
-        diodCtrlT += 1
-        // v4.283 (G): exe ctor prebuilds 7 Diod (types 0,0,2,2,2,3,3); process state 1
-        // releases one every 70 ticks (counter % 70) until 420, parachuting from z.
-        // The later respawn-wave state is not fully decoded; after the 7, two more
-        // drops at the old spots keep the ~45 s video length, then clear rewards.
-        let spots: [(CGFloat, CGFloat)] = [(950, 679), (1172, 725), (986, 694), (1080, 696), (900, 745), (962, 721), (1099, 672), (1062, 725), (998, 732)]
-        if diodCtrlCount < spots.count, diodCtrlT % 70 == 0 {
-            let sp = spots[diodCtrlCount]
-            spawnNow283("Diod", sp.0, sp.1, nil, nil, 0, 38, para: 80)
-            GameLog.log("DIODCTRL spawn #\(diodCtrlCount) pos=(\(Int(sp.0)),\(Int(sp.1))) counter=\(diodCtrlT)")
-            diodCtrlCount += 1
-            updateDiodBoard283()
+        if diodState286 == 1 {
+            if diodT286 % 70 == 0 && diodT286 <= 420 {
+                spawnSlot(diodT286 / 70)
+            }
+            if diodT286 >= 420 {
+                diodState286 = 2; diodT286 = 0
+                GameLog.log("DIODCTRL state2 late waves armed")
+            } else {
+                diodT286 += 1
+            }
+        } else if diodState286 == 2 {
+            // Wave A: gate slot 0, timer +0x04, spawns at 10/50/110.
+            if diodWaveA286 > 0 && slotDead(0) {
+                let times = [10, 50, 110]
+                if diodTimerA286 == times[3 - diodWaveA286] {
+                    spawnSlot(10 - diodWaveA286)   // slots 7,8,9
+                    diodWaveA286 -= 1
+                }
+                diodTimerA286 += 1
+            }
+            // Wave B: gate slot 1, timer +0x18, spawns at 5/50/140.
+            if diodWaveB286 > 0 && slotDead(1) {
+                let times = [5, 50, 140]
+                if diodTimerB286 == times[3 - diodWaveB286] {
+                    spawnSlot(13 - diodWaveB286)   // slots 10,11,12
+                    diodWaveB286 -= 1
+                }
+                diodTimerB286 += 1
+            }
+            // Wave C: gates slots 2/3/4, immediate Blue spawns (slots 13/14/15).
+            for k in 0..<3 where diodWaveC286[k] && slotDead(2 + k) {
+                diodWaveC286[k] = false
+                spawnSlot(13 + k)
+            }
         }
-        if !diodWaveDone, diodCtrlCount >= spots.count, !enemies.contains(where: { $0.tag == 38 && !$0.dead }) {
+        updateDiodBoard283()
+        let alive = (0..<16).filter { !slotDead($0) }.count
+        if !diodWaveDone && diodState286 >= 1 && alive == 0 {
             diodWaveDone = true
+            diodState286 = 3
             dropItem("ItemEnergy2", n: 1, x: 911, y: sceneY(663))   // exe clear reward; KeyDisk56 release unchanged
             for n in diodBoardNodes { n.removeFromParent() }; diodBoardNodes = []
-            GameLog.log("DIODCTRL cleared stage=MAP001")
+            GameLog.log("DIODCTRL cleared roster=16 stage=MAP001")
         }
     }
     private func buildDiodBoard283() {
         for n in diodBoardNodes { n.removeFromParent() }; diodBoardNodes = []
-        // v4.283 (G): DigitalNum board at KeyPlace (836,668): remaining-count digits
-        // (ITEM17 0x121+digit), two digits, refreshed on each release.
+        // v4.286: DigitalNum board at KeyPlace (836,668): living-slot count
+        // (ITEM17 0x121+digit), two digits, starts at 16 (ctor DigitalNum(16)).
         for i in 0..<2 {
             let n = ActorNode(set: "ITEM17"); n.show(0x121)
             n.position = CGPoint(x: 828 + CGFloat(i * 16), y: sceneY(668)); n.zPosition = 2000 - sceneY(668)
@@ -12094,7 +12238,9 @@ final class ArenaScene: SKScene {
         updateDiodBoard283()
     }
     private func updateDiodBoard283() {
-        let left = max(0, 9 - diodCtrlCount)
+        // v4.286: board = 16 - deaths among spawned slots (exe EnemyInfo count).
+        let dead = diodSlotIds286.filter { id in id >= 0 && !enemies.contains { $0.id == id && !$0.dead } }.count
+        let left = max(0, 16 - dead)
         if diodBoardNodes.count == 2 {
             diodBoardNodes[0].show(0x121 + left / 10)
             diodBoardNodes[1].show(0x121 + left % 10)
@@ -12128,15 +12274,16 @@ final class ArenaScene: SKScene {
     }
 
     /// v4.283: immediate scripted spawn (ctor-time enemies). y is a map coordinate.
-    private func spawnNow283(_ cls: String, _ x: CGFloat, _ mapY: CGFloat, _ sp: [Int]?, _ hp: Int?, _ gem: Int, _ tag: Int, para: Int = 0) {
+    private func spawnNow283(_ cls: String, _ x: CGFloat, _ mapY: CGFloat, _ sp: [Int]?, _ hp: Int?, _ gem: Int, _ tag: Int, para: Int = 0, diodType: Int = 0) {
         guard let k = cfg?.enemies[cls] else { return }
         let node = ActorNode(set: k.set); addChild(node); nextID += 1
         enemies.append(Enemy(id: nextID, kind: cls, node: node, state: Combat.State(hp: hp ?? Self.spawnHP(kind: cls, stage: stage, k: k)), x: x, y: sceneY(mapY), strong: false))
         let sv = speeds(cls, sp); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
         enemies[enemies.count - 1].gem = gem
         enemies[enemies.count - 1].tag = tag
-        enemies[enemies.count - 1].paraT = para
-        if para > 0 { enemies[enemies.count - 1].lift = CGFloat(para * 2) }
+        enemies[enemies.count - 1].diodType = diodType   // v4.286
+        enemies[enemies.count - 1].paraT = para * 2   // v4.286: para = spawn lift px; fall state 3 drops z 1 per 4 ticks
+        if para > 0 { enemies[enemies.count - 1].lift = CGFloat(para) }
         initEnemyZ(enemies.count - 1)
         GameLog.log("SPAWN283 \(cls) pos=(\(Int(x)),\(Int(mapY))) hp=\(hp ?? -1) tag=\(tag) stage=\(stage)")
     }
@@ -12431,7 +12578,8 @@ final class ArenaScene: SKScene {
     /// v4.199: whether a general enemy in a hit reaction currently cannot be hit
     /// (exe +0x35 = 0/4 in the reaction handler).
     private static func reactUnhittable(_ e: Enemy) -> Bool {
-        e.react != 0 && e.reactUnhitFrom >= 0 && e.reactT >= e.reactUnhitFrom
+        if e.kind == "WalkBomb" && [5, 6, 9, 10].contains(e.bs) { return true }   // v4.286: fuse/roll/explode +0x35 = 4
+        return e.react != 0 && e.reactUnhitFrom >= 0 && e.reactT >= e.reactUnhitFrom
     }
 
     /// v4.199: enter a general hit reaction for a surviving hit; returns the exe hit
@@ -12489,20 +12637,25 @@ final class ArenaScene: SKScene {
             default: return nil
             }
         case "WalkBomb":
-            // setAttacked file 0x118B80: no HP subtraction in the exe and the bounce
-            // states 9/10 belong to the fully grown form (+0xa0 = 0x28f), which the
-            // port does not model (no growth). Port deviation: HP damage stays, and
-            // the port WalkBomb is treated as the grown form — jump/run types or
-            // dmg > 6 bounce it away (state 9, handler file 0x11859F, frame
-            // 802+counter%12, +0x35 = 4), other hits shake it in place (state 10,
-            // handler file 0x118731). Sound 6, face the player.
-            enemies[i].node.facingLeft = px < enemies[i].x
-            if (0x28...0x2b).contains(attackType) || [0x4f, 0x46, 0x47, 0x30].contains(attackType) || dmg > 6 {
-                let snd = enter(state: 9, base: 802, div: 1, mod: 12, dur: 90, hold: 0, shake: 0, unhitFrom: 0, air: false, snd: 6)
-                enemies[i].reactRoll = px < enemies[i].x ? 3 : -3   // roll away from the player
-                return snd
+            // v4.286: WalkBomb::setAttacked (VA 0xF2580) subtracts no HP. Non-grown
+            // (growth offset < 0x28f): every hit queues state 7 (bounce), whose end
+            // advances growth. Grown: jump/run types 0x28..0x2b or dmg > 6 queue
+            // state 9 (roll); dmg <= 6 queues state 10 (explode, hold 4, shake 2).
+            // Facing flips by attacker side; effect 6 / sound 6.
+            enemies[i].node.facingLeft = px > enemies[i].x   // roll/bounce away from the attacker
+            enemies[i].stun = 0; enemies[i].kbVX = 0; enemies[i].react = 0
+            if enemies[i].wbStage < 3 {
+                enemies[i].bs = 7; enemies[i].bt = 0; enemies[i].mHold = 0; enemies[i].m7a = 0
+                GameLog.log("WALKBOMB hit stage=\(enemies[i].wbStage) type=\(attackType) dmg=\(dmg) -> bounce/grow pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
+            } else if (0x28...0x2b).contains(attackType) || dmg > 6 {
+                enemies[i].bs = 9; enemies[i].bt = 0; enemies[i].wbBounce = 9; enemies[i].wbGrav = 0
+                enemies[i].mHold = 0; enemies[i].m7a = 0
+                GameLog.log("WALKBOMB hit grown type=\(attackType) dmg=\(dmg) -> roll")
+            } else {
+                enemies[i].bs = 10; enemies[i].bt = 0; enemies[i].mHold = 4; enemies[i].m7a = 2
+                GameLog.log("WALKBOMB hit grown type=\(attackType) dmg=\(dmg) -> explode")
             }
-            return enter(state: 10, base: 802, div: 1, mod: 12, dur: 30, hold: 4, shake: 2, unhitFrom: 0, air: false, snd: 6)
+            return 6
         default:
             break
         }
@@ -12565,17 +12718,6 @@ final class ArenaScene: SKScene {
         var f = enemies[i].reactBase + t / max(1, enemies[i].reactDiv)
         if enemies[i].reactMod > 0 { f = enemies[i].reactBase + (t / max(1, enemies[i].reactDiv)) % enemies[i].reactMod }
         if enemies[i].fr != f { enemies[i].fr = f; reactImpulse(i) }
-        if enemies[i].kind == "WalkBomb" && enemies[i].react == 9 {
-            let nx = enemies[i].x + enemies[i].reactRoll
-            if walkable(nx, enemies[i].y) { enemies[i].x = nx } else { enemies[i].reactRoll = -enemies[i].reactRoll }
-            enemies[i].node.facingLeft = enemies[i].reactRoll < 0
-            if abs(px - enemies[i].x) < 30 && abs(py - enemies[i].y) < 16 && invuln == 0 && godTimer == 0 && !playerDead {
-                enemies[i].react = 0; enemies[i].fr = nil
-                hurtPlayer(13)
-                enemies[i].state.hp = 0; killEnemy(i)
-                return
-            }
-        }
         if t >= enemies[i].reactDur {
             let air = enemies[i].reactAir
             enemies[i].react = 0; enemies[i].reactT = 0; enemies[i].fr = nil
@@ -12813,6 +12955,216 @@ final class ArenaScene: SKScene {
         enemies[i].anim += 1
     }
 
+    /// v4.286: WalkBomb growth state machine (process VA 0xF1890, ctor VA
+    /// 0xF1030, calcAccel VA 0xF1260, scanTouch VA 0xF1510, setAttacked VA
+    /// 0xF2580, scanAttack VA 0xF2600). Growth offset +0xa0 stages
+    /// 0/214/429/655; walk frame offset+75+t%20, pose offset+41+t (state 1),
+    /// jump offset+96+t (2), landing offset+137+t (4), hit bounce
+    /// offset+200+t/2 (7), thunder pose offset+41+t%33 (0x4a, >100 ticks),
+    /// roll 802+t%12 (9), growth fuses 815+t (5) / 893+t (6), both >76 ticks
+    /// with the effect at t=45. Completing state 7/0x49 advances growth:
+    /// stage 0->fuse5->1, 1->fuse6->2, 2->3 directly (pose, no fuse). Fuse
+    /// completion scales speeds (s/5)*4 and resets accel to neutral 35/35.
+    /// Boxes by stage: hw 4/10/16/16, h 12/24/36/36, depth 2/8/8/8.
+    /// scanTouch: exact-z body overlap; non-grown deals 3 and bounces into
+    /// growth, grown explodes. Explosion (state 10): player |dx|<50,
+    /// |dy|<25, player z in (bomb z-20, bomb z+30), damage 13; enemies in
+    /// the same area take 13 (type 0); gems 2 via killEnemy/dropGems.
+    private func walkBombBox286(_ stage: Int) -> (hw: CGFloat, h: CGFloat, depth: CGFloat) {
+        switch stage {
+        case 0: return (4, 12, 2)
+        case 1: return (10, 24, 8)
+        default: return (16, 36, 8)
+        }
+    }
+
+    private func walkBombExplode286(_ i: Int) {
+        let bx = enemies[i].x, by = enemies[i].y, bz = enemies[i].eZ
+        sfxAt(71, x: bx, throttle: 20)   // GROWBOMB
+        // Enemy area damage 13 (scanAttack VA 0xF2600), excluding itself.
+        for j in enemies.indices where j != i && !enemies[j].dead && enemies[j].fallT < 0 && !Self.reactUnhittable(enemies[j]) {
+            let b = box(enemies[j].kind)
+            guard abs(enemies[j].x - bx) < b.hw + 30, abs(enemies[j].y - by) < b.depth + 17,
+                  abs(enemies[j].eZ - bz) < 30 else { continue }
+            var st = enemies[j].state
+            _ = Combat.hit(enemy: enemies[j].kind, state: &st, damage: 13, attackType: 0, rng: &rng)
+            enemies[j].state = st
+            enemies[j].node.flash()
+            if st.hp > 0, enemies[j].kind == "WalkBomb" {
+                _ = enemyHitReaction(j, attackType: 0, dmg: 13, attackerFacingLeft: bx < enemies[j].x)
+            } else if st.hp > 0 {
+                enemies[j].stun = max(enemies[j].stun, 10)
+            }
+            if st.hp <= 0 { killEnemy(j) }
+        }
+        let pzAbs = CGFloat(floorH(px, py)) + pz
+        if abs(px - bx) < 50 && abs(py - by) < 25 && pzAbs > bz - 20 && pzAbs < bz + 30
+            && invuln == 0 && godTimer == 0 && !playerDead {
+            hurtPlayer(13, fromX: bx)
+        }
+        enemies[i].state.hp = 0
+        killEnemy(i)   // generic death: ENEMYDIE, gems 2 / item cascade (whitelist)
+        GameLog.log("WALKBOMB explode stage=\(enemies[i].wbStage) pos=(\(Int(bx)),\(Int(sceneY(by))))")
+    }
+
+    private func stepWalkBomb286(_ i: Int, dx: CGFloat, dy: CGFloat) {
+        let off = [0, 214, 429, 655][enemies[i].wbStage]
+        let t = enemies[i].bt
+        func setState(_ s: Int) { enemies[i].bs = s; enemies[i].bt = 0 }
+        func frameByte(_ idx: Int) -> Int {
+            guard let f = enemies[i].fr, let k = cfg?.enemies["WalkBomb"],
+                  let fs = Library.frameSet(k.set), f >= 0, f < fs.frames.count,
+                  let e = fs.frames[f].e, e.count > idx else { return 0 }
+            return e[idx] > 127 ? e[idx] - 256 : e[idx]
+        }
+        func growAdvance() {
+            // End of state 7 / 0x49 (process VA 0xF1890 growth branch).
+            switch enemies[i].wbStage {
+            case 0: setState(5)
+            case 1: setState(6)
+            case 2:
+                enemies[i].wbStage = 3
+                enemies[i].half = 16
+                setState(1)   // final growth: pose, then walk (no fuse)
+                GameLog.log("WALKBOMB grown stage=3 pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
+            default: setState(0x1e)
+            }
+            enemies[i].lift = 0
+        }
+        func fuseDone(_ next: Int) {
+            enemies[i].wbStage = next
+            enemies[i].s60 = (enemies[i].s60 / 5) * 4
+            enemies[i].s64 = (enemies[i].s64 / 5) * 4
+            enemies[i].wbAccelX = 35; enemies[i].wbAccelY = 35
+            enemies[i].half = next == 1 ? 10 : 16
+            setState(0x1e)
+            GameLog.log("WALKBOMB fuse done stage=\(next) s60=\(enemies[i].s60) s64=\(enemies[i].s64) pos=(\(Int(enemies[i].x)),\(Int(sceneY(enemies[i].y))))")
+        }
+        if enemies[i].mHold > 0 { enemies[i].mHold -= 1 }
+        switch enemies[i].bs {
+        case 0x1e:   // walk: scanTouch first, then calcAccel chase
+            enemies[i].fr = off + 75 + t % 20
+            enemies[i].lift = 0
+            let b = walkBombBox286(enemies[i].wbStage)
+            let pzAbs = CGFloat(floorH(px, py)) + pz
+            if abs(dx) < b.hw + 8 && abs(dy) < b.depth + 8 && abs(pzAbs - enemies[i].eZ) < 6
+                && invuln == 0 && godTimer == 0 && !playerDead {
+                sfxAt(70, x: enemies[i].x, throttle: 20)   // TOUCHBOM
+                if enemies[i].wbStage >= 3 {
+                    setState(10); enemies[i].mHold = 4; enemies[i].m7a = 2
+                } else {
+                    hurtPlayer(3, fromX: enemies[i].x)   // scanTouch damage 3 (2/3 scale inside)
+                    enemies[i].node.facingLeft = px > enemies[i].x
+                    setState(7)
+                }
+                break
+            }
+            if Int.random(in: 0..<128, using: &rng) == 0 { setState(1); break }   // random pose
+            let offsets: [(CGFloat, CGFloat)] = [(0, 0), (-16, -16), (16, -16), (16, 16), (-16, 16)]
+            let o = offsets[min(4, max(0, enemies[i].wbVariant))]
+            let tx = px + o.0, ty = py - o.1   // map-y offset -> scene y flips
+            // calcAccel: accel fields move +-1 toward the target direction, 0..74.
+            if tx > enemies[i].x { enemies[i].wbAccelX = min(74, enemies[i].wbAccelX + 1) }
+            else if tx < enemies[i].x { enemies[i].wbAccelX = max(0, enemies[i].wbAccelX - 1) }
+            if ty > enemies[i].y { enemies[i].wbAccelY = min(74, enemies[i].wbAccelY + 1) }
+            else if ty < enemies[i].y { enemies[i].wbAccelY = max(0, enemies[i].wbAccelY - 1) }
+            let dirTable = [-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7]
+            let vx = CGFloat(dirTable[enemies[i].wbAccelX / 5] * enemies[i].s60) / 256
+            let vy = CGFloat(dirTable[enemies[i].wbAccelY / 5] * enemies[i].s64) / 256
+            let nx = enemies[i].x + vx, ny = enemies[i].y + vy
+            var blockedX = false
+            if vx != 0 {
+                if enemyGroundGate(i, nx, enemies[i].y) { enemies[i].x = nx }
+                else {
+                    blockedX = true
+                    enemies[i].wbAccelX = vx > 0 ? 74 : 0
+                }
+            }
+            if vy != 0 {
+                if enemyGroundGate(i, enemies[i].x, ny) { enemies[i].y = ny }
+                else { enemies[i].wbAccelY = vy > 0 ? 74 : 0 }
+            }
+            if vx != 0 { enemies[i].node.facingLeft = vx < 0 }
+            // canJump: x blocked and every floor sample <= z+40 -> jump state 2.
+            if blockedX, let f = floorMap {
+                let my = Int(sceneY(enemies[i].y)), h = enemies[i].half
+                let samples = [Int(enemies[i].x) - h, Int(enemies[i].x), Int(enemies[i].x) + h].map { f.z($0, my) }
+                if samples.allSatisfy({ CGFloat($0) <= enemies[i].eZ + 40 }) { setState(2); break }
+            }
+            // canGoDown: spawn flag set and every sample >= z-40 over a drop.
+            if enemies[i].wbGoDown && enemyCanFall(i) {
+                startEnemyFall(i, ret: 0x1e, vx: 0)
+                break
+            }
+        case 1:   // pose, frame offset+41+t, t>32 -> walk (1/4 repeat)
+            enemies[i].fr = off + 41 + min(t, 33)
+            if t > 32 {
+                if Int.random(in: 0..<4, using: &rng) == 0 { enemies[i].bt = 0 }
+                else { setState(0x1e) }
+            }
+        case 2:   // jump, frame offset+96+t, z -= e[3]; t>30 -> landing/fall
+            enemies[i].fr = off + 96 + min(t, 31)
+            enemies[i].lift = max(0, enemies[i].lift - CGFloat(frameByte(3)))
+            if t > 30 {
+                if enemies[i].lift <= 0 { setState(4) }
+                else if enemyCanFall(i) { startEnemyFall(i, ret: 4, vx: 0) }
+                else { enemies[i].lift = 0; setState(4) }
+            }
+        case 4:   // landing pose, frame offset+137+t, t>7 -> walk
+            enemies[i].fr = off + 137 + min(t, 8)
+            enemies[i].lift = 0
+            if t > 7 { setState(0x1e) }
+        case 5, 6:   // growth fuse, unhittable, effect at t=45, t>76 -> next stage
+            enemies[i].fr = (enemies[i].bs == 5 ? 815 : 893) + min(t, 77)
+            enemies[i].lift = 0
+            if t == 45 { sfxAt(71, x: enemies[i].x, throttle: 20) }   // GROWBOMB
+            if t > 76 { fuseDone(enemies[i].bs == 5 ? 1 : 2) }
+        case 7:   // hit bounce, frame offset+200+t/2, ends t/2>12 -> growth
+            let f = off + 200 + t / 2
+            if enemies[i].fr != f {
+                enemies[i].fr = f
+                lunge(i, frame: f)
+                enemies[i].lift = max(0, enemies[i].lift - CGFloat(frameByte(3)))
+            }
+            if t / 2 > 12 { growAdvance() }
+        case 0x49:   // generic airborne hit state, frame offset+147+t, t>19 -> growth
+            enemies[i].fr = off + 147 + min(t, 20)
+            if t > 19 { growAdvance() }
+        case 0x4a, 0x4b:   // thunder pose, frame offset+41+t%33, t>100 -> walk
+            enemies[i].fr = off + 41 + t % 33
+            enemies[i].lift = 0
+            if t > 100 { setState(0x1e) }
+        case 9:   // grown roll, frame 802+t%12, unhittable, bounce decay -> explode
+            enemies[i].fr = 802 + t % 12
+            let speed = CGFloat(24 * enemies[i].s60) / 256
+            let dir: CGFloat = enemies[i].node.facingLeft ? -1 : 1
+            let nx = enemies[i].x + dir * speed
+            if walkable(nx, enemies[i].y) { enemies[i].x = nx }
+            else { enemies[i].node.facingLeft.toggle() }
+            // Bounce: lift follows the +0xa5/+0xa9 counter pair; landing
+            // resets the bounce to the airtime and may flip facing (1/4).
+            enemies[i].wbGrav += 1
+            enemies[i].lift += CGFloat(enemies[i].wbBounce - enemies[i].wbGrav)
+            if enemies[i].lift <= 0 {
+                enemies[i].lift = 0
+                enemies[i].wbBounce = enemies[i].wbGrav
+                enemies[i].wbGrav = 0
+                startQuake(0)
+                if Int.random(in: 0..<4, using: &rng) == 0 { enemies[i].node.facingLeft.toggle() }
+            }
+            if enemies[i].wbBounce < 2 || t > 1000 {
+                setState(10); enemies[i].mHold = 4; enemies[i].m7a = 2
+            }
+        case 10:   // explode after the hold counter
+            enemies[i].fr = 802 + t % 12
+            if enemies[i].mHold == 0 { walkBombExplode286(i); return }
+        default:
+            setState(0x1e)
+        }
+        enemies[i].bt += 1
+        enemies[i].age += 1
+    }
+
     /// MotorBoss state machine (v4.171): MotorBoss::process (file 0xE4110, jump table
     /// file 0xE3F64), setAttacked (file 0xE7BF0), scanAttack (file 0xE78A0),
     /// IsInArea (file 0xE7CA0), show (file 0xE7490). bState/bTick are the exe state
@@ -12849,6 +13201,15 @@ final class ArenaScene: SKScene {
                 && invuln == 0 && godTimer == 0 && !playerDead { hurtPlayer(dmg) }
         }
         func facePlayer() { enemies[i].node.facingLeft = dx < 0 }
+        // v4.286: summon/bomb floor probe (getZHeight VA 0x16D10): spawn only
+        // when the probe floor is below boss z + 20 — camping on a high pillar
+        // suppresses summons whose probe point lands on the pillar top.
+        func probeOK(_ ox: CGFloat, _ oy: CGFloat) -> Bool {
+            guard let f = floorMap else { return true }
+            let h = f.z(Int(enemies[i].x + ox), Int(mapY + oy))
+            if !f.isReal(h) { return true }
+            return CGFloat(h) < enemies[i].bZ + 20
+        }
         func moveToward(_ tx: CGFloat, _ tyMap: CGFloat, _ sx: CGFloat, _ sy: CGFloat) {
             let ddx = tx - enemies[i].x, ddy = tyMap - mapY
             if abs(ddx) > 1 { enemies[i].x += ddx > 0 ? min(sx, ddx) : max(-sx, ddx) }
@@ -12937,32 +13298,61 @@ final class ArenaScene: SKScene {
                 else if Int.random(in: 0..<5, using: &rng) == 0 { setState(17) }
                 else if Int.random(in: 0..<4, using: &rng) == 0 { setState(6) }
             }
-        case 15:   // Diod summon, frame 420+t%49; spawn at frame 454 (file 0xE5712)
+        case 15:   // v4.286: Diod summon exact (handler VA 0xBF112): frame 420+t%49, spawn frame 454 only, 3 total, z=boss+20, probe-gated
             enemies[i].fr = 420 + t % 49
             enemies[i].bZ -= CGFloat(frameByte(2)); syncLift()
             if t % 49 == 34 {
-                let s: CGFloat = enemies[i].node.facingLeft ? -1 : 1
-                let (ox, oy): (CGFloat, CGFloat) = t < 50 ? (15, 0) : (t < 100 ? (57, -15) : (85, 15))
-                spawnBossMinion("Diod", x: enemies[i].x + s * ox, mapY: mapY + oy)
+                let left = enemies[i].node.facingLeft
+                // (probeOx, probeOy, spawnOx, spawnOy, type) by t band and facing;
+                // facing-right third summon is type 1 in the exe (asymmetry kept).
+                let row: (CGFloat, CGFloat, CGFloat, CGFloat, Int)
+                if t < 50 { row = left ? (-35, 3, -15, 0, 2) : (35, 5, 15, 0, 2) }
+                else if t < 100 { row = left ? (-57, -12, -57, -15, 1) : (57, -12, 57, -15, 1) }
+                else { row = left ? (-82, 9, -85, 15, 3) : (82, 2, 85, 15, 1) }
+                if probeOK(row.0, row.1) {
+                    spawnBossMinion286(x: enemies[i].x + row.2, mapY: mapY + row.3, type: row.4, zAbs: enemies[i].bZ + 20)
+                } else {
+                    GameLog.log("BOSS2 summon suppressed probe t=\(t) bossZ=\(Int(enemies[i].bZ))")
+                }
             }
             if t > 150 { setState(10) }
-        case 16:   // bomb attack, frame 470+t%57; bombs at frames 496/515 (file 0xE5A7D)
+        case 16:   // v4.286: bomb attack exact (handler VA 0xBF47D): frame 470+t%57, 3 bombs/cycle, 6 total, z=boss+20, probe-gated
             enemies[i].fr = 470 + t % 57
             enemies[i].bZ -= CGFloat(frameByte(2)); syncLift()
-            if t % 57 == 26 || t % 57 == 45 {
-                let s: CGFloat = enemies[i].node.facingLeft ? -1 : 1
-                spawnEnemyBomb(x: enemies[i].x + s * 30, y: enemies[i].y)
+            let left16 = enemies[i].node.facingLeft
+            if t % 57 == 26 {
+                // Frame 496: one bomb; facing-right offset is (-20,+5) in the exe.
+                let row: (CGFloat, CGFloat, Int) = left16 ? (-27, -5, 1) : (-20, 5, 0)
+                if probeOK(row.0, row.1) {
+                    spawnEnemyBomb286(x: enemies[i].x + row.0, mapY: mapY + row.1, flag: row.2, zAbs: enemies[i].bZ + 20)
+                }
+            }
+            if t % 57 == 45 {
+                // Frame 515: two bombs.
+                let rows: [(CGFloat, CGFloat, Int)] = left16 ? [(-40, 9, 1), (-47, -9, 1)] : [(40, 9, 0), (47, -9, 0)]
+                for row in rows where probeOK(row.0, row.1) {
+                    spawnEnemyBomb286(x: enemies[i].x + row.0, mapY: mapY + row.1, flag: row.2, zAbs: enemies[i].bZ + 20)
+                }
             }
             if t > 110 { setState(10) }
-        case 17:   // counterattack/summon, frame 530+t%62, >120 -> 10 (file 0xE5D02)
+        case 17:   // v4.286: counterattack exact (handler VA 0xBF702): frame 530+t%62, fixed offsets, 8 bombs + 8 Diods, scan 543..565 dmg 7
             enemies[i].fr = 530 + t % 62
             enemies[i].bZ -= CGFloat(frameByte(2)); syncLift()
             let f = 530 + t % 62
-            if f >= 544 && f <= 564 { scan(7) }
-            if [550, 555, 560, 565].contains(f) {
-                let s: CGFloat = enemies[i].node.facingLeft ? -1 : 1
-                spawnEnemyBomb(x: enemies[i].x + s * 30, y: enemies[i].y)
-                spawnBossMinion("Diod", x: enemies[i].x + s * 40, mapY: mapY)
+            if f >= 543 && f <= 565 { scan(7) }
+            // (bombOx, bombOy, flag, diodOx, diodOy, type), probe = spawn point.
+            let table17: [Int: (CGFloat, CGFloat, Int, CGFloat, CGFloat, Int)] = [
+                550: (-7, -15, 1, 16, 25, 3),
+                555: (29, 10, 0, -52, -17, 1),
+                560: (-49, 7, 1, 72, -9, 2),
+                565: (60, 2, 0, -90, -1, 1)]
+            if let row = table17[f] {
+                if probeOK(row.0, row.1) {
+                    spawnEnemyBomb286(x: enemies[i].x + row.0, mapY: mapY + row.1, flag: row.2, zAbs: enemies[i].bZ + 20)
+                }
+                if probeOK(row.3, row.4) {
+                    spawnBossMinion286(x: enemies[i].x + row.3, mapY: mapY + row.4, type: row.5, zAbs: enemies[i].bZ + 20)
+                }
             }
             if t > 120 { setState(10) }
         case 22:   // frame 1020+t, scan 7 at 1024..1030, >13 -> 14
@@ -12977,9 +13367,19 @@ final class ArenaScene: SKScene {
             enemies[i].fr = 1060 + t; ground()
             if (1068...1076).contains(1060 + t) { scan(7) }
             if t > 22 { setState(1) }
-        case 102:   // heavy attack, frame 1390+t%36, scan 13 from frame 1419, >34 -> 103
-            enemies[i].fr = 1390 + t % 36; ground()
-            if 1390 + t % 36 >= 1419 { scan(13) }
+        case 102:   // v4.286: heavy attack (handler VA 0xBFAE3), frame 1390+t%36, Prop spawn frame 1423, scan 13 frame>1419, >34 -> 103
+            enemies[i].fr = 1390 + t % 36; syncLift()
+            if 1390 + t % 36 == 1423 {
+                let left = enemies[i].node.facingLeft
+                let node = ActorNode(set: "MOTORBS"); node.show(1585); node.facingLeft = left
+                let px2 = enemies[i].x + (left ? -80 : 80)
+                node.position = CGPoint(x: px2, y: enemies[i].y + enemies[i].lift + 30)
+                node.zPosition = 2000 - enemies[i].y
+                addChild(node)
+                props286.append(Prop286(node: node, x: px2, y: enemies[i].y, z: enemies[i].bZ + 30, left: left))
+                GameLog.log("BOSS2 Prop spawn x=\(Int(px2)) z=\(Int(enemies[i].bZ + 30)) left=\(left) area=\(enemies[i].bArea)")
+            }
+            if 1390 + t % 36 > 1419 { scan(13) }
             if t > 34 { setState(103) }
         case 103:   // frame 1425 hold, >140 -> 104
             enemies[i].fr = 1425; ground()
@@ -13037,7 +13437,7 @@ final class ArenaScene: SKScene {
                 // ticks: the normal blow-up death, frames 42+(t/2)%17, ~33
                 // ticks, no gems. Match that instead of the old 12-tick fade.
                 for j in enemies.indices where enemies[j].kind == "Diod" && !enemies[j].dead {
-                    enemies[j].dead = true; enemies[j].dying = 33; enemies[j].anim = 0; enemies[j].fr = 42
+                    enemies[j].dead = true; enemies[j].dying = 33; enemies[j].anim = 0; enemies[j].fr = [42, 102, 174, 234][min(3, max(0, enemies[j].diodType))]
                 }
                 GameLog.log("BOSS2 death state 29, Diods cleared")
             }
@@ -13105,28 +13505,111 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// Direct minion spawn for boss summons (the pending machinery only runs in
-    /// stage mode, so boss rooms spawn at once).
-    private func spawnBossMinion(_ kind: String, x: CGFloat, mapY: CGFloat) {
-        guard let k = cfg?.enemies[kind] else { return }
+    /// v4.286: boss Diod summon (Diod ctor VA 0x88FD0, EnemyInfo index 1,
+    /// type 1 Purple / 2 Blue / 3 Grey; z = boss z + 20 so it falls in
+    /// state 3, frame fallBase+(t/4)%22, z-1 per 4 ticks).
+    private func spawnBossMinion286(x: CGFloat, mapY: CGFloat, type: Int, zAbs: CGFloat) {
+        guard let k = cfg?.enemies["Diod"] else { return }
         let node = ActorNode(set: k.set)
         node.position = CGPoint(x: x, y: sceneY(mapY)); node.zPosition = 2000 - sceneY(mapY)
         addChild(node)
         nextID += 1
-        enemies.append(Enemy(id: nextID, kind: kind, node: node, state: Combat.State(hp: k.hp.first ?? 10), x: x, y: sceneY(mapY), strong: false))
-        let sv = speeds(kind, nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
-        initEnemyZ(enemies.count - 1)   // v4.180
-        GameLog.log("BOSS2 summon \(kind) at (\(Int(x)),\(Int(mapY)))")
+        enemies.append(Enemy(id: nextID, kind: "Diod", node: node, state: Combat.State(hp: k.hp.first ?? 10), x: x, y: sceneY(mapY), strong: false))
+        let sv = speeds("Diod", nil); enemies[enemies.count - 1].s60 = sv.0; enemies[enemies.count - 1].s64 = sv.1
+        enemies[enemies.count - 1].diodType = type
+        initEnemyZ(enemies.count - 1)
+        let lift = max(0, zAbs - enemies[enemies.count - 1].groundZ)
+        enemies[enemies.count - 1].lift = lift
+        enemies[enemies.count - 1].paraT = Int(lift * 2)
+        enemies[enemies.count - 1].eZ = enemies[enemies.count - 1].groundZ + lift
+        GameLog.log("BOSS2 summon Diod type=\(type) at (\(Int(x)),\(Int(mapY))) z=\(Int(zAbs)) lift=\(Int(lift))")
     }
 
-    /// Enemy bomb (MotorBoss states 16/17): an ItemBomb that only hurts the player.
-    /// Planted kind 2; stepPlanted detonates it after 40 ticks (timing approximated —
-    /// ItemBomb process file 0x783B0 was not fully decoded).
-    private func spawnEnemyBomb(x: CGFloat, y: CGFloat) {
-        let node = ActorNode(set: "ITEM17"); node.show(224)
-        node.position = CGPoint(x: x, y: y); node.zPosition = 2000 - y
+    /// v4.286: MotorBoss ItemBomb (ctor VA 0x51C90, process VA 0x51DB0
+    /// state 0x15). Flag 1 travels west, flag 0 east; ctor shifts x by
+    /// 20 in the travel direction unless that floor is above spawn z.
+    /// Bounce parameter +0x3d = 9, x speed 768/256 = 3 px/tick halving
+    /// each landing, gravity counter +0x49; explodes when the bounce
+    /// parameter drops below 2 or the counter passes 500: damage 16,
+    /// box |dx|<40, |dy|<20, |dz|<20 to enemies (type 0x4c) and player.
+    private func spawnEnemyBomb286(x: CGFloat, mapY: CGFloat, flag: Int, zAbs: CGFloat) {
+        let dir: CGFloat = flag != 0 ? -1 : 1
+        var sx = x + dir * 20
+        if let f = floorMap {
+            let h = f.z(Int(sx), Int(mapY))
+            if f.isReal(h) && CGFloat(h) > zAbs { sx = x }
+        }
+        let node = ActorNode(set: "ITEM17"); node.show(225)
+        let sy = sceneY(mapY)
+        node.position = CGPoint(x: sx, y: sy); node.zPosition = 2000 - sy
         addChild(node)
-        planted.append(Planted(node: node, x: x, y: y, t: 0, kind: 2, dir: 0))
+        let fh = floorH(sx, sy)
+        let floorZ = fh > 0 && fh < 900 ? CGFloat(fh) : zAbs - 20
+        var b = Planted(node: node, x: sx, y: sy, t: 0, kind: 2, dir: dir)
+        b.z = max(0, zAbs - floorZ)
+        b.floorZ = floorZ
+        b.apex = 9; b.grav = 0; b.airT = 0; b.speed = 3
+        planted.append(b)
+        GameLog.log("BOSS2 bomb flag=\(flag) at (\(Int(sx)),\(Int(mapY))) z=\(Int(zAbs)) lift=\(Int(b.z))")
+    }
+
+    /// v4.286: Prop boomerang (Prop ctor VA 0xC1740, process VA 0xC17F0,
+    /// scan VA 0xC1A70). Spawned by MotorBoss state 102 at frame 1423:
+    /// x = boss x +- 80 by facing, z = boss z + 30, frame 1427+t%3.
+    /// State 100 (59 ticks): vx from DS:0x546C table (7..0), vz from
+    /// DS:0x54FC (0, then +1 from t=35). State 101 (83 ticks): vx returns
+    /// via DS:0x54A8 (0..7), vz via DS:0x5538 (+1, 0, -1 after t=20 in
+    /// sign); deleted if the boss is in state 103, else state 102 flies
+    /// back at 5 px/tick until x leaves -30..540. Scan damage 13 with a
+    /// long horizontal bar (prop x +-40 vs player body, |dy| <= depth+5,
+    /// z within +-10 of the player body) — this is what punishes pillar
+    /// camping in DOS; the port previously had no Prop at all.
+    private func stepProps286() {
+        let vxOut = [7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,5,5,5,5,5,4,4,4,3,3,3,2,2,1,1,0,0,0,0,0,0,0,0,0,0]
+        let vxBack = [0,0,0,0,0,1,1,1,1,1,2,2,2,2,2,3,3,3,3,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,7,7,7,7,7,7,7,7,7,7,7,5]
+        for i in props286.indices.reversed() {
+            var pr = props286[i]
+            let dir: CGFloat = pr.left ? -1 : 1
+            switch pr.state {
+            case 100:
+                pr.x += dir * CGFloat(vxOut[min(pr.t, vxOut.count - 1)])
+                if pr.t >= 35 { pr.z += 1 }
+                pr.t += 1
+                if pr.t > 58 { pr.state = 101; pr.t = 0 }
+            case 101:
+                pr.x -= dir * CGFloat(vxBack[min(pr.t, vxBack.count - 1)])
+                let vzTable = pr.t < 15 ? 1 : (pr.t < 37 ? 0 : 1)
+                pr.z += pr.t < 20 ? CGFloat(vzTable) : -CGFloat(vzTable)
+                pr.t += 1
+                if pr.t > 82 {
+                    let bossState = enemies.first { $0.kind == "MotorBoss" }?.bState ?? -1
+                    if bossState == 103 {
+                        pr.node.removeFromParent(); props286.remove(at: i); continue
+                    }
+                    pr.state = 102; pr.t = 0
+                }
+            default:   // 102: fly back past the boss
+                pr.x -= dir * 5
+                pr.t += 1
+                if pr.x < -30 || pr.x > 540 {
+                    pr.node.removeFromParent(); props286.remove(at: i); continue
+                }
+            }
+            pr.node.show(1427 + pr.t % 3)
+            pr.node.facingLeft = pr.left
+            let fh = floorH(pr.x, pr.y)
+            let lift = fh > 0 && fh < 900 ? max(0, pr.z - CGFloat(fh)) : 0
+            pr.node.position = CGPoint(x: pr.x, y: pr.y + lift)
+            pr.node.zPosition = 2000 - pr.y
+            props286[i] = pr
+            // Scan (VA 0xC1A70): damage 13, bar x +-40, depth+5, z +-10.
+            let pzAbs = CGFloat(floorH(px, py)) + pz
+            if abs(px - pr.x) < 48 && abs(py - pr.y) < 13 && abs(pzAbs - pr.z) < 30
+                && invuln == 0 && godTimer == 0 && !playerDead {
+                hurtPlayer(13, fromX: pr.x)
+                GameLog.log("PROP hit pos=(\(Int(pr.x)),\(Int(sceneY(pr.y)))) z=\(Int(pr.z)) state=\(pr.state)")
+            }
+        }
     }
 
     /// Per-frame x velocity of an attack animation: signed byte e[2] of the frame record (exe: table[frame*7+5] << 8 in 24.8 = px per tick),
@@ -14221,11 +14704,10 @@ final class ArenaScene: SKScene {
         }
     }
 
-    /// WalkBomb death state (code 0xF2131): area damage 13 to targets within |dx| < w+30 and |dy| < 20+h of the bomb. w/h are guessed (14/10).
+    /// v4.286: WalkBomb explosion area damage lives in walkBombExplode286
+    /// (state 10, VA 0xF2131: player |dx|<50, |dy|<25, z window, dmg 13).
+    /// killEnemy's generic hook stays a no-op so the blast fires once.
     private func explodeIfBomb(_ i: Int) {
-        guard enemies[i].kind == "WalkBomb", invuln == 0, godTimer == 0, !playerDead else { return }
-        sfxAt(71, x: enemies[i].x, throttle: 20)   // v4.230 (A6): GROWBOMB
-        if abs(px - enemies[i].x) < 44 && abs(py - enemies[i].y) < 30 { hurtPlayer(13) }
     }
 
     /// v4.223: optional knockback source x. DOS player setAttacked
