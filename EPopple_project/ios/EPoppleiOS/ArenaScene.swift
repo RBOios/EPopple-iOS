@@ -1036,7 +1036,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.260 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.261 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -6518,12 +6518,16 @@ final class ArenaScene: SKScene {
                 if autoWalk(to: 1420, sceneY(1151)) { ev4Phase = 5; ev4T = 0 }   // v4.226
             case 5:
                 stepE1Motor(); ev4T += 1; freeze = true
-                if ev4T > 7 { ev4Phase = 6; ev4T = 0; camOverride = camBase; player.facingLeft = false }
-            case 6:
-                // State 7: pan to view (1295,1000); floor z 300 here, so
-                // screen row = map y + 2 and the centre is map (1455,1098).
-                stepE1Motor(); freeze = true
-                if panCamera(to: CGPoint(x: 1455, y: sceneY(1098)), speedX: 1, speedY: 1) { ev4Phase = 7; ev4T = 0 }
+                // v4.261: no script camera pan for this dialog. The
+                // DOS state 7 pans to view (1295,1000), which lifted
+                // the framing up for the conversation and dropped it
+                // back after (user correction: the map should stay
+                // in the normal down framing the whole time). The
+                // follow camera already frames both actors (player
+                // auto-walks to x1420, motor waits at x1485) and the
+                // bubble is a camera child at a fixed screen offset,
+                // so skip straight to the dialog wait.
+                if ev4T > 7 { ev4Phase = 7; ev4T = 0 }
             case 7:
                 stepE1Motor(); freeze = true
                 if e1MotorX == 1485 && e1MotorY == 1135 && e1MotorState == 3 {
@@ -6553,15 +6557,9 @@ final class ArenaScene: SKScene {
                     // control restored at once (EnemyInfo[101] was never
                     // registered — ctor index 0, file 0xB5E47).
                     e1MotorState = 6; e1MotorT = 0
-                    // v4.259: do NOT drop camOverride here. Releasing
-                    // it in one tick handed the camera to the follow
-                    // deadzone from the scripted pan centre, so the
-                    // stage/backdrop framing jumped after the event
-                    // (user photos 1 vs 2). Phase 9 pans back to the
-                    // follow framing while the motor flies off, then
-                    // releases — camBase tracks camOverride in
-                    // refreshPlayer, so the deadzone resumes from the
-                    // panned position with no snap.
+                    // v4.261: no camOverride was ever set (see phase
+                    // 5), so there is nothing to release or pan back
+                    // — the follow camera never left normal framing.
                     enterStand(); idleTick = 0
                     map000Ev4Done = true; autoSave()
                     ev4Phase = 9; ev4T = 0
@@ -6569,15 +6567,7 @@ final class ArenaScene: SKScene {
                 }
             default:   // 9: fly-off alongside normal play
                 stepE1Motor()
-                // v4.259: smooth camera return (see phase 8). Target
-                // is the follow framing seed (player + 40, clamped);
-                // control is already restored, so the target tracks
-                // the player if they move during the fly-off.
-                if camOverride != nil,
-                   panCamera(to: clampedCamera(CGPoint(x: px, y: py + 40)), speedX: 3, speedY: 3) {
-                    camOverride = nil
-                }
-                if e1MotorNode == nil { camOverride = nil; ev4Phase = -1 }
+                if e1MotorNode == nil { ev4Phase = -1 }
             }
         }
         // ---- ControlEvent3 ----
