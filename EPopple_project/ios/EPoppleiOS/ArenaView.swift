@@ -346,6 +346,7 @@ struct ArenaView: View {
             .ignoresSafeArea()
             SpriteView(scene: scene).ignoresSafeArea()
             controlsOverlay
+            itemBarOverlay   // v4.287: DOS item-select bar (non-hit-testable, stays up with a gamepad)
             cheatOverlay
             if let img = loadingImage {
                 ZStack {
@@ -580,6 +581,104 @@ struct ArenaView: View {
         .onChange(of: pad.padVisible) { visible in
             if !visible { touch.releaseAll() }   // v4.233: hiding mid-press releases everything (RBOFF releaseAll)
         }
+    }
+
+    /// v4.287: DOS ItemSelectScreen (ctor VA 0x76F10, process VA
+    /// 0x770E0, show VA 0x77BC0) adapted to iOS. The DOS bar is a
+    /// five-slot circular carousel at the bottom (slot x offsets
+    /// -60/-30/0/+30/+60, selected in the centre, ITEM17 icon +
+    /// count digits under it, placeholder slots when fewer than five
+    /// items are owned, ITEMCHAN sound 36 on cycle). Port: the same
+    /// five-slot carousel over the existing cycle order (bomb/mine/
+    /// rocket/card always, timed items while owned or running),
+    /// centred in the gap between joystick and diamond when it fits,
+    /// otherwise centred above the control row (portrait phone).
+    /// It never hit-tests, so joystick/buttons/scene taps are
+    /// unaffected, and it sits outside the fading virtual pad so
+    /// gamepad LB/RB cycling stays visible. Tap=use / long-press=
+    /// cycle on the item button and gamepad cycle are unchanged.
+    private var itemBarOverlay: some View {
+        GeometryReader { geo in
+            let layout = EPoppleLayout.current
+            let w = geo.size.width
+            let h = geo.size.height
+            let stick: CGFloat = min(layout.joystickCap, max(layout.joystickFloor, w * layout.joystickWidthCoeff))
+            let btn: CGFloat = min(layout.buttonCap, max(layout.buttonFloor, min(w * layout.buttonWidthCoeff, h * layout.buttonHeightCoeff)))
+            let pitch = btn * layout.buttonPitchCoeff
+            let clusterHalf = pitch + btn / 2
+            let stickCentre = CGPoint(x: geo.safeAreaInsets.leading + layout.joystickMargin + stick / 2,
+                                      y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - stick / 2)
+            let clusterCentre = CGPoint(x: w - geo.safeAreaInsets.trailing - layout.margin - clusterHalf,
+                                        y: h - geo.safeAreaInsets.bottom - layout.bottomMargin - clusterHalf)
+            let gapLeft = stickCentre.x + stick / 2
+            let gapRight = clusterCentre.x - clusterHalf
+            let gapW = gapRight - gapLeft
+            let inGap = gapW >= 5 * 34 + 16
+            let slot: CGFloat = inGap ? min(40, (gapW - 16) / 5)
+                : min(36, max(26, (w - geo.safeAreaInsets.leading - geo.safeAreaInsets.trailing - 32) / 5))
+            let barW = slot * 5 + 12
+            let barH = slot * 1.35
+            let centreX = inGap ? (gapLeft + gapRight) / 2 : w / 2
+            let controlsTop = min(stickCentre.y - stick / 2, clusterCentre.y - clusterHalf)
+            let centreY = inGap
+                ? h - geo.safeAreaInsets.bottom - layout.bottomMargin - barH / 2
+                : controlsTop - 8 - barH / 2
+            itemBar(slot: slot, barW: barW, barH: barH)
+                .position(x: centreX, y: centreY)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private func itemBar(slot: CGFloat, barW: CGFloat, barH: CGFloat) -> some View {
+        let frames = [224, 193, 219, 323, 245, 271, 112, 121]   // ITEM17 pickup bases (same as itemButton)
+        let counts = [controls.state.bombs, controls.state.mines, controls.state.rockets, controls.state.cards,
+                      controls.state.powerGloves, controls.state.speedGloves, controls.state.rollers, controls.state.jumpShoes]
+        let timerSecs = [0, 0, controls.state.rocketTimerSec, 0,
+                         controls.state.powerGloveTimerSec, controls.state.speedGloveTimerSec, controls.state.rollerTimerSec, controls.state.jumpShoesTimerSec]
+        let sel = min(max(controls.state.selectedItem, 0), 7)
+        // Existing cycle order; the selected timed item stays in the
+        // carousel while its timer runs even at count 0.
+        var order = (0..<8).filter { $0 < 4 || counts[$0] > 0 || $0 == sel }
+        while order.count < 5 { order.append(-1) }   // DOS placeholder slots (types 0x26-0x28)
+        let selPos = order.firstIndex(of: sel) ?? 0
+        let visible = (-2...2).map { off -> Int in
+            let n = order.count
+            return order[((selPos + off) % n + n) % n]
+        }
+        return HStack(spacing: 0) {
+            ForEach(visible.indices, id: \.self) { pos in
+                let idx = visible[pos]
+                let isSel = pos == 2
+                VStack(spacing: 1) {
+                    if idx >= 0, let img = Library.frameImage(set: "ITEM17", frame: frames[idx]) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .interpolation(.none)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: slot * (isSel ? 0.92 : 0.72), height: slot * (isSel ? 0.78 : 0.6))
+                            .opacity(counts[idx] <= 0 && timerSecs[idx] <= 0 ? 0.4 : 1)
+                    } else {
+                        Circle().fill(Color.white.opacity(0.15))
+                            .frame(width: slot * 0.3, height: slot * 0.3)
+                            .frame(height: slot * 0.6)
+                    }
+                    Text(idx >= 0 ? (timerSecs[idx] > 0 ? "\(timerSecs[idx])s" : "\(counts[idx])") : " ")
+                        .font(Font.system(size: min(12, max(9, slot * 0.32)), weight: .bold))
+                        .foregroundColor(isSel ? .yellow : .white)
+                        .shadow(color: .black, radius: 1)
+                }
+                .frame(width: slot, height: barH - 8)
+                .background(RoundedRectangle(cornerRadius: 8)
+                    .fill(isSel ? Color.yellow.opacity(0.22) : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 8)
+                    .stroke(isSel ? Color.yellow.opacity(0.9) : Color.clear, lineWidth: 2))
+            }
+        }
+        .frame(width: barW, height: barH)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.45)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.35), lineWidth: 1))
+        .accessibilityLabel("아이템 바, 선택 \(sel + 1)번")
     }
 
     /// v4.233: joystick visual only; the knob offset comes from the

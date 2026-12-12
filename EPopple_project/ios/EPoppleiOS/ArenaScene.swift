@@ -1102,7 +1102,7 @@ final class ArenaScene: SKScene {
 
     /// Session line for the diagnostic log (v4.128): who is playing, with which toggles.
     private func logSession(_ why: String) {
-        GameLog.log("SESSION \(why) v4.286 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
+        GameLog.log("SESSION \(why) v4.287 char=\(character) level=\(level) stage=\(stage.isEmpty ? "flat" : stage) powerGloves=\(powerGloves) heights=\(heights) sfx=\(Sfx.enabled) bgm=\(Bgm.enabled)")
     }
 
     override init(size: CGSize) {
@@ -3207,7 +3207,7 @@ final class ArenaScene: SKScene {
     private var spclOverlay: SKSpriteNode?
     private var spclEvent: ActorNode?   // v4.148: special-room background event frame (SPECIAL set), drawn at DOS map (159,180)
     private var spclEventMissing = false
-    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpTransitActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || (oldPhase >= 1 && oldPhase <= 7) || caveWait >= 0 || victoryLock }   // v4.229: boss victory pose   // v4.196: MAP001 old-man cutscene   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
+    private var locked: Bool { levelUpT > 0 || doorT > 0 || spclT > 0 || warpT > 0 || dropT >= 0 || warpTransitActive || hqEventActive || speakerPhase != 0 || arenaPhase == 1 || arenaPhase == 2 || (hq4Phase >= 1 && hq4Phase <= 9) || (ev3Phase >= 1 && ev3Phase <= 5) || (ev4Phase >= 3 && ev4Phase <= 8) || (kidPhase >= 1 && kidPhase <= 4) || (oldPhase >= 1 && oldPhase <= 7) || caveWait >= 0 || victoryLock || ockDissolveT >= 0 }   // v4.287: Ock intro dissolve locks input (exe boss pending 0x10)   // v4.229: boss victory pose   // v4.196: MAP001 old-man cutscene   // v4.194: MAP002 kid cutscene   // v4.193: MAP000 Event3/4 cutscenes   // v4.191: MAP004 HQ cutscene; v4.192: CaveGate state 5 wait   // v4.177: speaker camera pans lock input; v4.190: arena walk/dialog
     /// Door states (exe): record players, 100 ticks wait, sound 0x42 + 60 ticks, walk to (303,1550) (we are already beside it), +30 ticks -> flag 0x7cf5.
     private func stepDoor() {
         doorT += 1
@@ -5573,6 +5573,54 @@ final class ArenaScene: SKScene {
         }
     }
 
+    // v4.287: HintDenser trigger (ctor VA 0x109760, process VA
+    // 0x109860, shared setAttacked VA 0x108F90). The dialog is NOT
+    // proximity-triggered: hitting the NPC enters state 1 for 98
+    // ticks (frame 758+t, sound 4); during that window the player
+    // must stand grounded in the exact box npcX-50 < px < npcX-20,
+    // npcY-10 < py < npcY+10 at the NPC floor z (spawn (788,2216),
+    // so 738 < px < 768, 2206 < py < 2226). At the window end the
+    // TALK4MX dialog starts only if the box was occupied (talked
+    // flag +0x40); otherwise it returns to idle state 2. The actor
+    // sprite set (frames 660..1170) is not in the packs, so the NPC
+    // body is still not drawn — the hit target is the spawn point,
+    // using the same scan box as the extra condensers.
+    private func hitHintDenser(hx: CGFloat, hy: CGFloat, scanKey: Int) {
+        guard stage == "MAP004", hintDenserT < 0, !dialogActive,
+              !dlgSeen.contains("MAP004"),
+              !hitThisAttack.contains(2_000_200 * 10 + scanKey),
+              abs(hx - 788) <= 44, abs(sceneY(py) - 2216) <= 26,
+              hy >= sceneY(2216) - 24, hy <= sceneY(2216) + 70 else { return }
+        hitThisAttack.insert(2_000_200 * 10 + scanKey)
+        hintDenserT = 0; hintDenserArmed = false
+        Sfx.playSound(4)
+        GameLog.log("HINTDENSER hit, 98-tick trigger window start pos=(\(Int(px)),\(Int(sceneY(py))))")
+    }
+    private func stepHintDenser() {
+        guard hintDenserT >= 0 else { return }
+        if stage != "MAP004" || dialogActive || playerDead {
+            hintDenserT = -1; hintDenserArmed = false; return
+        }
+        hintDenserT += 1
+        let my = sceneY(py)
+        let npcZ = floorMap?.z(788, 2216) ?? 0
+        let zOK = !(floorMap?.isReal(npcZ) ?? false) || floorH(px, py) == npcZ
+        if px > 738, px < 768, my > 2206, my < 2226,
+           jumpT < 0, fallT < 0, pz == 0, zOK {
+            hintDenserArmed = true
+        }
+        if hintDenserT >= 98 {
+            let armed = hintDenserArmed
+            hintDenserT = -1; hintDenserArmed = false
+            if armed {
+                GameLog.log("HINTDENSER trigger box occupied, dialog start")
+                startDialog("MAP004")
+            } else {
+                GameLog.log("HINTDENSER window ended outside box, no dialog")
+            }
+        }
+    }
+
     // HintVideo actor (ctor file 0x13F5B0, only caller createObjects2 call
     // file 0x54DBC: (1106,1082), flag DS:0x7b07; process file 0x13F660,
     // show file 0x13FCB0). The dialog (TALK2X pages 200..300) was already
@@ -5581,6 +5629,8 @@ final class ArenaScene: SKScene {
     // sprite 247/248 at x-13. Drawn always (exe draws it before/after the
     // dialog; the flag only gates the cutscene).
     private var hintVideoNode: ActorNode?, hintVideoShadow: ActorNode?, hintVideoT = 0
+    private var hintDenserT = -1   // v4.287: HintDenser state 1 trigger window counter (-1 = idle state 2)
+    private var hintDenserArmed = false   // v4.287: exe talked flag +0x40 (player stood in the exact box during the window)
 
     // CreateRollingCondenser (ctor file 0x7CAF0, process file 0x7CB20; only
     // callers createObjects2 files 0x55006/0x5503E/0x55076) + RollingCondenser
@@ -7697,7 +7747,54 @@ final class ArenaScene: SKScene {
         bossFadeNode?.alpha = max(0, min(1, alpha))
         bossFadeNode?.isHidden = alpha <= 0
     }
-    private var boss2EndPhase = 0   // v4.171: ControlMotorBoss end script (0 = fight, 1 = SpecialKey out, 2 = key taken, exit timer running)
+    private var bossTintNode: SKSpriteNode?   // v4.287: Boss3 ending red palette shift overlay (ControlEndBoss3)
+    private func setBossTint(_ alpha: CGFloat) {
+        if bossTintNode == nil {
+            let n = SKSpriteNode(color: SKColor(red: 0.45, green: 0.02, blue: 0.02, alpha: 1), size: size)
+            n.zPosition = 8900; cam.addChild(n); bossTintNode = n
+        }
+        bossTintNode?.size = size
+        bossTintNode?.alpha = max(0, min(1, alpha))
+        bossTintNode?.isHidden = alpha <= 0
+    }
+    // v4.287: OckStageControl intro dissolve (process VA 0x103380, state
+    // 14 at VA 0x103817): 128 ticks x 500 pixels = 64000 = 320x200, the
+    // dialog frame is replaced pixel by pixel in permuted order before
+    // the fight starts (boss pending 0x10, HP bar +0x83 set after).
+    private var ockDissolveT = -1
+    private var ockDissolveNode: SKSpriteNode?
+    private func captureOckDissolve() {
+        ockDissolveNode?.removeFromParent(); ockDissolveNode = nil
+        guard let tex = view?.texture(from: self) else {
+            GameLog.log("OCK dissolve snapshot failed, skipping dissolve")
+            return
+        }
+        let n = SKSpriteNode(texture: tex, size: size)
+        n.zPosition = 8000
+        n.shader = SKShader(source: """
+            void main() {
+                vec2 g = floor(v_tex_coord * vec2(320.0, 200.0));
+                float h = fract(sin(dot(g, vec2(127.1, 311.7))) * 43758.5453);
+                if (h < u_progress) discard;
+                gl_FragColor = texture2D(u_texture, v_tex_coord);
+            }
+            """, uniforms: [SKUniform(name: "u_progress", float: 0)])
+        cam.addChild(n); ockDissolveNode = n
+    }
+    private func stepOckDissolve() {
+        guard ockDissolveT >= 0 else { return }
+        ockDissolveT += 1
+        ockDissolveNode?.size = size
+        if let sh = ockDissolveNode?.shader {
+            sh.uniforms = [SKUniform(name: "u_progress", float: Float(ockDissolveT) / 128)]
+        }
+        if ockDissolveT >= 128 {
+            ockDissolveT = -1
+            ockDissolveNode?.removeFromParent(); ockDissolveNode = nil
+            GameLog.log("OCK dissolve end ticks=128 fight start")
+        }
+    }
+    private var boss2EndPhase = 0   // v4.171: ControlMotorBoss end script (0 = fight, 1 = SpecialKey out, 2 = key taken, exit timer running); v4.287: 3 = fade out, 4 = fade in (exe state 8)
     private var boss2EndT = 0
     private var boss3Active = false   // v4.172: Boss3 event started (DS:0x8c31 -> coolers + RedAlert on)
     private var boss3Timer = 0        // v4.172: Boss3 laser-style timer (+0x20, 0..600)
@@ -7746,7 +7843,7 @@ final class ArenaScene: SKScene {
               let e = enemies.first(where: { $0.kind == b.kind }) else {
             bossBarNode?.isHidden = true; return
         }
-        if b.kind == "Ocking2", dialogActive || dropT >= 0 || bossClearTimer > 0 || (e.bs >= 9) {   // v4.229: bar clears for the defeat sequence
+        if b.kind == "Ocking2", dialogActive || dropT >= 0 || bossClearTimer > 0 || ockDissolveT >= 0 || (e.bs >= 9) {   // v4.287: +0x83 set only after the dissolve   // v4.229: bar clears for the defeat sequence
             bossBarNode?.isHidden = true; return   // +0x83 == 0 outside the fight
         }
         let hp = max(0, e.state.hp)
@@ -8003,7 +8100,7 @@ final class ArenaScene: SKScene {
         // locked by dropT (see `locked`). The stage dialog starts on landing (below), because
         // step() returns early while a dialog is active and the drop would freeze behind it.
         if inStage, let h = Self.entryDropZ[stage] { dropZ = CGFloat(h); dropT = 0; dropHalf = true; GameLog.log("ENTRY drop stage=\(stage) dropZ=\(h)") }
-        enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0; bossBarT = 0; bossEndPhase = 0; bossEndT = 0; victoryLock = false; bossFadeNode?.removeFromParent(); bossFadeNode = nil   // v4.229: cancel any scripted boss-end sequence
+        enemies = []; bossClearTimer = 0; endingFired = false; boss2EndPhase = 0; boss2EndT = 0; bossBarT = 0; bossEndPhase = 0; bossEndT = 0; victoryLock = false; bossFadeNode?.removeFromParent(); bossFadeNode = nil; bossTintNode?.removeFromParent(); bossTintNode = nil; ockDissolveT = -1; ockDissolveNode?.removeFromParent(); ockDissolveNode = nil; hintDenserT = -1; hintDenserArmed = false   // v4.287   // v4.229: cancel any scripted boss-end sequence
         if stage == "MAP004" {   // v4.191: ctor-time actors (Control8's posed HQ / Control9's statue)
             if map004HQStage == 0 { spawnMap004HQ() } else if map004HQStage == 1 { createStatue(pang: false) }
             if !map004Statue10Done { createStatue10() }   // v4.200: Control10 ctor-time statue
@@ -8672,7 +8769,7 @@ final class ArenaScene: SKScene {
     /// tapping rocket while its timer runs fires the fist, tapping it
     /// while inactive activates it instead of firing.
     func itemPressed() {
-        if tagT >= 0 { return }   // v4.239
+        if tagT >= 0 || ockDissolveT >= 0 { return }   // v4.239; v4.287 dissolve lock
         switch selectedItem {
         case 0: bombPressed()
         case 1: minePressed()
@@ -8685,7 +8782,7 @@ final class ArenaScene: SKScene {
     /// v4.217: `backward` is the gamepad LB shoulder (RB / touch
     /// long-press cycle forward as before).
     func cycleItemPressed(backward: Bool = false) {
-        guard !dialogActive, !warpTransitActive, gameOverPhase == 0 else { return }
+        guard !dialogActive, !warpTransitActive, gameOverPhase == 0, ockDissolveT < 0 else { return }   // v4.287
         let counts = [bombs, mines, rockets, cards, powerGloves, speedGloves, rollers, jumpShoes]
         var next = selectedItem
         for _ in 0..<8 {
@@ -9407,12 +9504,24 @@ final class ArenaScene: SKScene {
         if dlgKey == "MAPBOSS1", let i = enemies.firstIndex(where: { $0.kind == "Boss1" && !$0.dead }), enemies[i].bState == 0x16 { return }   // v4.167: the turn finishes before line 6 (control state 25 -> 6 waits for boss state 0x15, file 0xAB55C)
         let l = d.lines[dlgIdx]
         if l.a + dlgT / l.sp < l.b { dlgT = (l.b - l.a) * l.sp; return }   // first press finishes the typing
+        // v4.287: ControlMotorBoss sub 4 waits for boss state 101
+        // (28 -> 101, frame 1250+(t/2)%29 for 57 ticks) before the
+        // 294 page; the press that would advance starts the turn.
+        if dlgKey == "MAPBOSS2_END", dlgIdx == 3,
+           let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" && !$0.dead }) {
+            if enemies[i].bState == 25 { enemies[i].bState = 28; enemies[i].bTick = 0; return }
+            if enemies[i].bState == 28 { return }
+        }
+        // v4.287: snapshot the last intro frame (bubble included) for
+        // the OckStageControl dissolve before the bubble is removed.
+        if dlgKey == "MAPOCK", dlgIdx == d.lines.count - 1 { captureOckDissolve() }
         dlgIdx += 1
         if dlgIdx >= d.lines.count {
             showDialogLine()
             if dlgKey == "MAPBOSS1" { finishBoss1Intro() }   // v4.167: control state 26 (file 0xABA95)
             if dlgKey == "MAPBOSS2" { finishMotorBossIntro() }   // v4.171: control state 6 (file 0xE8E33)
             if dlgKey == "MAPBOSS2_END" { finishMotorBossEndDialog() }   // v4.171: control states 10-12 (file 0xE96CB)
+            if dlgKey == "MAPOCK", ockDissolveNode != nil { ockDissolveT = 0; GameLog.log("OCK dissolve start ticks=128") }   // v4.287: state 14 dissolve, then the fight
             if dlgKey.hasPrefix("MAP007_") { finishSpeakerDialog(dlgKey) }   // v4.177: Speaker_OPEN/KEY/PASSWD
             return
         }
@@ -9504,7 +9613,7 @@ final class ArenaScene: SKScene {
         if dlgKey == "MAPBOSS2" {
             switch dlgIdx { case 0, 3, 8: pose = 4; case 1, 6, 10: pose = 2; default: pose = nil }
         } else {
-            switch dlgIdx { case 0, 2: pose = 25; case 1: pose = 26; case 4: pose = 101; case 5: pose = 100; case 6: pose = 81; default: pose = nil }
+            switch dlgIdx { case 0, 2: pose = 25; case 1: pose = 26; case 5: pose = 100; case 6: pose = 81; default: pose = nil }   // v4.287: idx 4 keeps the 28 -> 101 turn (sub 4 wait)
         }
         if let p = pose, enemies[i].bState != p { enemies[i].bState = p; enemies[i].bTick = 0 }
     }
@@ -9521,6 +9630,9 @@ final class ArenaScene: SKScene {
         case 4: enemies[i].fr = 140 + (t / 2) % 64
         case 25: enemies[i].fr = 1090 + (t / 2) % 64
         case 26: enemies[i].fr = 1090
+        case 28:   // v4.287: end-dialog turn, frame 1250+(t/2)%29, >56 -> 101
+            enemies[i].fr = 1250 + (t / 2) % 29
+            if t > 56 { enemies[i].bState = 101; enemies[i].bTick = 0; enemies[i].fr = 1333 }
         case 100: enemies[i].fr = 1323 + (t / 2) % 65
         case 101: enemies[i].fr = 1333
         case 81: enemies[i].fr = 1280 + (t / 2) % 28
@@ -9535,6 +9647,7 @@ final class ArenaScene: SKScene {
         GameLog.log("BOSS2 intro end: state 30 walk")
     }
     private func finishMotorBossEndDialog() {
+        victoryLock = false   // v4.287: exe state 10 restores player control
         boss2EndPhase = 1; boss2EndT = 0
         dropItem("SpecialKey", n: 1, x: 250, y: sceneY(357))
         GameLog.log("BOSS2 end dialog done: SpecialKey at (250,357)")
@@ -10402,6 +10515,7 @@ final class ArenaScene: SKScene {
         if stepMap004HQ() { refreshPlayer(); return }   // v4.191: MAP004 HQ/statue cutscene phases freeze the world; fight/explosion run alongside
         if dialogActive { updateSpeakerEyes(); stepMotorBossPose(); if stage == "MAP003", map003PendingEvent == 1 || map003PendingEvent == 2 { invuln = max(invuln, 2); stepEnemies() }   // v4.283 (D): Bolt commanders keep approaching through the dialog (exe ControlEvent3_1 states 4-6); player unhittable like other event actions
             if !stepBoss1Pose() { stepDialog() }; return }   // v4.167: Boss1 pose animates through the dialog; typing waits out the 0x16 turn
+        if ockDissolveT >= 0 { stepOckDissolve(); refreshPlayer(); return }   // v4.287: world frozen through the 128-tick dissolve (boss pending 0x10)
         if warpTransitActive { stepWarpTransit(); return }   // v4.284: star-sky transit pauses the world (like a dialog)
         stepElevators(); stepSunk()
         if spclT > 0 { stepSpecialRoom() }
@@ -10424,18 +10538,44 @@ final class ArenaScene: SKScene {
         spawnTimer -= 1
         stepPlanted(); stepProps286(); stepMissiles(); stepPoppleShots(); stepRockets()   // v4.286: Prop boomerang
         if inStage, stage == "MAPBOSS3" { stepCoolers(); if px > 1225, !bossWalkDone, !dialogActive { bossWalk = true; bossWalkDone = true } }
-        if inStage, !dialogActive, !dlgSeen.contains(stage), Self.dialogs[stage] != nil, stage.hasPrefix("MAP00"), stage != "MAP007",
+        if inStage, !dialogActive, !dlgSeen.contains(stage), Self.dialogs[stage] != nil, stage.hasPrefix("MAP00"), stage != "MAP007", stage != "MAP004",
            let h = Library.spawns(stage).first(where: { $0.cls.hasPrefix("Hint") }),
-           abs(CGFloat(h.x) - px) < 80, abs(sceneY(CGFloat(h.y)) - py) < 100 { startDialog(stage) }   // HintMan/Video/Denser: talk when the player walks up to the NPC
+           abs(CGFloat(h.x) - px) < 80, abs(sceneY(CGFloat(h.y)) - py) < 100 { startDialog(stage) }   // HintMan/Video proximity (unchanged); v4.287: HintDenser is hit-triggered (stepHintDenser)
+        stepHintDenser()   // v4.287
         if inStage, stage == "MAP007", px > 1700, px < 1800 { startDialog("MAP007") }
         if inStage, Self.bossStages[stage] != nil {
             stepPending283(); stepGoArrow283(); stepEffectFx283()   // v4.283 (C): pending/pang used to tick only in stageSpawn (non-boss), so Boss1's Trans1 pair never spawned
             if stage == "MAPBOSS2" {
                 // v4.171: ControlMotorBoss states 10-12 — the stage ends only after the
                 // end dialog, the SpecialKey pickup and a further 150 ticks.
-                if boss2EndPhase == 1, !dialogActive, !items.contains(where: { $0.cls == "SpecialKey" }) {
+                if boss2EndPhase == 3 {
+                    // v4.287: ControlMotorBoss state 8 — fadeInOutBlack
+                    // 100 -> 0, teleport at black, then fade back in.
+                    boss2EndT += 1; invuln = max(invuln, 2)
+                    setBossFade(min(1, CGFloat(boss2EndT) / 100))
+                    if boss2EndT >= 100 {
+                        px = 31; py = sceneY(374); pz = 0; jumpT = -1; fallT = -1
+                        if let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" }) { enemies[i].node.facingLeft = true }
+                        boss2EndPhase = 4; boss2EndT = 0
+                        GameLog.log("BOSS2 end fade-out done, teleported (31,374), fade in")
+                    }
+                } else if boss2EndPhase == 4 {
+                    boss2EndT += 1; invuln = max(invuln, 2)
+                    setBossFade(max(0, 1 - CGFloat(boss2EndT) / 100))
+                    if boss2EndT >= 100 {
+                        setBossFade(0); victoryLock = false
+                        boss2EndPhase = 0; boss2EndT = 0
+                        startDialog("MAPBOSS2_END")
+                        if !dialogActive, let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" && !$0.dead }) {
+                            enemies[i].bState = 81; enemies[i].bTick = 0; finishMotorBossEndDialog()
+                        }   // dialog already seen this session: skip to the key
+                        GameLog.log("BOSS2 end dialog start")
+                    }
+                } else if boss2EndPhase == 1, !dialogActive, !items.contains(where: { $0.cls == "SpecialKey" }) {
                     boss2EndPhase = 2; boss2EndT = 0
-                    if let i = enemies.firstIndex(where: { $0.kind == "MotorBoss" }) { enemies[i].dead = true; enemies[i].dying = 0; enemies[i].node.removeFromParent() }
+                    // v4.287: the boss stays in state 81 until the stage
+                    // exits (exe state 12), so the counter-220
+                    // ItemEnergy2 still spawns if the key is taken early.
                     GameLog.log("BOSS2 SpecialKey taken, exit in 150 ticks")
                 } else if boss2EndPhase == 2 {
                     boss2EndT += 1
@@ -11354,6 +11494,7 @@ final class ArenaScene: SKScene {
             hitCondenser(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx)
             hitPlatCondenser(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx)
             hitExtraCondensers(hx: hx, hy: hy, dmg: dmg, scanKey: scanIdx)
+            hitHintDenser(hx: hx, hy: hy, scanKey: scanIdx)   // v4.287
             if !snowPunches.isEmpty { hitSnowPunches(hx: hx, hy: hy, scanKey: scanIdx) }
         }
         let segLo = player.facingLeft ? hx - spec.seg : hx
@@ -13451,14 +13592,11 @@ final class ArenaScene: SKScene {
         case 27:   // death pose, frame 1160+(t/2)%87, >170 -> 26
             enemies[i].fr = 1160 + (t / 2) % 87; syncLift()
             if t > 170 { setState(26) }
-        case 26:   // death/end pose, frame 1090; ControlMotorBoss state 8 starts the end dialog
+        case 26:   // death/end pose, frame 1090; v4.287: ControlMotorBoss state 8 fades out/in around the teleport before the end dialog
             enemies[i].fr = 1090; syncLift()
             if boss2EndPhase == 0 && !dialogActive && enemies[i].state.hp <= 0 {
-                px = 31; py = sceneY(374); pz = 0; jumpT = -1; fallT = -1
-                enemies[i].node.facingLeft = true
-                startDialog("MAPBOSS2_END")
-                if !dialogActive { setState(81); finishMotorBossEndDialog() }   // dialog already seen this session: skip to the key
-                GameLog.log("BOSS2 end dialog start")
+                boss2EndPhase = 3; boss2EndT = 0; victoryLock = true
+                GameLog.log("BOSS2 end fade-out start ticks=100")
             }
         case 25:   // end-dialog pose, frame 1090+(t/2)%64
             enemies[i].fr = 1090 + (t / 2) % 64; syncLift()
@@ -14282,15 +14420,46 @@ final class ArenaScene: SKScene {
         stepCreateRoach()    // v4.179: control runs to counter 280 even if coolers end
         let idxs = enemies.indices.filter { enemies[$0].kind == "Cooler" }
         if idxs.isEmpty {
-            if coolerSeen {
-                // v4.229: ControlEndBoss3 (file 0xDD8C0) — victory pose
-                // locked, periodic quakes, fade over the second half of
-                // ~200 ticks, then the next stage.
+            if coolerSeen, !playerDead {
+                // v4.287: ControlEndBoss3 (ctor VA 0xA7240, process VA
+                // 0xA72C0) exact timing. Counter 0..200: palette steps
+                // every 8 ticks toward G/B divided by 3 (dark red
+                // shift, ported as a stepped red overlay); quake(1)
+                // every 8 ticks throughout; after 99, triple
+                // EffectPang bursts at counter%50 in {0,2,6,20,30,38,46}
+                // around the cooler bank (z 604). At 201 the victory
+                // pose (pending 0x48) locks the player — before that
+                // the player is free, as in the exe. Fade
+                // fadeInOutBlack(300-counter) runs 200..291 and the
+                // stage exits at counter 291 (NextStage 7, start 3),
+                // before full black. The exe pauses while the player
+                // is in a death state (0x3f/0x40), hence !playerDead.
+                // Music volume fade is not ported (Bgm.volume is the
+                // persisted user setting).
                 bossClearTimer += 1
-                if bossClearTimer == 1 { GameLog.log("BOSS3 coolers destroyed stage=MAPBOSS3"); victoryLock = !playerDead; Sfx.stopLoopSound(86) }   // v4.230 (A6)
-                if bossClearTimer % 60 == 0 { startQuake(1); Sfx.playSound(17) }
-                if bossClearTimer > 100 { setBossFade(CGFloat(bossClearTimer - 100) / 100) }
-                if bossClearTimer >= 200 { finishBoss() }
+                let t = bossClearTimer
+                if t == 1 { GameLog.log("BOSS3 coolers destroyed, ending counter start stage=MAPBOSS3"); Sfx.stopLoopSound(86) }   // v4.230 (A6)
+                if t <= 200 { setBossTint(0.38 * CGFloat((t / 8) * 8) / 200) }
+                if t % 8 == 0 { startQuake(1) }
+                if t > 99, [0, 2, 6, 20, 30, 38, 46].contains(t % 50) {
+                    let groups: [Int: [(CGFloat, CGFloat)]] = [
+                        0: [(1750, 110), (1700, 130), (1720, 190)],
+                        2: [(1720, 120), (1610, 180), (1600, 140)],
+                        6: [(1650, 130), (1620, 160), (1710, 210)],
+                        20: [(1380, 150), (1350, 190), (1410, 140)],
+                        30: [(1550, 130), (1580, 150), (1510, 180)],
+                        38: [(1450, 120), (1530, 210), (1620, 148)],
+                        46: [(1460, 130), (1540, 180), (1580, 140)]]
+                    for (bx, by) in groups[t % 50] ?? [] {
+                        let ex = bx + CGFloat(Int.random(in: 0..<128, using: &rng))
+                        let ey = by + CGFloat(Int.random(in: 0..<32, using: &rng))
+                        spawnPang(x: ex, y: sceneY(ey) + 40)
+                    }
+                    if t % 50 == 0 || t % 50 == 6 { Sfx.playSound(17) }
+                }
+                if t == 201 { victoryLock = true; GameLog.log("BOSS3 victory pose counter=201, fade to black") }
+                if t > 200 { setBossFade(CGFloat(t - 200) / 100) }
+                if t >= 291 { setBossTint(0); GameLog.log("BOSS3 ending exit counter=291"); finishBoss() }
             }
             return
         }
